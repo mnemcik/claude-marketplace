@@ -353,7 +353,7 @@ still holds; flow-table steps 9 and 13 still hold).
   compaction trigger listed as a call; the compaction post made unconditional and not repeated; builder questions
   answered (rotation while the watcher polls; `see #17` for how a coordinating session tells the intake)
 
-**Review 7** — @ `d2eb2a3` (commit `2d76e6c`, delta) · 2026-11-29 — **clean** after fixes
+**Review 7** — @ `d2eb2a3` (commit `2d76e6c`, delta) · 2026-11-29
 - Findings: 0 blocker, 1 should-fix, 1 nit → fixed: "the watcher's setting" (read as a `pr-watch` option) now "set by
   whoever started the intake"; C6 says the trigger normally comes from outside, compaction being the one the intake
   notices itself; builder question answered: stopping the watcher is safe (`bin/pr-watch:82–110`: the lock is
