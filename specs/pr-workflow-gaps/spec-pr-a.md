@@ -102,8 +102,9 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 > fix or a follow-up issue (*"Deferred to #NNN"*) [Q4: bot PRs], the intake requests no further CodeRabbit round and waits for none:
 > whether CodeRabbit is rate-limited (it says so in a reply comment, or by editing its first comment) or keeps
 > bringing new findings. The intake then:
-> - answers any CodeRabbit thread opened on the head after the author marked it ready [Q3];
-> - judges every deferred CodeRabbit finding, whoever deferred it, before anything is resolved or dismissed [Q5];
+> - judges every CodeRabbit finding about to be deferred, whoever defers it, before anything is deferred, resolved or
+>   dismissed [Q5];
+> - then answers any CodeRabbit thread opened on the head after the author marked it ready [Q3];
 > - resolves the answered CodeRabbit threads (an open thread blocks conversation resolution and CodeRabbit's
 >   approval);
 > - dismisses CodeRabbit's CHANGES_REQUESTED reviews on the PR, on earlier heads and on the current head, with a
@@ -115,7 +116,8 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 > If `@coderabbitai approve` brings no approval on the head, find the cause: an open thread (resolve the answered ones
 > and approve again) or a rate limit (approve once more after the window CodeRabbit names). If the approval is still
 > missing, set `needs-owner` with a comment naming the missing approval. Anything CodeRabbit raises once these
-> conditions hold, during or after this, goes to the follow-up issue, not to another round.
+> conditions hold, during or after this, is judged as in the first bullet and then goes to the follow-up issue
+> [Q3], not to another round.
 
 The `[Q…]` markers stand for the answers to those questions, written in when agreed.
 
@@ -221,7 +223,7 @@ still holds; flow-table steps 9 and 13 still hold).
 - **Q4 — bot PRs.** No author marks a bot PR's head ready or answers its threads, so as written C5 never applies to a
   bot PR that CodeRabbit reviewed (where it reviews bot PRs automatically), and the PR waits. *Proposed answer:* C5
   applies to bot PRs with the bot-PR check passing at the head in place of the author's ready mark, and the intake
-  answering CodeRabbit's threads as in Q3, after Q5's check. For a release PR this changes nothing about the merge: it still needs the
+  answering all of CodeRabbit's threads on the PR (not only late ones) as in Q3, after Q5's check. For a release PR this changes nothing about the merge: it still needs the
   owner's "merge it".
 - **Q5 — does the intake judge deferrals?** Decision 9 bounds the dismissal by "the author answered every thread";
   without a check, a real defect CodeRabbit found could be deferred and then dismissed, and under Q3/Q4 the intake
@@ -229,7 +231,8 @@ still holds; flow-table steps 9 and 13 still hold).
   deferred it (the author, or the intake under Q3/Q4), is judged before anything is resolved or dismissed. One the
   intake judges a blocker or should-fix for this PR isn't deferred or dismissed: on an author's PR it becomes the
   intake's own review comment (back into the step-2 loop); on a bot PR, where nobody pushes a fix, the intake doesn't
-  merge and sets `needs-owner` naming it.
+  merge and sets `needs-owner` naming it; after the merge, it goes to a new issue of its own with `needs-owner`
+  (not to the leftovers issue).
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -261,7 +264,9 @@ still holds; flow-table steps 9 and 13 still hold).
    before `--handled`; in-session owner's words posted first; the next session rebuilds from GitHub (C6).
 6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left: Q1 → C5's commands and refusal
    sentence plus the README paragraph; Q2 → C6's trigger and compaction check; Q3 → C5's late-thread bullet; Q4 →
-   C5's precondition for bot PRs; Q5 → C5's judging bullet.
+   C5's precondition for bot PRs and the intake answering all threads on a bot PR; Q5 → C5's judging bullet and the
+   closing sentence. If the owner picks Q1's alternative (part 3 only), C5's command bullet is dropped, not filled in,
+   and the README gets no paragraph.
 7. The text of #25's bot-PR clauses is unchanged (steps 1, 4 and the readiness rule keep them word for word; the
    bot-PR rule and check bullets are untouched).
 8. Version `0.5.0` in all three places, CHANGELOG entry present (C7).
