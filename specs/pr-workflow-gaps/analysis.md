@@ -3,7 +3,7 @@ title: "Analysis — five gaps in the pr-workflow plugin (#5, #18, #19, #20, #21
 created: 2026-11-29
 item: "https://github.com/mnemcik/claude-marketplace/issues/5, /18, /19, /20, /21"
 size: full
-verdict: needs clarification
+verdict: decided
 ---
 
 # Analysis — five gaps in the `pr-workflow` plugin
@@ -330,24 +330,24 @@ it merges:
 
 | # | Issue | Decision | Recommended answer | Status |
 |---|---|---|---|---|
-| 1 | #5 | Direction | Dispatcher intake with read-only per-PR workers; triage separable after #2 | open |
-| 2 | #5 | First step | A rotation rule in `pr-intake` (at a wake boundary; owner's in-session words posted first), in PR A | open |
-| 3 | #5 | Measure before building the worker? | Yes: record where one intake day's context goes; worker if per-PR reading dominates, #22 first if wakes do | open |
-| 4 | #5 | Workers' scope | Read-only; never comment, label, gate, approve or merge; reads the PR, default branch, agreement and the maintainer's own record, never author-side files | open |
-| 5 | #18 | Who starts the author's review | The author session itself, also under an orchestrator | open |
-| 6 | #18 | The ready signal to an orchestrator | A sentence in `pr-author`: report "PR open, review clean at `<sha>`" in the session's own output; channel and format belong to #17 | open |
-| 7 | #20 | Merge after the dismissal | As `standing_merge` allows (the posted rule says "approves and merges"; with `standing_merge` off the owner is asked as for any merge) | open |
-| 8 | #20 | Also cover "keeps producing new findings" (not rate-limited)? | Yes, reading the owner's #318 choice (asked about both) as covering both — an interpretation, hence a decision; no further CodeRabbit round once the maintainer review is clean and the author has answered CodeRabbit's threads | open |
-| 9 | #20 | Which CodeRabbit reviews the intake may dismiss | Its CHANGES_REQUESTED on earlier heads, and on the current head once the author answered every thread (fix or follow-up issue), as on #318; the intake only, with a reason linking the rule; the intake also resolves the answered threads (done on #318, but not in the posted rule's text: an addition) | open |
-| 10 | #20 | `@coderabbitai approve` yields no approval | First check the cause: unresolved threads (resolve answered ones) or a rate limit (retry once after the window); then `needs-owner` naming the missing approval | open |
-| 11 | #21 | Rule text | The owner's standing rule as posted on cg-extensions#65, in `pr-author` (after the gaps rule) and `pr-intake` steps 1 and 4 | open |
-| 12 | #21 | Intake's check | The correctness review checks each listed doc-sync edit only restates the agreed behaviour; anything more is a deviation | open |
-| 13 | #19 | Where holds live | One tracking issue per release, linked from the release PR, with native blocked-by links plus a checklist whose items each state what clears them | open |
-| 14 | #19 | When the intake checks, and who ticks | Before every "ready" report and again before merging on "merge it"; the intake judges each item's condition from GitHub and ticks it with the evidence (a new write by the intake on the tracker; it never adds or removes holds); the coordinating side closes the tracker after the release; an open hold stops the merge and goes to the owner with `needs-owner` | open |
-| 15 | #19 | An owner's "merge it" with an open hold | Overrides only when it names the hold; a plain repeat doesn't (this asks the owner for a specific form, close to `pr-intake:42`'s "never ask the owner to reconfirm"; the alternative is that any repeat after the hold is reported overrides) | open |
-| 16 | #19 | No tracker | The ready report says "no holds recorded"; not a blocker | open |
-| 17 | #20, #21 | Repo scope of the standing rules | Every configured intake / author repo (the rules were posted on one repo each) | open |
-| 18 | all | PR grouping | PR A = #18 + #20 + #21 + #5's rotation rule, after #25; PR B = #19 after its decisions; #5's worker later if measured | open |
+| 1 | #5 | Direction | Dispatcher intake with read-only per-PR workers; triage separable after #2 | decided as recommended |
+| 2 | #5 | First step | A rotation rule in `pr-intake` (at a wake boundary; owner's in-session words posted first), in PR A | decided as recommended |
+| 3 | #5 | Measure before building the worker? | Yes: record where one intake day's context goes; worker if per-PR reading dominates, #22 first if wakes do | decided as recommended |
+| 4 | #5 | Workers' scope | Read-only; never comment, label, gate, approve or merge; reads the PR, default branch, agreement and the maintainer's own record, never author-side files | decided as recommended |
+| 5 | #18 | Who starts the author's review | The author session itself, also under an orchestrator | decided as recommended |
+| 6 | #18 | The ready signal to an orchestrator | A sentence in `pr-author`: report "PR open, review clean at `<sha>`" in the session's own output; channel and format belong to #17 | decided as recommended |
+| 7 | #20 | Merge after the dismissal | As `standing_merge` allows (the posted rule says "approves and merges"; with `standing_merge` off the owner is asked as for any merge) | decided as recommended |
+| 8 | #20 | Also cover "keeps producing new findings" (not rate-limited)? | Yes, reading the owner's #318 choice (asked about both) as covering both — an interpretation, hence a decision; no further CodeRabbit round once the maintainer review is clean and the author has answered CodeRabbit's threads | decided: yes |
+| 9 | #20 | Which CodeRabbit reviews the intake may dismiss | Its CHANGES_REQUESTED on earlier heads, and on the current head once the author answered every thread (fix or follow-up issue), as on #318; the intake only, with a reason linking the rule; the intake also resolves the answered threads (done on #318, but not in the posted rule's text: an addition) | decided as recommended |
+| 10 | #20 | `@coderabbitai approve` yields no approval | First check the cause: unresolved threads (resolve answered ones) or a rate limit (retry once after the window); then `needs-owner` naming the missing approval | decided as recommended |
+| 11 | #21 | Rule text | The owner's standing rule as posted on cg-extensions#65, in `pr-author` (after the gaps rule) and `pr-intake` steps 1 and 4 | decided as recommended |
+| 12 | #21 | Intake's check | The correctness review checks each listed doc-sync edit only restates the agreed behaviour; anything more is a deviation | decided as recommended |
+| 13 | #19 | Where holds live | One tracking issue per release, linked from the release PR, with native blocked-by links plus a checklist whose items each state what clears them | decided as recommended |
+| 14 | #19 | When the intake checks, and who ticks | Before every "ready" report and again before merging on "merge it"; the intake judges each item's condition from GitHub and ticks it with the evidence (a new write by the intake on the tracker; it never adds or removes holds); the coordinating side closes the tracker after the release; an open hold stops the merge and goes to the owner with `needs-owner` | decided as recommended |
+| 15 | #19 | An owner's "merge it" with an open hold | Overrides only when it names the hold; a plain repeat doesn't (this asks the owner for a specific form, close to `pr-intake:42`'s "never ask the owner to reconfirm"; the alternative is that any repeat after the hold is reported overrides) | decided as recommended |
+| 16 | #19 | No tracker | The ready report says "no holds recorded"; not a blocker | decided as recommended |
+| 17 | #20, #21 | Repo scope of the standing rules | Every configured intake / author repo (the rules were posted on one repo each) | decided as recommended |
+| 18 | all | PR grouping | PR A = #18 + #20 + #21 + #5's rotation rule, after #25; PR B = #19 after its decisions; #5's worker later if measured | decided as recommended |
 
 ## Review
 
@@ -379,4 +379,4 @@ implemented until the owner decides.
 
 ## Q→A log
 
-- (none yet)
+- 2026-11-29 — the owner decided all 18 (posted on #5, #18, #20 and #21): every decision as recommended, 8 = yes. PR A (#18, #20, #21, #5's rotation rule) is specified in [`spec-pr-a.md`](spec-pr-a.md); its Q2 answer replaced this analysis's time-based rotation trigger with one driven by context size. #19 follows in PR B.

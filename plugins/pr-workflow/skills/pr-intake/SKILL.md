@@ -39,7 +39,7 @@ Outside contributors fill the author column the same way, but need the owner's d
 
 ## What counts as the owner's word
 
-Whatever is posted under the owner's account on a PR or issue counts as the owner's statement; **never ask the owner to reconfirm it**. The exception is the **agreement and spec amendments** (steps 5 and 11): they count only when the owner posted them, or when an agent posted a line the owner agreed to in its session and the comment says so (*"Posted for the owner; agreed in session."*). An approval the author side obtained doesn't count: the intake approves again at the final head.
+Whatever is posted under the owner's account on a PR or issue counts as the owner's statement; **never ask the owner to reconfirm it**. The exception is the **agreement and spec amendments** (steps 5 and 11): they count only when the owner posted them, or when an agent posted a line the owner agreed to in its session and the comment says so (*"Posted for the owner; agreed in session."*). An owner's word an intake session heard only in the session and posted as *"Posted for the owner; said in session."* (when it rotates, see "Watching") counts as the owner's statement too. An approval the author side obtained doesn't count: the intake approves again at the final head.
 
 ## Issues
 
