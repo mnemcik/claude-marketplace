@@ -261,8 +261,8 @@ still holds; flow-table steps 9 and 13 still hold).
   code".
 - C4 puts the "only restates" check in step 2 (decision 12 says "the correctness review checks") and the "not a
   deviation" in steps 1 and 4 (decision 11).
-- C5's dismissal reason links the rule's text in this plugin (the `pr-intake` file at the released version), since
-  the rule now lives there.
+- C5's dismissal reason links the rule on `main` and names the `pr-workflow` version the intake runs, since the rule
+  now lives in this plugin.
 - C6 uses the existing *"Posted for the owner; …"* form with "said in session" (the owner's word was a statement, not
   an agreement), and has the ending session's status block ask for the fresh session (a session can't start its
   successor) and say it is safe to restart.
@@ -282,12 +282,12 @@ still holds; flow-table steps 9 and 13 still hold).
 3. `pr-author` states the doc-sync rule right after the gaps rule (C3); `pr-intake` steps 1, 2 and 4 (a) treat listed
    doc-sync edits as within the agreement and check they only restate it (C4).
 4. `pr-intake` has the "never waited on" bullet with: its preconditions, both the rate-limited and the
-   new-findings case, the intake's handling of deferred and late findings, thread resolution, dismissal limited to CodeRabbit's CHANGES_REQUESTED with a reason linking
+   new-findings case, the intake's handling of deferred, rejected and late findings, thread resolution, dismissal limited to CodeRabbit's CHANGES_REQUESTED with a reason linking
    the rule, merge as `standing_merge` allows, the missing-approval path and the follow-up issue (C5); step 3 points
    to it.
 5. `pr-intake` "Watching" has the rotation paragraph: at a wake boundary, after every reported change is acted on,
    before `--handled`; in-session owner's words posted first; the next session rebuilds from GitHub (C6).
-6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left:
+6. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left:
    - Q1 → C5's command bullet and refusal sentence, plus the README paragraph. If the owner picks Q1's alternative
      (part 3 only), the command bullet is dropped, not filled in, the refusal sentence stays, and the README gets no
      paragraph.
@@ -296,11 +296,11 @@ still holds; flow-table steps 9 and 13 still hold).
    - Q3 → C5's late-thread bullet (where the leftovers issue is defined) and the closing sentence's `[Q3]` (a pointer
      to that issue).
    - Q4 → C5's precondition for bot PRs and the intake answering all threads on a bot PR.
-   - Q6 → C5's precondition ("Not fixed" counts as an answer) and the judging bullet (rejected findings judged).
    - Q5 → C5's judging bullet (the outcomes before the merge: back to step 2 on an author's PR, `needs-owner` on a bot
      PR) and the closing sentence (the outcome after the merge: its own issue with `needs-owner`). If Q5 is answered
      no, the judging bullet goes and the closing sentence reads "goes to the follow-up issue [Q3], not to another
      round".
+   - Q6 → C5's precondition ("Not fixed" counts as an answer) and the judging bullet (rejected findings judged).
 7. The text of #25's bot-PR clauses is unchanged (steps 1, 4 and the readiness rule keep them word for word; the
    bot-PR rule and check bullets are untouched).
 8. Version `0.5.0` in all three places, CHANGELOG entry present (C7).
