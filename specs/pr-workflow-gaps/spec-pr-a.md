@@ -134,12 +134,16 @@ Decision 17 needs no text of its own: the rules apply in every repo the plugin's
 New paragraph at the end of "Watching" (after "On every wake, also check the silent-author clock", `:98`):
 
 > **Rotating the session.** One long-running session's context fills up (in one measured case after about a day of
-> PR work). When it runs large [Q2], rotate at a wake boundary: after a wake (exit 0) once every change it reported is
+> PR work). Rotate when the context reaches about 60% of its window [Q2]. The intake can't reliably read its own
+> context use, so whoever started it (the user, or a coordinating session that watches its context use) tells it to
+> rotate. Rotate at the next wake boundary: after a wake (exit 0) once every change it reported is
 > acted on and **before** `--handled`, or after an exit 3 once the sweep is done. No watcher is running then. First
 > post on the issue or PR any owner's word given only in this session that the next session needs (for example a
 > release's "merge it"), saying *"Posted for the owner; said in session."*. Then end the session without restarting
-> the watcher; its last status block says that no watcher runs and asks whoever started the intake (the user, or a
-> coordinating session) to start a fresh intake session now. The fresh session rebuilds its state from GitHub (open
+> the watcher; its last status block says that it is safe to restart, that no watcher runs, and asks whoever started
+> the intake (the user, or a coordinating session) to start a fresh intake session now. If the context is compacted
+> before anyone asks, that is also the trigger; as soon as the intake notices the compaction, before acting on
+> anything else, it posts the owner's words from the summary that aren't on GitHub yet, as above. The fresh session rebuilds its state from GitHub (open
 > PRs, their intake comments and threads, `needs-owner` items) and starts the watcher as in step 1; the change the old
 > session acted on but didn't mark handled is reported again, found already acted on, and marked handled.
 
@@ -209,11 +213,14 @@ still holds; flow-table steps 9 and 13 still hold).
   Alternative: only part 3 (each workspace finds its own setting).
 - **Q2 — when to rotate, and compaction.** Decision 2 says "when the context grows large" but names no trigger, and
   the session can't reliably read its own context use. Auto-compaction may come first and drop an owner's word given
-  only in the session. *Proposed answer:* rotate at the first wake boundary after either: the session has run about a
-  day (the date and time of its first wake are in its own output), or its context was compacted (it sees a summary
-  in place of its earlier turns). As soon as it notices a compaction, before acting on anything else, it checks the
-  summary for owner's words not yet on GitHub and posts them as in C6; the rotation itself waits for the wake
-  boundary. The measurement (decision 3) may later replace the day with a number.
+  only in the session. **Owner's answer (in session, 2026-11-29):** driven by context size, not by time: whoever
+  started the intake (an orchestrator) monitors its context use and, at a set level (about 60%), has it rotate; the
+  intake rotates at the next wake boundary, when it is safe to restart. Text that follows from it (calls within the
+  answer): the rotating session's last status block says it is safe to restart (C6); if the context is compacted
+  before anyone asks, that also counts as the trigger, and as soon as the intake notices the compaction, before
+  acting on anything else, it checks the summary for owner's words not yet on GitHub and posts them as in C6. How the
+  orchestrator reads another session's context use, and how the orchestrator itself is restarted, belong to the
+  orchestrator role (#17), not to this PR.
 - **Q3 — who answers CodeRabbit findings that arrive late, and where they go.** The posted rule says "anything
   CodeRabbit raises later goes to a follow-up issue"; `pr-author` makes the author file one follow-up issue per PR for
   its own review's leftovers, but a thread that arrives after the author marked the head ready (or after the merge)
@@ -245,7 +252,7 @@ still holds; flow-table steps 9 and 13 still hold).
   the rule now lives there.
 - C6 uses the existing *"Posted for the owner; …"* form with "said in session" (the owner's word was a statement, not
   an agreement), and has the ending session's status block ask for the fresh session (a session can't start its
-  successor).
+  successor) and say it is safe to restart.
 - C2's report comes once, when the PR is open and the review is clean; later heads go to the maintainer side through
   the PR's *"head `<sha>` ready"* line as before.
 
@@ -267,7 +274,7 @@ still holds; flow-table steps 9 and 13 still hold).
    - Q1 → C5's command bullet and refusal sentence, plus the README paragraph. If the owner picks Q1's alternative
      (part 3 only), the command bullet is dropped, not filled in, the refusal sentence stays, and the README gets no
      paragraph.
-   - Q2 → C6's trigger and compaction check.
+   - Q2 → C6's trigger (about 60%, told by whoever started the intake; or a compaction) and compaction check.
    - Q3 → C5's late-thread bullet (where the leftovers issue is defined) and the closing sentence's `[Q3]` (a pointer
      to that issue).
    - Q4 → C5's precondition for bot PRs and the intake answering all threads on a bot PR.
