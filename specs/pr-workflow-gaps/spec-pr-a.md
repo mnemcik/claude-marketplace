@@ -134,12 +134,15 @@ Decision 17 needs no text of its own: the rules apply in every repo the plugin's
 New paragraph at the end of "Watching" (after "On every wake, also check the silent-author clock", `:98`):
 
 > **Rotating the session.** One long-running session's context fills up (in one measured case after about a day of
-> PR work), and the intake can't reliably read its own context use. So the trigger is outside it [Q2]: whoever
+> PR work), and the intake can't reliably read its own context use. So the trigger normally comes from outside it
+> [Q2]: whoever
 > started the intake (the user, or a coordinating session that watches its context use; see #17) tells it to rotate
-> when the context is large (for example about 60% of the window). A compaction of the intake's context is also the
-> trigger. The intake rotates at the next wake boundary: after a wake (exit 0) once every change it reported is acted
+> when the context is large (for example about 60% of the window). The one trigger the intake notices itself is a
+> compaction of its context. The intake rotates at the next wake boundary: after a wake (exit 0) once every change it reported is acted
 > on and **before** `--handled`; after an exit 3 once the sweep is done; or, if the watcher is polling with nothing
-> reported yet, right away, after stopping the watcher (the last `--handled` already ran, so nothing is pending). No
+> reported yet, right away, after stopping the watcher's background task (the last `--handled` already ran, so nothing
+> is pending; a stopped `pr-watch` removes its lock, and a lock whose process is gone is taken over by the next
+> start). No
 > watcher is running then. First post on the issue or PR any owner's word given only in this session that the next
 > session needs and that isn't on GitHub yet (for example a release's "merge it"), saying *"Posted for the owner;
 > said in session."*. Then end the session without restarting the watcher; its last status block says that it is
@@ -219,8 +222,8 @@ still holds; flow-table steps 9 and 13 still hold).
   the session can't reliably read its own context use. Auto-compaction may come first and drop an owner's word given
   only in the session. **Owner's answer (in session, 2026-11-29):** driven by context size, not by time: whoever
   started the intake (an orchestrator) monitors its context use and, at a level it sets (for example about 60%), has
-  it rotate; the intake rotates at the next wake boundary, when it is safe to restart. The level is the watcher's
-  setting, not fixed in the skill (60% is given as the example). Calls within the answer, listed in the PR
+  it rotate; the intake rotates at the next wake boundary, when it is safe to restart. The level is set by whoever
+  started the intake (the orchestrator), not fixed in the skill (60% is given as the example). Calls within the answer, listed in the PR
   description: the rotating session's last status block says it is safe to restart; a compaction is also a trigger;
   on any compaction the intake posts the owner's words not yet on GitHub at once; a request that arrives while the
   watcher polls with nothing reported rotates right away, after stopping the watcher. How the
@@ -258,7 +261,7 @@ still holds; flow-table steps 9 and 13 still hold).
 - C6 uses the existing *"Posted for the owner; …"* form with "said in session" (the owner's word was a statement, not
   an agreement), and has the ending session's status block ask for the fresh session (a session can't start its
   successor) and say it is safe to restart.
-- C6/Q2: the rotation level is the watcher's setting, with about 60% as the example; a compaction of the intake's
+- C6/Q2: the rotation level is set by whoever started the intake, with about 60% as the example; a compaction of the intake's
   context is also a trigger (the owner named only the orchestrator's monitoring); on any compaction the intake posts
   the owner's words not yet on GitHub at once; a request to rotate while the watcher polls with nothing reported is
   acted on right away, after stopping the watcher.
@@ -349,3 +352,9 @@ still holds; flow-table steps 9 and 13 still hold).
 - Findings: 0 blocker, 2 should-fix, 1 nit → fixed: 60% kept as the owner's example, not a fixed rule; the
   compaction trigger listed as a call; the compaction post made unconditional and not repeated; builder questions
   answered (rotation while the watcher polls; `see #17` for how a coordinating session tells the intake)
+
+**Review 7** — @ `d2eb2a3` (commit `2d76e6c`, delta) · 2026-11-29 — **clean** after fixes
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: "the watcher's setting" (read as a `pr-watch` option) now "set by
+  whoever started the intake"; C6 says the trigger normally comes from outside, compaction being the one the intake
+  notices itself; builder question answered: stopping the watcher is safe (`bin/pr-watch:82–110`: the lock is
+  removed on exit, a lock whose process is gone is taken over). Wording only, not re-reviewed.
