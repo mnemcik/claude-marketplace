@@ -73,7 +73,8 @@ It produces the analysis and stops at **ready for review**. It runs no review an
 
 - Keeps steps 0–4 (intake, recon and validate, framing check, evidence, options) and the document template.
 - Steps 5–8 (review, present, record, hand-off) move to `verified-analysis`.
-- New last step, **Ready for review**: the document (Full) or scratch file (Short) is written with
+- New last step, **Ready for review**: the document (Full, or any depth for a repo item, §5) or scratch file (Short,
+  other items) is written with
   `verdict: pending review`, the private-context check (§5) has run on its current content (from PR 2 on; see the
   plan), and the skill reports the path, the content hash (`git hash-object`), the draft verdict, the open decisions
   and "not reviewed: for a reviewed analysis use `verified-analysis` (install it if it's missing)". It ends there. It
@@ -100,7 +101,8 @@ A composition: it holds only how `analysis` and `independent-review` work togeth
      the fix pile to the document (it is the caller and owns the target), re-runs the private-context check after
      each fix, and writes each returned coverage block into the document's `## Review` section. The "only owner's
      findings left" exit and the Short-depth rules (scratch file, coverage line with content hash, the
-     "no independent review: <why>" skip) carry over unchanged from today's step 5.
+     "no independent review: <why>" skip) carry over unchanged from today's step 5 for items that aren't repo
+     items; a repo item's coverage goes into its `analysis.md` at either depth (§5).
   3. **Present** (today's step 6), with the change size (§4) added to the summary, and "needs clarification"
      forced by the same three conditions as today.
   4. **Record** (today's step 7).
@@ -126,7 +128,7 @@ extension's roles use.
 - New template section **Acceptance criteria** after **Options**, for the recommended option: WHEN / THEN scenarios,
   one per behaviour, each checkable by a test or a stated manual check. For a bug, also **current**, **expected** and
   **unchanged** behaviour (what must keep working). At Short depth they are listed inline in the ready-for-review
-  output.
+  output, and for a repo item also in its `analysis.md`.
 - These are the proposed criteria; a spec written later takes them over and is authoritative from then on (Q4).
 - New frontmatter field `change_size` and summary line **Change size:** `S | M | L` with one line of why, using (Q9): **S** a few
   lines, no new behaviour beyond the criteria, easy to undo; **M** one milestone, one review can cover it; **L**

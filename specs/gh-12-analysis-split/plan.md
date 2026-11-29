@@ -44,7 +44,7 @@ Spec §4–§7 and the not-valid path in §2.
 | `plugins/verified-analysis/skills/verified-analysis/SKILL.md` | criteria lens; review on a not-valid verdict; publishing on the owner's go; the not-valid path |
 | `plugins/verified-analysis/README.md`, `.claude-plugin/plugin.json` | `0.2.0`; dependency raised to `analysis >=0.5.0` (it relies on the new sections) |
 | `.claude-plugin/marketplace.json` | both versions; top-level unchanged (no shape change) |
-| `CHANGELOG.md` | `analysis` 0.5.0, `verified-analysis` 0.2.0 |
+| `CHANGELOG.md` | `analysis` 0.5.0, `verified-analysis` 0.2.0 (with "update `analysis` to 0.5.0 too": updating a plugin installs missing dependencies but doesn't upgrade installed ones) |
 
 ## Shipping rules (repo `CLAUDE.md`)
 
@@ -70,8 +70,9 @@ No CI runs skills, so each PR is checked by hand and the PR description says wha
 - `claude plugin validate` on every new or changed plugin.
 - Add the branch checkout as a local marketplace (`/plugin marketplace add <checkout>`) in a throwaway config and
   confirm: installing `assignment-workflow` installs and enables the parts; disabling `independent-review` while
-  `verified-analysis` is enabled is refused; with `analysis` at 0.3.1 installed (from `main`) and the range unmet,
-  `verified-analysis` stays disabled and `claude plugin list` names the conflict. `claude --plugin-dir` only for load
+  `verified-analysis` is enabled is refused; then, in the throwaway checkout only, set `analysis`'s `plugin.json`
+  and its marketplace entry to `0.3.1`, run `/reload-plugins`, and expect `verified-analysis` to stay disabled with
+  `Requires "analysis@…" >=0.4.0, installed 0.3.1` in `claude plugin list`. `claude --plugin-dir` only for load
   smoke tests (it doesn't check version ranges).
 - One run of `analysis` alone and one of `verified-analysis` on a real closed issue of this repo (output to a
   scratch checkout, nothing pushed), checked against the spec's acceptance criteria. PR 2 adds a not-valid dry run
