@@ -187,7 +187,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.4.0 — 2026-11-29 — the intake sets the gate on bot PRs
 
-- **Added to `pr-intake`:** the bot-PR rule. On each new head of a bot PR the intake sets the gate status itself after the bot-PR check: every non-merge commit is the bot's (author in `bot_logins`, committer the bot or `web-flow`, verified signature), and every merge commit is a clean two-parent merge of the default branch (`git show --remerge-diff` empty). A failed check goes to the owner with `needs-owner`; a gate status a workflow posted doesn't count. Release PRs get the same check on the owner's "merge it". The flow table, the impact analysis, the gate step and the readiness rule say where bot PRs differ. For repos that stop setting the gate for bots in a workflow (mnemcik/consigliere#255).
+- **Added to `pr-intake`:** the bot-PR rule. On each new head of a bot PR the intake sets the gate status itself after the bot-PR check: every non-merge commit is the PR's own bot's (author the PR's opener, committer that bot or `web-flow`, verified signature), and every merge commit is a clean two-parent merge of the default branch (`git show --remerge-diff` empty). A failed check, or any command in it that errors, goes to the owner with `needs-owner`; a gate status a workflow posted doesn't count. Release PRs get the same check on the owner's "merge it". The flow table, the impact analysis, the gate step and the readiness rule say where bot PRs differ. For repos that stop setting the gate for bots in a workflow (mnemcik/consigliere#255).
 - **Changed:** the README's `gate_status` row.
 
 ### 0.3.0 — 2026-11-26 — one flow, one actor per step
