@@ -99,16 +99,16 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 > **A CodeRabbit review is never waited on**: it is advisory, and the maintainer's correctness review (step 2) is the
 > review of record. Once the maintainer's review is clean at the current head, the gate status is set (where
 > configured), CI is green, and the author has marked that head ready having answered every CodeRabbit thread with a
-> fix or a follow-up issue (*"Deferred to #NNN"*), the intake requests no further CodeRabbit round and waits for none:
+> fix or a follow-up issue (*"Deferred to #NNN"*) [Q4: bot PRs], the intake requests no further CodeRabbit round and waits for none:
 > whether CodeRabbit is rate-limited (it says so in a reply comment, or by editing its first comment) or keeps
 > bringing new findings. The intake then:
-> - reads each CodeRabbit finding the author deferred, as it judges any outcome reply (step 2) [Q5];
-> - answers any CodeRabbit thread opened on the head after the author marked it ready, with the follow-up issue
->   [Q3];
+> - answers any CodeRabbit thread opened on the head after the author marked it ready [Q3];
+> - judges every deferred CodeRabbit finding, whoever deferred it, before anything is resolved or dismissed [Q5];
 > - resolves the answered CodeRabbit threads (an open thread blocks conversation resolution and CodeRabbit's
 >   approval);
 > - dismisses CodeRabbit's CHANGES_REQUESTED reviews on the PR, on earlier heads and on the current head, with a
 >   reason that links this rule; it never dismisses anyone else's review;
+> - uses these commands for the two steps above [Q1, part 1]; if the environment refuses one, [Q1, part 3];
 > - posts `@coderabbitai approve` (above), and merges as `standing_merge` allows; otherwise it asks the owner, as for
 >   any merge.
 >
@@ -131,7 +131,7 @@ Decision 17 needs no text of its own: the rules apply in every repo the plugin's
 New paragraph at the end of "Watching" (after "On every wake, also check the silent-author clock", `:98`):
 
 > **Rotating the session.** One long-running session's context fills up (in one measured case after about a day of
-> PR work). When it runs large (Q2), rotate at a wake boundary: after a wake (exit 0) once every change it reported is
+> PR work). When it runs large [Q2], rotate at a wake boundary: after a wake (exit 0) once every change it reported is
 > acted on and **before** `--handled`, or after an exit 3 once the sweep is done. No watcher is running then. First
 > post on the issue or PR any owner's word given only in this session that the next session needs (for example a
 > release's "merge it"), saying *"Posted for the owner; said in session."*. Then end the session without restarting
@@ -208,24 +208,28 @@ still holds; flow-table steps 9 and 13 still hold).
   the session can't reliably read its own context use. Auto-compaction may come first and drop an owner's word given
   only in the session. *Proposed answer:* rotate at the first wake boundary after either: the session has run about a
   day (the date and time of its first wake are in its own output), or its context was compacted (it sees a summary
-  in place of its earlier turns). After a compaction, it first checks the summary for owner's words not yet on GitHub
-  and posts them as in C6. The measurement (decision 3) may later replace the day with a number.
+  in place of its earlier turns). As soon as it notices a compaction, before acting on anything else, it checks the
+  summary for owner's words not yet on GitHub and posts them as in C6; the rotation itself waits for the wake
+  boundary. The measurement (decision 3) may later replace the day with a number.
 - **Q3 — who answers CodeRabbit findings that arrive late, and where they go.** The posted rule says "anything
   CodeRabbit raises later goes to a follow-up issue"; `pr-author` makes the author file one follow-up issue per PR for
   its own review's leftovers, but a thread that arrives after the author marked the head ready (or after the merge)
   has nobody to answer it. *Proposed answer:* before the ready mark, the author answers as on any thread. After it,
-  the intake answers: it adds the finding to the author's follow-up issue for this PR if one exists, or else opens one
-  issue for this PR's CodeRabbit leftovers and adds later ones to that same issue; it replies *"Deferred to #NNN"* on
-  the thread.
+  the intake answers, after Q5's check: a finding that isn't a blocker or should-fix for this PR goes to the author's
+  follow-up issue for this PR if one exists, or else to one issue the intake opens for this PR's CodeRabbit leftovers
+  (later ones are added to that same issue), and the thread gets *"Deferred to #NNN"*.
 - **Q4 — bot PRs.** No author marks a bot PR's head ready or answers its threads, so as written C5 never applies to a
   bot PR that CodeRabbit reviewed (where it reviews bot PRs automatically), and the PR waits. *Proposed answer:* C5
   applies to bot PRs with the bot-PR check passing at the head in place of the author's ready mark, and the intake
-  answering CodeRabbit's threads as in Q3. For a release PR this changes nothing about the merge: it still needs the
+  answering CodeRabbit's threads as in Q3, after Q5's check. For a release PR this changes nothing about the merge: it still needs the
   owner's "merge it".
-- **Q5 — does the intake judge the author's deferrals?** Decision 9 bounds the dismissal by "the author answered
-  every thread"; without a check, a real defect CodeRabbit found could be deferred and then dismissed. *Proposed
-  answer:* yes. Before resolving, the intake reads each deferred CodeRabbit finding; one it judges a blocker or
-  should-fix for this PR becomes its own review comment (back into the step-2 loop) instead of being dismissed.
+- **Q5 — does the intake judge deferrals?** Decision 9 bounds the dismissal by "the author answered every thread";
+  without a check, a real defect CodeRabbit found could be deferred and then dismissed, and under Q3/Q4 the intake
+  would be deferring and dismissing on its own. *Proposed answer:* yes, every deferred CodeRabbit finding, whoever
+  deferred it (the author, or the intake under Q3/Q4), is judged before anything is resolved or dismissed. One the
+  intake judges a blocker or should-fix for this PR isn't deferred or dismissed: on an author's PR it becomes the
+  intake's own review comment (back into the step-2 loop); on a bot PR, where nobody pushes a fix, the intake doesn't
+  merge and sets `needs-owner` naming it.
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -255,7 +259,9 @@ still holds; flow-table steps 9 and 13 still hold).
    to it.
 5. `pr-intake` "Watching" has the rotation paragraph: at a wake boundary, after every reported change is acted on,
    before `--handled`; in-session owner's words posted first; the next session rebuilds from GitHub (C6).
-6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left.
+6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left: Q1 → C5's commands and refusal
+   sentence plus the README paragraph; Q2 → C6's trigger and compaction check; Q3 → C5's late-thread bullet; Q4 →
+   C5's precondition for bot PRs; Q5 → C5's judging bullet.
 7. The text of #25's bot-PR clauses is unchanged (steps 1, 4 and the readiness rule keep them word for word; the
    bot-PR rule and check bullets are untouched).
 8. Version `0.5.0` in all three places, CHANGELOG entry present (C7).
