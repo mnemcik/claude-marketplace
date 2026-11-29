@@ -99,11 +99,11 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 > **A CodeRabbit review is never waited on**: it is advisory, and the maintainer's correctness review (step 2) is the
 > review of record. Once the maintainer's review is clean at the current head, the gate status is set (where
 > configured), CI is green, and the author has marked that head ready having answered every CodeRabbit thread with a
-> fix or a follow-up issue (*"Deferred to #NNN"*) [Q4: bot PRs], the intake requests no further CodeRabbit round and waits for none:
+> fix, a follow-up issue (*"Deferred to #NNN"*) or a reasoned *"Not fixed: <why>"* [Q6] [Q4: bot PRs], the intake requests no further CodeRabbit round and waits for none:
 > whether CodeRabbit is rate-limited (it says so in a reply comment, or by editing its first comment) or keeps
 > bringing new findings. The intake then:
-> - judges every CodeRabbit finding deferred or about to be deferred, by the author or by the intake, before the
->   intake defers, resolves or dismisses anything [Q5];
+> - judges every CodeRabbit finding deferred, rejected (*"Not fixed"*) or about to be deferred, by the author or by the
+>   intake, before the intake defers, resolves or dismisses anything [Q5, Q6];
 > - then answers any CodeRabbit thread opened on the head after the author marked it ready [Q3];
 > - resolves the answered CodeRabbit threads (an open thread blocks conversation resolution and CodeRabbit's
 >   approval);
@@ -249,6 +249,11 @@ still holds; flow-table steps 9 and 13 still hold).
   intake's own review comment (back into the step-2 loop); on a bot PR, where nobody pushes a fix, the intake doesn't
   merge and sets `needs-owner` naming it; after the merge, it goes to a new issue of its own with `needs-owner`
   (not to the leftovers issue).
+- **Q6 — a CodeRabbit thread the author answers "Not fixed: <why>"** (found in the implementation review, asked on
+  #18 after the agreement). `pr-author` allows a reasoned "Not fixed" reply; C5 counted only a fix or a deferral as an
+  answer, and judged only deferred findings. **Owner's answer (2026-11-29, "Agreed: Q6 as proposed"):** a
+  "Not fixed: <why>" reply counts as an answer in C5's precondition, and C5's judging step covers rejected findings as
+  it covers deferred ones (a blocker or should-fix goes back to the author, or to `needs-owner` on a bot PR, as in Q5).
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -291,6 +296,7 @@ still holds; flow-table steps 9 and 13 still hold).
    - Q3 → C5's late-thread bullet (where the leftovers issue is defined) and the closing sentence's `[Q3]` (a pointer
      to that issue).
    - Q4 → C5's precondition for bot PRs and the intake answering all threads on a bot PR.
+   - Q6 → C5's precondition ("Not fixed" counts as an answer) and the judging bullet (rejected findings judged).
    - Q5 → C5's judging bullet (the outcomes before the merge: back to step 2 on an author's PR, `needs-owner` on a bot
      PR) and the closing sentence (the outcome after the merge: its own issue with `needs-owner`). If Q5 is answered
      no, the judging bullet goes and the closing sentence reads "goes to the follow-up issue [Q3], not to another
