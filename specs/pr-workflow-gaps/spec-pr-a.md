@@ -263,11 +263,18 @@ still holds; flow-table steps 9 and 13 still hold).
    to it.
 5. `pr-intake` "Watching" has the rotation paragraph: at a wake boundary, after every reported change is acted on,
    before `--handled`; in-session owner's words posted first; the next session rebuilds from GitHub (C6).
-6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left: Q1 → C5's commands and refusal
-   sentence plus the README paragraph; Q2 → C6's trigger and compaction check; Q3 → C5's late-thread bullet; Q4 →
-   C5's precondition for bot PRs and the intake answering all threads on a bot PR; Q5 → C5's judging bullet and the
-   closing sentence. If the owner picks Q1's alternative (part 3 only), C5's command bullet is dropped, not filled in,
-   the refusal sentence stays, and the README gets no paragraph.
+6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left:
+   - Q1 → C5's command bullet and refusal sentence, plus the README paragraph. If the owner picks Q1's alternative
+     (part 3 only), the command bullet is dropped, not filled in, the refusal sentence stays, and the README gets no
+     paragraph.
+   - Q2 → C6's trigger and compaction check.
+   - Q3 → C5's late-thread bullet (where the leftovers issue is defined) and the closing sentence's `[Q3]` (a pointer
+     to that issue).
+   - Q4 → C5's precondition for bot PRs and the intake answering all threads on a bot PR.
+   - Q5 → C5's judging bullet (the outcomes before the merge: back to step 2 on an author's PR, `needs-owner` on a bot
+     PR) and the closing sentence (the outcome after the merge: its own issue with `needs-owner`). If Q5 is answered
+     no, the judging bullet goes and the closing sentence reads "goes to the follow-up issue [Q3], not to another
+     round".
 7. The text of #25's bot-PR clauses is unchanged (steps 1, 4 and the readiness rule keep them word for word; the
    bot-PR rule and check bullets are untouched).
 8. Version `0.5.0` in all three places, CHANGELOG entry present (C7).
@@ -298,3 +305,25 @@ still holds; flow-table steps 9 and 13 still hold).
   doc claims; versioning rules; no private content
 - Not verified: whether a plugin hook's or `allowed-tools`' approval passes the auto-mode check; whether the model
   sees a context-low warning (Q2 no longer relies on it)
+
+**Review 2** — @ `0011c47` (commit `8e31d6e`, delta from `45a7665`) · 2026-11-29
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: deferrals the intake makes itself (Q3, Q4) now pass Q5's check,
+  bot-PR blockers go to `needs-owner`; answer markers for Q1, Q2 and Q4 and an AC6 map; nit: compaction check runs
+  when the compaction is noticed
+- Regression check: all round-1 findings resolved
+
+**Review 3** — @ `d91e804` (commit `39d1b05`, delta) · 2026-11-29
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: C5's closing sentence and bullet order put judging before
+  deferring; nit: the intake answers all threads on a bot PR; builder questions answered (after-merge blocker in Q5,
+  Q1's alternative in AC6)
+- Regression check: round-2 findings resolved
+
+**Review 4** — @ `591e1c9` (commit `f808706`, delta) · 2026-11-29
+- Findings: 0 blocker, 3 should-fix → fixed: the judging bullet covers the author's existing deferrals; late
+  findings routed by Q5's outcome; the refusal sentence stands apart from the command bullet
+- Regression check: round-3 findings resolved
+
+**Review 5** — @ `51f67c1` (commit `380ddff`, delta) · 2026-11-29 — **clean**
+- Findings: 0 blocker, 0 should-fix, 2 nit → fixed (AC6 says which marker carries which outcome, and what happens if
+  Q5 is answered no; wording only, not re-reviewed)
+- Regression check: round-4 findings resolved
