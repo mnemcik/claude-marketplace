@@ -75,7 +75,8 @@ The PR's *"head `<sha>` ready"* comment to the maintainer side is unchanged.
 New bullet right after the gaps rule (`:29`), restating the owner's standing rule:
 
 > **Keeping other documentation in sync with the agreed change is within the agreement**, so that no doc contradicts
-> what the PR does: make those edits, list them in the PR description, and don't ask the owner. Anything beyond
+> what the PR does: make those edits, list them in the PR description with the calls you made within the agreement,
+> and don't ask the owner. Anything beyond
 > restating the agreed behaviour still goes to the owner, as a gap (above).
 
 ### C4 — `pr-intake` steps 1, 2 and 4: doc-sync edits are not a deviation (#21, decisions 11, 12)
@@ -101,8 +102,11 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 > fix or a follow-up issue (*"Deferred to #NNN"*), the intake requests no further CodeRabbit round and waits for none:
 > whether CodeRabbit is rate-limited (it says so in a reply comment, or by editing its first comment) or keeps
 > bringing new findings. The intake then:
-> - resolves the CodeRabbit threads the author answered (an open thread blocks conversation resolution and
->   CodeRabbit's approval);
+> - reads each CodeRabbit finding the author deferred, as it judges any outcome reply (step 2) [Q5];
+> - answers any CodeRabbit thread opened on the head after the author marked it ready, with the follow-up issue
+>   [Q3];
+> - resolves the answered CodeRabbit threads (an open thread blocks conversation resolution and CodeRabbit's
+>   approval);
 > - dismisses CodeRabbit's CHANGES_REQUESTED reviews on the PR, on earlier heads and on the current head, with a
 >   reason that links this rule; it never dismisses anyone else's review;
 > - posts `@coderabbitai approve` (above), and merges as `standing_merge` allows; otherwise it asks the owner, as for
@@ -110,15 +114,17 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 >
 > If `@coderabbitai approve` brings no approval on the head, find the cause: an open thread (resolve the answered ones
 > and approve again) or a rate limit (approve once more after the window CodeRabbit names). If the approval is still
-> missing, set `needs-owner` with a comment naming the missing approval. Anything CodeRabbit raises after that goes to
-> a follow-up issue.
+> missing, set `needs-owner` with a comment naming the missing approval. Anything CodeRabbit raises once these
+> conditions hold, during or after this, goes to the follow-up issue, not to another round.
+
+The `[Q…]` markers stand for the answers to those questions, written in when agreed.
 
 Step 3 (`:54`) gets a pointer at its end:
 
 > The intake never waits for one (see *A CodeRabbit review is never waited on*, below).
 
 Decision 17 needs no text of its own: the rules apply in every repo the plugin's settings configure, as all of
-`pr-intake` does. Release PRs are unaffected (nobody requests a CodeRabbit review on one; #25's release path stays).
+`pr-intake` does. Bot PRs (release PRs included) have no author to mark a head ready or answer threads: see Q4.
 
 ### C6 — `pr-intake` "Watching": rotating the intake session (#5, decision 2)
 
@@ -129,9 +135,10 @@ New paragraph at the end of "Watching" (after "On every wake, also check the sil
 > acted on and **before** `--handled`, or after an exit 3 once the sweep is done. No watcher is running then. First
 > post on the issue or PR any owner's word given only in this session that the next session needs (for example a
 > release's "merge it"), saying *"Posted for the owner; said in session."*. Then end the session without restarting
-> the watcher, and start a fresh intake session. It rebuilds its state from GitHub (open PRs, their intake comments
-> and threads, `needs-owner` items) and starts the watcher as in step 1; the change the old session acted on but
-> didn't mark handled is reported again, found already acted on, and marked handled.
+> the watcher; its last status block says that no watcher runs and asks whoever started the intake (the user, or a
+> coordinating session) to start a fresh intake session now. The fresh session rebuilds its state from GitHub (open
+> PRs, their intake comments and threads, `needs-owner` items) and starts the watcher as in step 1; the change the old
+> session acted on but didn't mark handled is reported again, found already acted on, and marked handled.
 
 Why before `--handled`: a `--handled` after partial handling loses the rest (#3); stopping before it means the next
 session sees the last wake again, and nothing is lost.
@@ -143,15 +150,17 @@ Per the repo's `CLAUDE.md` version-bump checklist, in one commit:
 1. `plugins/pr-workflow/.claude-plugin/plugin.json` → `0.5.0`
 2. `.claude-plugin/marketplace.json` `plugins[pr-workflow].version` → `0.5.0`
 3. `CHANGELOG.md`, `## pr-workflow`: `### 0.5.0 — <merge date> — <summary>`, one bullet per change (C1–C6, plus C8
-   if Q1 is answered yes), naming #18, #20, #21 and #5.
+   as agreed), naming #18, #20, #21 and #5.
+4. The commit message starts with `pr-workflow 0.5.0 — <summary>`.
 
-Minor bump: behaviour added, none removed (`CLAUDE.md`, "SemVer guidance for skills"). If another PR bumps
-`pr-workflow` first, PR A takes the next free minor.
+Minor bump: behaviour added (`CLAUDE.md`, "SemVer guidance for skills"). C1 changes who starts the author's review
+(the orchestrator no longer does); no configuration, output or installed workflow breaks, so it isn't marked
+"(breaking)". If another PR bumps `pr-workflow` first, PR A takes the next free minor.
 
 ### C8 — what decision 9 needs from the environment (Q1)
 
-See Q1. If the owner agrees the proposed answer, the plugin README's "Settings" section gets the paragraph it
-names, and the C5 bullet gets the sentence it names.
+If the owner agrees Q1's proposed answer: C5 names the two commands (part 1) and gets the refusal sentence (part 3),
+and the plugin README's "Settings" section gets the paragraph (part 2).
 
 ## Docs kept in sync
 
@@ -163,34 +172,60 @@ still holds; flow-table steps 9 and 13 still hold).
 ## Questions for the owner (gaps, each with a proposed answer)
 
 - **Q1 — decision 9 and the environment** (your note on #20). The intake's dismissal of a CodeRabbit review was
-  refused by an auto-mode permission check even under your rule. What the docs say (read 2026-11-29): a plugin can't
-  ship permission rules (the manifest has no permission key,
-  https://code.claude.com/docs/en/plugins/manifest-reference.md); the auto-mode classifier counts the user's own
-  messages and CLAUDE.md as intent, and a skill's text is neither
-  (https://code.claude.com/docs/en/permission-modes.md); the user can state standing authorisations in
-  `autoMode.allow` (prose, read only from `~/.claude/settings.json`, managed settings or `--settings`,
-  https://code.claude.com/docs/en/auto-mode-config.md), and a narrow `permissions.allow` rule resolves a matching
-  command without the classifier (broad wildcard rules are dropped in auto mode). So the rule can't authorise itself.
-  *Proposed answer:*
-  1. The plugin README's "Settings" section gets a paragraph: in a permission mode that checks each action (auto
-     mode), the intake's thread resolution and dismissal of CodeRabbit reviews (C5) need the user's own authorisation
-     in their settings; the plugin never adds it. It shows, as an example to adapt, an `autoMode.allow` entry scoped
-     to the intake repos ("resolving answered CodeRabbit review threads and dismissing CodeRabbit's CHANGES_REQUESTED
-     reviews with `gh` in <repos>, under the pr-workflow intake rule"), and notes that a `permissions.allow` rule for
-     the dismissal endpoint also works but matches any reviewer's review, so the prose entry is the narrower choice.
-     The exact command forms the skill uses are given there so a rule can match them.
-  2. The C5 bullet gets one sentence: if the environment refuses the resolution or the dismissal, don't try another
-     way: set `needs-owner` with a comment naming the review or thread and the refusal, and wait.
-  Alternative: no README text, only the C5 fallback sentence (each workspace finds its own setting).
-- **Q2 — when is the context "large"?** Decision 2 says "when the context grows large" but names no threshold, and a
-  session can't reliably read its own context use. *Proposed answer:* rotate at the first wake boundary after the
-  harness warns that the context is running low, or after about a day of work in one session, whichever comes first;
-  the measurement (decision 3) may later replace this with a number.
-- **Q3 — who files the follow-up issue for CodeRabbit findings after the dismissal?** The rule says they go to "a
-  follow-up issue"; `pr-author` already makes the author file one follow-up issue per PR for its own review's
-  leftovers, but after the merge the author may be gone. *Proposed answer:* before the merge, the author (its replies
-  say *"Deferred to #NNN"*, as on any thread); after the merge, the intake files one issue per PR listing the
-  comments, and adds to it rather than opening another.
+  refused by an auto-mode permission check even under your rule. What the docs say (read 2026-11-29):
+  - a plugin can't grant itself a permission: its manifest has no permission key
+    (https://code.claude.com/docs/en/plugins/manifest-reference.md). A skill's `allowed-tools`, a command's
+    `allowedTools` or a plugin hook that approves the call might get it through (whether they pass the auto-mode
+    check isn't documented on the pages read), but each would be the plugin authorising itself, so they are rejected
+    here;
+  - the classifier treats the user's own messages and the CLAUDE.md content the session loads as intent; a skill's
+    text is neither (https://code.claude.com/docs/en/permission-modes.md,
+    https://code.claude.com/docs/en/auto-mode-config.md);
+  - the user can state standing authorisations as prose in `autoMode.allow`, read only from `~/.claude/settings.json`,
+    managed settings or `--settings` (https://code.claude.com/docs/en/auto-mode-config.md); a narrow
+    `permissions.allow` rule resolves a matching command before the classifier, while broad wildcard rules are dropped
+    in auto mode (https://code.claude.com/docs/en/permission-modes.md).
+
+  So the rule can't authorise itself; the user's own settings or CLAUDE.md have to. *Proposed answer:*
+  1. The C5 bullet names the commands the intake uses, so a rule can match them:
+     - dismiss: `gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals -f message='<reason>' -f event=DISMISS`
+       (REST "Dismiss a review for a pull request", https://docs.github.com/en/rest/pulls/reviews#dismiss-a-review-for-a-pull-request;
+       on a protected branch the account must be allowed to dismiss reviews);
+     - resolve: `gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}' -f id=<thread_id>`
+       (input fields `threadId`, `resolutionReason`, `clientMutationId`, checked against the live schema
+       2026-11-29).
+  2. The plugin README's "Settings" section gets a paragraph: in a permission mode that checks each action (auto
+     mode), these two commands need the user's own authorisation; the plugin never adds it. It names the choices, from
+     narrowest: a line in the intake workspace's CLAUDE.md stating the standing rule (project-scoped; whether the
+     classifier accepts CLAUDE.md as enough for this action isn't documented, so it says to check), an
+     `autoMode.allow` entry in the user's settings scoped to the intake repos and to CodeRabbit's reviews and threads,
+     or a `permissions.allow` rule for the dismissal endpoint (matches any reviewer's review, so the widest).
+  3. C5 gets one sentence: if the environment refuses the resolution or the dismissal, don't try another way; set
+     `needs-owner` with a comment naming the review or thread and the refusal, and wait.
+
+  Alternative: only part 3 (each workspace finds its own setting).
+- **Q2 — when to rotate, and compaction.** Decision 2 says "when the context grows large" but names no trigger, and
+  the session can't reliably read its own context use. Auto-compaction may come first and drop an owner's word given
+  only in the session. *Proposed answer:* rotate at the first wake boundary after either: the session has run about a
+  day (the date and time of its first wake are in its own output), or its context was compacted (it sees a summary
+  in place of its earlier turns). After a compaction, it first checks the summary for owner's words not yet on GitHub
+  and posts them as in C6. The measurement (decision 3) may later replace the day with a number.
+- **Q3 — who answers CodeRabbit findings that arrive late, and where they go.** The posted rule says "anything
+  CodeRabbit raises later goes to a follow-up issue"; `pr-author` makes the author file one follow-up issue per PR for
+  its own review's leftovers, but a thread that arrives after the author marked the head ready (or after the merge)
+  has nobody to answer it. *Proposed answer:* before the ready mark, the author answers as on any thread. After it,
+  the intake answers: it adds the finding to the author's follow-up issue for this PR if one exists, or else opens one
+  issue for this PR's CodeRabbit leftovers and adds later ones to that same issue; it replies *"Deferred to #NNN"* on
+  the thread.
+- **Q4 — bot PRs.** No author marks a bot PR's head ready or answers its threads, so as written C5 never applies to a
+  bot PR that CodeRabbit reviewed (where it reviews bot PRs automatically), and the PR waits. *Proposed answer:* C5
+  applies to bot PRs with the bot-PR check passing at the head in place of the author's ready mark, and the intake
+  answering CodeRabbit's threads as in Q3. For a release PR this changes nothing about the merge: it still needs the
+  owner's "merge it".
+- **Q5 — does the intake judge the author's deferrals?** Decision 9 bounds the dismissal by "the author answered
+  every thread"; without a check, a real defect CodeRabbit found could be deferred and then dismissed. *Proposed
+  answer:* yes. Before resolving, the intake reads each deferred CodeRabbit finding; one it judges a blocker or
+  should-fix for this PR becomes its own review comment (back into the step-2 loop) instead of being dismissed.
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -201,7 +236,10 @@ still holds; flow-table steps 9 and 13 still hold).
 - C5's dismissal reason links the rule's text in this plugin (the `pr-intake` file at the released version), since
   the rule now lives there.
 - C6 uses the existing *"Posted for the owner; …"* form with "said in session" (the owner's word was a statement, not
-  an agreement).
+  an agreement), and has the ending session's status block ask for the fresh session (a session can't start its
+  successor).
+- C2's report comes once, when the PR is open and the review is clean; later heads go to the maintainer side through
+  the PR's *"head `<sha>` ready"* line as before.
 
 ## Acceptance criteria
 
@@ -212,13 +250,14 @@ still holds; flow-table steps 9 and 13 still hold).
 3. `pr-author` states the doc-sync rule right after the gaps rule (C3); `pr-intake` steps 1, 2 and 4 (a) treat listed
    doc-sync edits as within the agreement and check they only restate it (C4).
 4. `pr-intake` has the "never waited on" bullet with: its preconditions, both the rate-limited and the
-   new-findings case, thread resolution, dismissal limited to CodeRabbit's CHANGES_REQUESTED with a reason linking
+   new-findings case, the intake's handling of deferred and late findings, thread resolution, dismissal limited to CodeRabbit's CHANGES_REQUESTED with a reason linking
    the rule, merge as `standing_merge` allows, the missing-approval path and the follow-up issue (C5); step 3 points
    to it.
 5. `pr-intake` "Watching" has the rotation paragraph: at a wake boundary, after every reported change is acted on,
    before `--handled`; in-session owner's words posted first; the next session rebuilds from GitHub (C6).
-6. Answers to Q1–Q3 are in the text as agreed.
-7. #25's bot-PR wording is unchanged (diff of `pr-intake` touches no bot-PR clause).
+6. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left.
+7. The text of #25's bot-PR clauses is unchanged (steps 1, 4 and the readiness rule keep them word for word; the
+   bot-PR rule and check bullets are untouched).
 8. Version `0.5.0` in all three places, CHANGELOG entry present (C7).
 9. `bash plugins/pr-workflow/tests/test-hooks.sh` and `test-pr-watch.sh` pass (no script changes are expected; run
    to prove nothing broke).
@@ -233,4 +272,17 @@ still holds; flow-table steps 9 and 13 still hold).
 
 ## Review
 
-(filled in by the independent review rounds)
+**Review 1** — `spec-pr-a.md` @ content hash `45a7665` (commit `e25e178`) · 2026-11-29
+- Reviewers: doc-reviewer (builder check, claim check, missed option, hidden constraints, governing rules, decision
+  fidelity)
+- Findings: 0 blocker, 4 should-fix, 3 nit → fixed: bot PRs and release PRs under C5 (Q4), late CodeRabbit threads
+  and the intake's check of deferrals (C5, Q3, Q5), Q1 (CLAUDE.md option, plugin `allowed-tools`/hooks considered,
+  exact commands named and checked against GitHub's docs and schema), C6/Q2 (who starts the fresh session; an
+  observable trigger; compaction); nits: commit-message prefix and "(breaking)" reasoning in C7, AC7 reworded, Q3's
+  "it" made explicit; rejected: none; dropped in validation: none
+- Builder questions: 6 → answered in the text: 4 (bot PRs, late threads, commands, successor session); my call: 2
+  (C2 reported once; doc-sync edits listed with the calls within the agreement)
+- Verified true: every line reference against `15803d7`; C1–C6 against decisions 2, 5–12; the decision comments; Q1's
+  doc claims; versioning rules; no private content
+- Not verified: whether a plugin hook's or `allowed-tools`' approval passes the auto-mode check; whether the model
+  sees a context-low warning (Q2 no longer relies on it)
