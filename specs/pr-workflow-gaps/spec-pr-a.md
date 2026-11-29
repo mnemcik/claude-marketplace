@@ -134,18 +134,22 @@ Decision 17 needs no text of its own: the rules apply in every repo the plugin's
 New paragraph at the end of "Watching" (after "On every wake, also check the silent-author clock", `:98`):
 
 > **Rotating the session.** One long-running session's context fills up (in one measured case after about a day of
-> PR work). Rotate when the context reaches about 60% of its window [Q2]. The intake can't reliably read its own
-> context use, so whoever started it (the user, or a coordinating session that watches its context use) tells it to
-> rotate. Rotate at the next wake boundary: after a wake (exit 0) once every change it reported is
-> acted on and **before** `--handled`, or after an exit 3 once the sweep is done. No watcher is running then. First
-> post on the issue or PR any owner's word given only in this session that the next session needs (for example a
-> release's "merge it"), saying *"Posted for the owner; said in session."*. Then end the session without restarting
-> the watcher; its last status block says that it is safe to restart, that no watcher runs, and asks whoever started
-> the intake (the user, or a coordinating session) to start a fresh intake session now. If the context is compacted
-> before anyone asks, that is also the trigger; as soon as the intake notices the compaction, before acting on
-> anything else, it posts the owner's words from the summary that aren't on GitHub yet, as above. The fresh session rebuilds its state from GitHub (open
-> PRs, their intake comments and threads, `needs-owner` items) and starts the watcher as in step 1; the change the old
-> session acted on but didn't mark handled is reported again, found already acted on, and marked handled.
+> PR work), and the intake can't reliably read its own context use. So the trigger is outside it [Q2]: whoever
+> started the intake (the user, or a coordinating session that watches its context use; see #17) tells it to rotate
+> when the context is large (for example about 60% of the window). A compaction of the intake's context is also the
+> trigger. The intake rotates at the next wake boundary: after a wake (exit 0) once every change it reported is acted
+> on and **before** `--handled`; after an exit 3 once the sweep is done; or, if the watcher is polling with nothing
+> reported yet, right away, after stopping the watcher (the last `--handled` already ran, so nothing is pending). No
+> watcher is running then. First post on the issue or PR any owner's word given only in this session that the next
+> session needs and that isn't on GitHub yet (for example a release's "merge it"), saying *"Posted for the owner;
+> said in session."*. Then end the session without restarting the watcher; its last status block says that it is
+> safe to restart, that no watcher runs, and asks whoever started the intake to start a fresh intake session now. The
+> fresh session rebuilds its state from GitHub (open PRs, their intake comments and threads, `needs-owner` items) and
+> starts the watcher as in step 1; the change the old session acted on but didn't mark handled is reported again,
+> found already acted on, and marked handled.
+>
+> On any compaction, as soon as the intake notices it and before acting on anything else, it posts the owner's words
+> from the summary that aren't on GitHub yet, as above, whether or not a rotation was already asked for.
 
 Why before `--handled`: a `--handled` after partial handling loses the rest (#3); stopping before it means the next
 session sees the last wake again, and nothing is lost.
@@ -214,11 +218,12 @@ still holds; flow-table steps 9 and 13 still hold).
 - **Q2 — when to rotate, and compaction.** Decision 2 says "when the context grows large" but names no trigger, and
   the session can't reliably read its own context use. Auto-compaction may come first and drop an owner's word given
   only in the session. **Owner's answer (in session, 2026-11-29):** driven by context size, not by time: whoever
-  started the intake (an orchestrator) monitors its context use and, at a set level (about 60%), has it rotate; the
-  intake rotates at the next wake boundary, when it is safe to restart. Text that follows from it (calls within the
-  answer): the rotating session's last status block says it is safe to restart (C6); if the context is compacted
-  before anyone asks, that also counts as the trigger, and as soon as the intake notices the compaction, before
-  acting on anything else, it checks the summary for owner's words not yet on GitHub and posts them as in C6. How the
+  started the intake (an orchestrator) monitors its context use and, at a level it sets (for example about 60%), has
+  it rotate; the intake rotates at the next wake boundary, when it is safe to restart. The level is the watcher's
+  setting, not fixed in the skill (60% is given as the example). Calls within the answer, listed in the PR
+  description: the rotating session's last status block says it is safe to restart; a compaction is also a trigger;
+  on any compaction the intake posts the owner's words not yet on GitHub at once; a request that arrives while the
+  watcher polls with nothing reported rotates right away, after stopping the watcher. How the
   orchestrator reads another session's context use, and how the orchestrator itself is restarted, belong to the
   orchestrator role (#17), not to this PR.
 - **Q3 — who answers CodeRabbit findings that arrive late, and where they go.** The posted rule says "anything
@@ -253,6 +258,10 @@ still holds; flow-table steps 9 and 13 still hold).
 - C6 uses the existing *"Posted for the owner; …"* form with "said in session" (the owner's word was a statement, not
   an agreement), and has the ending session's status block ask for the fresh session (a session can't start its
   successor) and say it is safe to restart.
+- C6/Q2: the rotation level is the watcher's setting, with about 60% as the example; a compaction of the intake's
+  context is also a trigger (the owner named only the orchestrator's monitoring); on any compaction the intake posts
+  the owner's words not yet on GitHub at once; a request to rotate while the watcher polls with nothing reported is
+  acted on right away, after stopping the watcher.
 - C2's report comes once, when the PR is open and the review is clean; later heads go to the maintainer side through
   the PR's *"head `<sha>` ready"* line as before.
 
@@ -274,7 +283,8 @@ still holds; flow-table steps 9 and 13 still hold).
    - Q1 → C5's command bullet and refusal sentence, plus the README paragraph. If the owner picks Q1's alternative
      (part 3 only), the command bullet is dropped, not filled in, the refusal sentence stays, and the README gets no
      paragraph.
-   - Q2 → C6's trigger (about 60%, told by whoever started the intake; or a compaction) and compaction check.
+   - Q2 → C6's trigger (told by whoever started the intake, e.g. about 60%; or a compaction), the immediate rotation
+     while the watcher polls, and the compaction paragraph.
    - Q3 → C5's late-thread bullet (where the leftovers issue is defined) and the closing sentence's `[Q3]` (a pointer
      to that issue).
    - Q4 → C5's precondition for bot PRs and the intake answering all threads on a bot PR.
@@ -334,3 +344,8 @@ still holds; flow-table steps 9 and 13 still hold).
 - Findings: 0 blocker, 0 should-fix, 2 nit → fixed (AC6 says which marker carries which outcome, and what happens if
   Q5 is answered no; wording only, not re-reviewed)
 - Regression check: round-4 findings resolved
+
+**Review 6** — @ `4597f76` (commit `3a1c508`, delta: the owner's answer to Q2) · 2026-11-29
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: 60% kept as the owner's example, not a fixed rule; the
+  compaction trigger listed as a call; the compaction post made unconditional and not repeated; builder questions
+  answered (rotation while the watcher polls; `see #17` for how a coordinating session tells the intake)
