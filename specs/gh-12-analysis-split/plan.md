@@ -11,11 +11,13 @@ is hard to review as one diff.
 
 ### PR 1 — the split (behaviour kept, parts rearranged)
 
-Spec §1, §2 (without the criteria lens and the not-valid path), §3.
+Spec §1 (its Ready-for-review step without the private-context check, which arrives with §5 in PR 2), §2 (without
+the criteria lens, publishing and the not-valid path), §3.
 
 | File | Change |
 |---|---|
 | `plugins/analysis/skills/analysis/SKILL.md` | Steps 5–8 removed; new "Ready for review" step; description without the natural-language triggers; "Sizes" renamed "Depth"; "Dependencies" section removed; "Never" list adjusted |
+| `plugins/analysis/skills/analysis/templates/analysis.md` | frontmatter `size:` → `depth:` |
 | `plugins/analysis/README.md` | It is the unreviewed part; points to `verified-analysis`; no longer requires `independent-review` |
 | `plugins/analysis/.claude-plugin/plugin.json` | `0.4.0`; description updated |
 | `plugins/verified-analysis/.claude-plugin/plugin.json` | new, `0.1.0`, dependencies per spec §2 |
@@ -24,8 +26,9 @@ Spec §1, §2 (without the criteria lens and the not-valid path), §3.
 | `plugins/assignment-workflow/.claude-plugin/plugin.json` | new, `0.1.0`, dependencies per spec §3 |
 | `plugins/assignment-workflow/README.md` | new, with the settings snippet |
 | `.claude-plugin/marketplace.json` | `analysis` → `0.4.0`; two new `plugins[]` entries; top-level `2.1.0` → `2.2.0` (plugins added) |
-| `CHANGELOG.md` | `analysis` 0.4.0 (breaking: review moved out); new `## verified-analysis` and `## assignment-workflow` sections with 0.1.0; marketplace 2.2.0 entry |
+| `CHANGELOG.md` | `analysis` 0.4.0 (breaking: review moved out; migration line "install `verified-analysis` for a reviewed analysis"); new `## verified-analysis` and `## assignment-workflow` sections with 0.1.0; marketplace 2.2.0 entry |
 | `README.md` | plugins table and install snippet gain the two plugins; `/analysis` described as the unreviewed part |
+| `CLAUDE.md` | "Plugin Layout" list of plugins on the newer layout gains the two new plugins (keeps it in sync) |
 
 The `analysis` split and `verified-analysis` must ship together: alone, the split leaves no reviewed analysis.
 
@@ -36,7 +39,7 @@ Spec §4–§7 and the not-valid path in §2.
 | File | Change |
 |---|---|
 | `plugins/analysis/skills/analysis/SKILL.md` | change size; item folder and branch; written for the repo's readers; private-context check; "Where the output goes" gains the repo-item case |
-| `plugins/analysis/skills/analysis/templates/analysis.md` | `change_size` frontmatter; Acceptance criteria section; private-context check line |
+| `plugins/analysis/skills/analysis/templates/analysis.md` | `change_size` frontmatter; Acceptance criteria section |
 | `plugins/analysis/README.md`, `.claude-plugin/plugin.json` | `0.5.0` (breaking: repo items move to the item's folder) |
 | `plugins/verified-analysis/skills/verified-analysis/SKILL.md` | criteria lens; review on a not-valid verdict; publishing on the owner's go; the not-valid path |
 | `plugins/verified-analysis/README.md`, `.claude-plugin/plugin.json` | `0.2.0`; dependency raised to `analysis >=0.5.0` (it relies on the new sections) |
@@ -65,9 +68,11 @@ skill and template; whichever lands second takes the other's text in and bumps a
 No CI runs skills, so each PR is checked by hand and the PR description says what was and wasn't run.
 
 - `claude plugin validate` on every new or changed plugin.
-- Load the branch's plugins (`claude --plugin-dir` per plugin) and confirm: installing `assignment-workflow` installs
-  and enables the parts; disabling `independent-review` while `verified-analysis` is enabled is refused; with
-  `analysis` at 0.3.1, `verified-analysis` reports the version error.
+- Add the branch checkout as a local marketplace (`/plugin marketplace add <checkout>`) in a throwaway config and
+  confirm: installing `assignment-workflow` installs and enables the parts; disabling `independent-review` while
+  `verified-analysis` is enabled is refused; with `analysis` at 0.3.1 installed (from `main`) and the range unmet,
+  `verified-analysis` stays disabled and `claude plugin list` names the conflict. `claude --plugin-dir` only for load
+  smoke tests (it doesn't check version ranges).
 - One run of `analysis` alone and one of `verified-analysis` on a real closed issue of this repo (output to a
   scratch checkout, nothing pushed), checked against the spec's acceptance criteria. PR 2 adds a not-valid dry run
   (no posting, closing or branch deletion; the decision table only).

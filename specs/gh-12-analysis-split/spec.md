@@ -31,8 +31,13 @@ https://code.claude.com/docs/en/plugin-dependencies):
 
 - an entry is `"name"`, `"name@marketplace"` or `{ "name", "marketplace", "version" }`; bare names resolve in the
   plugin's own marketplace; `version` is a semver range (`>=1.4`, `~2.1.0`);
-- installing or enabling a plugin also installs and enables its dependencies at the same scope; disabling a plugin
-  another enabled plugin needs is refused;
+- installing a plugin also installs and enables its dependencies at the same scope; enabling one enables installed
+  but disabled dependencies (and fails if one isn't installed); disabling a plugin another enabled plugin needs is
+  refused;
+- a version range resolves against git tags `<plugin>--v<version>` in this repo; with no matching tag, a plugin from
+  a relative path installs the marketplace's current copy and the range is checked when the plugin loads; this repo
+  has no such tags today;
+- auto-update is off by default for marketplaces like this one, so installed copies change when their users update;
 - a missing, disabled or out-of-range dependency keeps the dependent plugin from loading, with an error in `/plugin`;
 - a dependency from another marketplace isn't installed unless the root marketplace allows it
   (`allowCrossMarketplaceDependenciesOn`); all dependencies here are in this marketplace;
@@ -69,13 +74,14 @@ It produces the analysis and stops at **ready for review**. It runs no review an
 - Keeps steps 0–4 (intake, recon and validate, framing check, evidence, options) and the document template.
 - Steps 5–8 (review, present, record, hand-off) move to `verified-analysis`.
 - New last step, **Ready for review**: the document (Full) or scratch file (Short) is written with
-  `verdict: pending review`, the private-context check (§5) has run on its current content, and the skill reports
-  the path, the content hash (`git hash-object`), the draft verdict, the open decisions and "not reviewed". It ends
-  there. It never presents a recommendation as reviewed.
+  `verdict: pending review`, the private-context check (§5) has run on its current content (from PR 2 on; see the
+  plan), and the skill reports the path, the content hash (`git hash-object`), the draft verdict, the open decisions
+  and "not reviewed: for a reviewed analysis use `verified-analysis` (install it if it's missing)". It ends there. It
+  never presents a recommendation as reviewed.
 - Its description no longer carries the natural-language triggers ("analyse this", "pick up <item>"); it says it is
   the unreviewed part and points to `verified-analysis` (Q3).
-- The "Sizes" table (Short / Full) is renamed **Depth**, so it isn't confused with the change size in §4. Behaviour
-  unchanged.
+- The "Sizes" table (Short / Full) is renamed **Depth**, and the template's frontmatter field `size:` becomes
+  `depth:`, so neither is confused with the change size in §4 (Q9). Behaviour unchanged.
 - The "Never" list keeps "implement" and "post to the source"; "present a recommendation without the review" becomes
   "present a draft as reviewed".
 
@@ -83,7 +89,8 @@ It produces the analysis and stops at **ready for review**. It runs no review an
 
 A composition: it holds only how `analysis` and `independent-review` work together.
 
-- `plugin.json`: `"dependencies": [{ "name": "analysis", "version": ">=0.4.0" }, "independent-review"]` (Q2).
+- `plugin.json`: `"dependencies": [{ "name": "analysis", "version": ">=0.4.0" }, "independent-review"]` in PR 1;
+  PR 2 raises the range to `>=0.5.0`, since it relies on the sections `analysis` 0.5.0 adds (Q2).
 - One skill, `verified-analysis`, user-invocable, with the triggers `analysis` had: "/verified-analysis", "analyse
   this idea/issue", "prepare an analysis of …", "pick up <backlog item>"; same "do not use" list.
 - Order:
@@ -98,7 +105,8 @@ A composition: it holds only how `analysis` and `independent-review` work togeth
      forced by the same three conditions as today.
   4. **Record** (today's step 7).
   5. **Hand-off** (today's step 8), plus §5's publishing and §6's not-valid path.
-- If either part isn't loaded (dependency missing or failed to load), it stops and says which, before doing anything.
+- A defensive check: if either part isn't available as a skill in the session, it stops and says which, before
+  doing anything. (Normally Claude Code doesn't load `verified-analysis` at all when a dependency is missing.)
 - A not-valid verdict is reviewed too, before anything is published or closed (Q5).
 
 ### 3. `assignment-workflow` (new, 0.1.0)
@@ -120,7 +128,7 @@ extension's roles use.
   **unchanged** behaviour (what must keep working). At Short depth they are listed inline in the ready-for-review
   output.
 - These are the proposed criteria; a spec written later takes them over and is authoritative from then on (Q4).
-- New frontmatter field and summary line **Change size:** `S | M | L` with one line of why, using: **S** a few
+- New frontmatter field `change_size` and summary line **Change size:** `S | M | L` with one line of why, using (Q9): **S** a few
   lines, no new behaviour beyond the criteria, easy to undo; **M** one milestone, one review can cover it; **L**
   several milestones, or new behaviour across components. When the item already carries an estimate (from triage),
   the line says "confirmed" or "proposed change from <estimate>". The skill never edits the tracker's size field.
@@ -132,9 +140,11 @@ Ideas and workspace projects keep today's locations.
 
 - `analysis.md` goes in `specs/<tracker>-<id>-<slug>/` on the item's branch, named the same as the folder.
   Tracker prefixes: `gh` (GitHub), `fj` (Forgejo), and for a Jira key its lower-cased key (`proj-123-<slug>`) (Q6).
-  If the branch exists, use it; otherwise create it from the default branch. Use a checkout of that repo, never the
-  workspace the session runs in; if there is none, ask. This applies in a cg workspace too: the workspace keeps only
-  a link, as its own rules say.
+  If the branch exists, use it and its slug; otherwise create it from the default branch, with a short slug from the
+  item's title. Use a checkout of that repo, never the workspace the session runs in; if there is none, ask.
+- This applies at both depths (Q8) and in a cg workspace too. For a repo item everything the analysis records (open
+  decisions, the Q→A log, the review's coverage blocks, the owner's answers) goes into `analysis.md`; the workspace
+  keeps only a link and whatever log line its own rules ask for.
 - **Written for that repo's readers:** evidence is the repo's files, its issues and PRs, and public sources. Private
   context (another workspace's records, unpublished decisions, people, employers, internal systems) is never cited.
   Where it matters to the recommendation, it becomes a question to the owner in **Open decisions**, phrased without
@@ -142,9 +152,11 @@ Ideas and workspace projects keep today's locations.
 - **Private-context check**, before the document is first published (pushed, posted or shared) and again after any
   change to it: re-read the whole document against a checklist (names of private workspaces, projects and people;
   paths outside the repo; links that need a login the repo's readers don't have; identifiers from private records,
-  such as decision numbers; anything quoted from a source that isn't public). Fix what it finds, then record
-  `Private-context check: passed at <content hash>` in the document. Publishing requires that line on the current
-  hash.
+  such as decision numbers; anything quoted from a source that isn't public). Fix what it finds. The result is
+  reported, not written into the document (writing it would change the hash it names): `Private-context check:
+  passed at <content hash>` in the ready-for-review output and, in `verified-analysis`, in the decision table.
+  Order before publishing: last coverage block written into the document → check on that content → publish.
+  Publishing requires a passed check on the document's current content hash.
 - The skill writes the file and never commits or pushes it. Publishing is `verified-analysis`'s hand-off, on the
   owner's go (Q7).
 
@@ -170,13 +182,14 @@ criterion, and for a bug the unchanged behaviour is named. Also: the change size
 ## Acceptance criteria
 
 - WHEN `analysis` runs on an item, THEN it ends at ready for review with `verdict: pending review`, the content hash
-  and "not reviewed", and starts no review.
+  and "not reviewed", names `verified-analysis` as the way to a reviewed analysis, and starts no review.
 - WHEN `analysis`'s `plugin.json` is read, THEN it has no `dependencies`.
 - WHEN a user asks "analyse this issue" with both plugins installed, THEN `verified-analysis` is the skill that
   matches, and the result has at least one coverage block from `independent-review`.
-- WHEN `verified-analysis` is installed, THEN `analysis` (0.4.0 or newer) and `independent-review` are installed and
-  enabled with it.
-- WHEN `analysis` or `independent-review` isn't loaded, THEN `verified-analysis` stops and names the missing part.
+- WHEN `verified-analysis` is installed from the marketplace, THEN `analysis` and `independent-review` are installed
+  and enabled with it.
+- WHEN the installed `analysis` is below the range `verified-analysis` requires, THEN `verified-analysis` doesn't load
+  and `claude plugin list` names the version conflict.
 - WHEN a review round returns findings in the fix pile, THEN `verified-analysis` applies them to the document and
   runs a delta round, until a round is `clean` or only owner's findings remain.
 - WHEN `assignment-workflow` is installed, THEN `verified-analysis`, `analysis`, `independent-review` and `triage` are
@@ -185,11 +198,11 @@ criterion, and for a bug the unchanged behaviour is named. Also: the change size
   recommended option, and for a bug also current, expected and unchanged behaviour.
 - WHEN an analysis is written, THEN it has a change size (S, M or L) with one line of why, and says whether it
   confirms or changes an existing estimate.
-- WHEN the item is an issue in a repo's tracker, THEN `analysis.md` is written to `specs/<tracker>-<id>-<slug>/` on
+- WHEN the item is an issue in a repo's tracker, at either depth, THEN `analysis.md` is written to `specs/<tracker>-<id>-<slug>/` on
   the branch of the same name in a checkout of that repo, and nothing is committed or pushed by `analysis`.
 - WHEN the item is an idea file or a workspace project, THEN the output location is unchanged from 0.3.1.
-- WHEN the document is about to be published, THEN it carries `Private-context check: passed at <hash>` for its
-  current content hash, or it isn't published.
+- WHEN the document is about to be published, THEN a private-context check passed on its current content hash is
+  reported, or it isn't published.
 - WHEN the reviewed verdict is "not valid" and the owner agreed to some of the three listed lines, THEN exactly those
   are carried out, in order, and nothing else.
 - WHEN `verified-analysis` briefs the reviewer, THEN the brief includes the acceptance-criteria lens.
@@ -201,10 +214,12 @@ criterion, and for a bug the unchanged behaviour is named. Also: the change size
 1. **`assignment-workflow` as a pure bundle?** The issue names the plugin and its dependencies but not its content;
    the workflow's own steps live in the extension. **Proposed:** a manifest with dependencies plus a README, no
    skill. (A plugin with only `name` and `dependencies` is valid per the docs.)
-2. **Version ranges on dependencies.** The docs now support a semver range per dependency, which the earlier design
-   didn't use ("no minimum version"). Without one, a session could pair `verified-analysis` with `analysis` 0.3.1,
-   which still runs its own review, so every analysis would be reviewed twice. **Proposed:** `verified-analysis`
-   requires `analysis >=0.4.0`; every other dependency stays a bare name.
+2. **Version ranges on dependencies, and tags.** The issue says only "`dependencies` on both". Without a range, a
+   session could pair `verified-analysis` with `analysis` 0.3.1, which still runs its own review, so every analysis
+   would be reviewed twice. A range resolves against `<plugin>--v<version>` tags, which this repo doesn't create;
+   without them the range is still checked when the plugin loads. **Proposed:** `verified-analysis` requires
+   `analysis >=0.4.0` (PR 1), then `>=0.5.0` (PR 2); every other dependency stays a bare name; no release tags (the
+   load-time check is enough; tagging can be its own issue).
 3. **What `/analysis` means after the split.** Today `/analysis` gives a reviewed analysis; after the split it would
    give an unreviewed draft. **Proposed:** `analysis` stays user-invocable (a part is usable alone), but only the
    explicit `/analysis` reaches it; all natural-language triggers move to `verified-analysis`; the changelog and
@@ -222,3 +237,14 @@ criterion, and for a bug the unchanged behaviour is named. Also: the change size
    only; `verified-analysis` commits and pushes the analysis on the owner's go, listed as a line in the decision
    table, after the private-context check on the current hash. In the assignment workflow, the extension's claim
    step may push the branch earlier (its own rule, not this plugin's).
+8. **Short depth for a repo item.** Today a Short analysis lives only in the conversation and a scratch file, but a
+   repo item's analysis has to be on the branch to be linked or posted. **Proposed:** a repo item always gets
+   `specs/…/analysis.md`, at both depths; at Short depth it is the short form (the sections that apply, one decision).
+9. **Names and definitions this spec adds.** The issue asks for "a proposed size (S / M / L)" but doesn't define the
+   tiers or say how it relates to the skill's existing Short / Full sizes. **Proposed:** the definitions in §4, and
+   the rename of Short / Full to "Depth" (`depth:` in the template's frontmatter, a breaking rename of `size:`).
+10. **Which plugin keeps the name `analysis`.** Existing installs of `analysis` lose the reviewed analysis on update
+   (nothing pulls in `verified-analysis`); only the changelog, the READMEs and the ready-for-review line tell them.
+   Keeping the name `analysis` for the composition and giving the part a new name would avoid that, but the issue
+   names the plugins the other way round. **Proposed:** keep the issue's names; the 0.4.0 changelog entry carries an
+   explicit migration line ("install `verified-analysis` for a reviewed analysis").
