@@ -185,6 +185,11 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.4.0 — 2026-11-29 — the intake sets the gate on bot PRs
+
+- **Added to `pr-intake`:** the bot-PR rule. On each new head of a bot PR the intake sets the gate status itself after the bot-PR check: every non-merge commit is the PR's own bot's (author the PR's opener, committer that bot or `web-flow`, verified signature), and every merge commit is a clean two-parent merge of the default branch (`git show --remerge-diff` empty). A failed check, or any command in it that errors, goes to the owner with `needs-owner`; a gate status a workflow posted doesn't count. Release PRs get the same check on the owner's "merge it". The flow table, the impact analysis, the gate step and the readiness rule say where bot PRs differ. For repos that stop setting the gate for bots in a workflow (mnemcik/consigliere#255).
+- **Changed:** the README's `gate_status` row.
+
 ### 0.3.0 — 2026-11-26 — one flow, one actor per step
 
 - **Changed (breaking):** the author never requests CodeRabbit reviews, posts `@coderabbitai approve`, asks for an approval, sets the gate status or merges; the approval moves to `pr-intake`, after the intake's own clean review and green required CI (closes #15). The author's independent review is no longer recorded in the PR description, and "mark ready on the user's request" is gone: PRs are never drafts and open only when the work is done.
