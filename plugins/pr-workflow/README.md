@@ -48,7 +48,7 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 |---|---|---|
 | `author_repos` | where the author rules apply | empty |
 | `intake_repos` | where you are the maintainer | empty |
-| `gate_status` | commit status the intake sets on an agreed head | empty |
+| `gate_status` | commit status the intake sets on an agreed head, or on a bot PR's head after the bot-PR check | empty |
 | `standing_merge` | merge ready PRs without asking (release PRs never) | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
 
