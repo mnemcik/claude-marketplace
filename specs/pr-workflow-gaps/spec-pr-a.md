@@ -102,22 +102,23 @@ New bullet in "Ready, approval and merge", after the approval bullet (`:71`):
 > fix or a follow-up issue (*"Deferred to #NNN"*) [Q4: bot PRs], the intake requests no further CodeRabbit round and waits for none:
 > whether CodeRabbit is rate-limited (it says so in a reply comment, or by editing its first comment) or keeps
 > bringing new findings. The intake then:
-> - judges every CodeRabbit finding about to be deferred, whoever defers it, before anything is deferred, resolved or
->   dismissed [Q5];
+> - judges every CodeRabbit finding deferred or about to be deferred, by the author or by the intake, before the
+>   intake defers, resolves or dismisses anything [Q5];
 > - then answers any CodeRabbit thread opened on the head after the author marked it ready [Q3];
 > - resolves the answered CodeRabbit threads (an open thread blocks conversation resolution and CodeRabbit's
 >   approval);
 > - dismisses CodeRabbit's CHANGES_REQUESTED reviews on the PR, on earlier heads and on the current head, with a
 >   reason that links this rule; it never dismisses anyone else's review;
-> - uses these commands for the two steps above [Q1, part 1]; if the environment refuses one, [Q1, part 3];
+> - uses these commands for the two steps above [Q1, part 1];
 > - posts `@coderabbitai approve` (above), and merges as `standing_merge` allows; otherwise it asks the owner, as for
 >   any merge.
 >
 > If `@coderabbitai approve` brings no approval on the head, find the cause: an open thread (resolve the answered ones
 > and approve again) or a rate limit (approve once more after the window CodeRabbit names). If the approval is still
-> missing, set `needs-owner` with a comment naming the missing approval. Anything CodeRabbit raises once these
-> conditions hold, during or after this, is judged as in the first bullet and then goes to the follow-up issue
-> [Q3], not to another round.
+> missing, set `needs-owner` with a comment naming the missing approval. If the environment refuses the resolution
+> or the dismissal, [Q1, part 3]. Anything CodeRabbit raises once these conditions hold, during or after this, is
+> judged as in the first bullet [Q5]; one that isn't a blocker or should-fix goes to the follow-up issue [Q3], not
+> to another round.
 
 The `[Q…]` markers stand for the answers to those questions, written in when agreed.
 
@@ -266,7 +267,7 @@ still holds; flow-table steps 9 and 13 still hold).
    sentence plus the README paragraph; Q2 → C6's trigger and compaction check; Q3 → C5's late-thread bullet; Q4 →
    C5's precondition for bot PRs and the intake answering all threads on a bot PR; Q5 → C5's judging bullet and the
    closing sentence. If the owner picks Q1's alternative (part 3 only), C5's command bullet is dropped, not filled in,
-   and the README gets no paragraph.
+   the refusal sentence stays, and the README gets no paragraph.
 7. The text of #25's bot-PR clauses is unchanged (steps 1, 4 and the readiness rule keep them word for word; the
    bot-PR rule and check bullets are untouched).
 8. Version `0.5.0` in all three places, CHANGELOG entry present (C7).
