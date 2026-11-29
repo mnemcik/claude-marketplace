@@ -196,7 +196,7 @@ criterion, and for a bug the unchanged behaviour is named. Also: the change size
   runs a delta round, until a round is `clean` or only owner's findings remain.
 - WHEN `assignment-workflow` is installed, THEN `verified-analysis`, `analysis`, `independent-review` and `triage` are
   installed and enabled, and `claude plugin validate` passes on it.
-- WHEN a Full analysis is written, THEN it has an **Acceptance criteria** section of WHEN / THEN scenarios for the
+- WHEN a Full analysis, or a Short analysis of a repo item, is written, THEN it has an **Acceptance criteria** section of WHEN / THEN scenarios for the
   recommended option, and for a bug also current, expected and unchanged behaviour.
 - WHEN an analysis is written, THEN it has a change size (S, M or L) with one line of why, and says whether it
   confirms or changes an existing estimate.

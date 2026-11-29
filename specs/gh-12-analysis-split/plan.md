@@ -72,7 +72,9 @@ No CI runs skills, so each PR is checked by hand and the PR description says wha
   confirm: installing `assignment-workflow` installs and enables the parts; disabling `independent-review` while
   `verified-analysis` is enabled is refused; then, in the throwaway checkout only, set `analysis`'s `plugin.json`
   and its marketplace entry to `0.3.1`, run `/reload-plugins`, and expect `verified-analysis` to stay disabled with
-  `Requires "analysis@…" >=0.4.0, installed 0.3.1` in `claude plugin list`. `claude --plugin-dir` only for load
+  `Requires "analysis@…" >=0.4.0, installed 0.3.1` in `claude plugin list` (if no conflict shows, run
+  `claude plugin update analysis@<local marketplace>` and `/reload-plugins` again, since the docs don't say which
+  version record the load check reads). `claude --plugin-dir` only for load
   smoke tests (it doesn't check version ranges).
 - One run of `analysis` alone and one of `verified-analysis` on a real closed issue of this repo (output to a
   scratch checkout, nothing pushed), checked against the spec's acceptance criteria. PR 2 adds a not-valid dry run
