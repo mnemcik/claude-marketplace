@@ -98,7 +98,8 @@ carries Qn's answer.
 > - **"merge it" with an open hold:** don't approve or merge. Comment on the release PR naming each open hold, set
 >   `needs-owner`, and wait. A "merge it" for that PR that **names an open hold** (the hold's issue, by number or
 >   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold
->   only; a plain "merge it", repeated or not, overrides none. An overridden hold stays unticked.
+>   only; a plain "merge it", repeated or not, overrides none. An overridden hold stays unticked. **The hold check
+>   passes** when every hold is cleared or overridden this way; any other open hold keeps the merge back.
 > - **Rerun** [Q4]: while a release PR waits on a hold, run the check again on every wake and every exit-3 sweep
 >   (`pr-watch` sees no tracker edit or closing issue). The stopped "merge it" stands once the check passes (every
 >   hold cleared or overridden, holds added after the stop included), as long as the release PR's head is still the
@@ -117,7 +118,8 @@ carries Qn's answer.
 Consistency edits only, so the other rules don't read as if a release PR can be ready or merged without the check:
 
 - **Readiness** (`:69`): after "the required approval is in." add
-  > For a release PR, the hold check (below) has passed at the last check, or the owner overrode every open hold.
+  > For a release PR, the hold check (below) passes at the last check (every hold cleared, or overridden by a
+  > "merge it" that names it).
   The bot-PR clause #25 added stays word for word.
 - **Flow table, row 15** (`:36`): "owner says "merge it"; intake checks the release's holds, approves and merges".
 - **"Rotating the session"** (`:115`): after "(for example a release's "merge it")" add "(quoted as "Ready, approval
@@ -125,7 +127,7 @@ Consistency edits only, so the other rules don't read as if a release PR can be 
 - **Compaction** (`:117`): after "on that item, as above" add the same pointer.
   Nothing else in `:117` changes. [Q5]
 - **Release-PR bullet** (`:83`): "Only on the owner's explicit **"merge it"** for that PR, **and once the hold check
-  (below) passes, or the "merge it" overrides each open hold it names**, approve and merge it pinned to the checked head; …". The rest of the bullet (the gate status after
+  (below) passes** (every hold cleared, or overridden by a "merge it" that names it), approve and merge it pinned to the checked head; …". The rest of the bullet (the gate status after
   the bot-PR check, never under the standing merge) is unchanged.
 
 ### C3 — README: the owner's side of the convention (decision 13)
@@ -149,7 +151,7 @@ The refusal sentence (`:62`) covers it unchanged.
 - `plugins/pr-workflow/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`: `0.5.0` → `0.6.0`.
 - `CHANGELOG.md`, `pr-workflow` section: `### 0.6.0 — <merge date> — release PR holds`, with an **Added to
   `pr-intake`** bullet (the tracker convention, when the intake checks, ticking with evidence, "held for …" / "no open
-  holds" / "no holds recorded", the hold list in every report, the read-only check on "merge it", the merge comment naming cleared
+  holds" / "no holds recorded", the hold list in every report, comparing it before "merge it", the read-only check on "merge it", the merge comment naming cleared
   unticked items, the named-hold override, the rerun
   after a stopped "merge it", a posted "merge it"
   quoted verbatim with its head) and a **Changed** bullet (readiness, flow row 15, the
@@ -260,14 +262,15 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). It 
    evidence on their line, only that line changed, read right before the edit, a refused edit to the owner), a
    "merge it" posted for the owner (per the agreed Q5),
    the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
-   the standing "merge it" (per the agreed Q4), the hold list in each report (read after the intake's edits), the read-only check on "merge it" and the merge
+   the standing "merge it" (per the agreed Q4), the hold list in each report (read after the intake's edits), the coordinating side comparing it before
+   "merge it", the read-only check on "merge it" and the merge
    comment naming cleared unticked items with evidence (per the agreed Q6), the three reports ("no open holds",
    "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
 2. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left.
 3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's pointers
    (per the agreed Q5); otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
 4. The README roles paragraph names the tracker for the owner, and "Settings" lists the tracker edit (C3).
-5. Version `0.6.0` in all three places, CHANGELOG entry present (C4).
+5. Version `0.6.0` in `plugin.json` and `marketplace.json`, and a `0.6.0` CHANGELOG heading (the repo's three places), CHANGELOG entry present (C4).
 6. `bash plugins/pr-workflow/tests/test-hooks.sh` and `test-pr-watch.sh` pass (no script changes; run to prove
    nothing broke).
 7. No private content (workspace names, people, private decision numbers) in the diff, the commits or the PR.
@@ -369,3 +372,10 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). It 
   line; rejected: none; dropped: none
 - Builder questions: 3 → answered in C1 (placement; override; a stale tick reported as open with why)
 - Verified true: every line ref against `1dced74`; decisions 13–16, 18; #320/#312 facts; no private content
+
+**Review 13** — full read @ `33d7f14` (commit `9fb6695`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 2 nit → fixed: "the hold check passes" defined once in C1 (every hold cleared or
+  overridden by a "merge it" naming it), used by C2's readiness and release-PR edits, so a partial override doesn't
+  merge; nits: AC1 and C4 list the compare step; AC5 names the three places; rejected: none; dropped: none
+- Builder questions: 2 → answered by the definition
+- Regression check: round-12 finding 1 resolved; finding 2's regression fixed here
