@@ -58,24 +58,25 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 > links are holds that clear when the linked issue closes, and its checklist holds the rest, each item stating what
 > clears it (for example "reviewed and ready, not merged"). The coordinating side (the owner, or a session acting for
 > them) creates the tracker, links it from the release PR with a comment, decides every hold, and closes the tracker
-> after the release; closing it isn't a way to clear holds. [Q1] Holds that map to an issue go in as native links;
-> before saying "merge it", the coordinating side compares the holds the intake's latest report lists with the ones
-> it decided (an edit can be lost to a concurrent one). [Q6]
+> after the release; closing it isn't a way to clear holds. [Q1] Before saying "merge it", the coordinating side
+> compares the holds the intake's latest report lists with the ones it decided; if one is missing (a body edit can be
+> lost to a concurrent one), it adds it again and waits for the next report. [Q6]
 > - **When the intake checks:** before every report that the release PR is ready (a release proposal or a status block
 >   included; a status block may repeat the result of a check made in the same wake, with its time), and again on the
 >   owner's "merge it", before approving and merging. [Q4]
 > - **The check:** read the tracker [Q1]: every "blocked by" issue (`gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){blockedBy(first:100){pageInfo{hasNextPage} nodes{number state stateReason repository{nameWithOwner}}}}}}' -F o=<owner> -F r=<repo> -F n=<tracker>`; the links can point to other repos) must be closed [Q3] (if `hasNextPage`
 >   is true, the check hasn't passed), and every checklist item's stated condition must be met. Judge every item's
 >   condition at every check [Q2], from GitHub (the PRs, issues, statuses and releases it names), never from session
->   memory or decision logs. When an unticked item's condition is met, tick it in the tracker's body and add a
+>   memory or decision logs. In the check before a ready report, when an unticked item's condition is met, tick it in the tracker's body and add a
 >   one-line note of the evidence on the item's own line (a link, a head SHA, a status), leaving the rest of the body
->   as it is: read the body right before the edit and change only that item's line. If the environment refuses the edit
+>   as it is: read the body right before the edit and change only that item's line. The check on
+>   "merge it" only reads; it never edits the tracker [Q6]. If the environment refuses the edit
 >   (see the plugin README, "Settings"), don't try another way: set `needs-owner` naming it; the check's result is
 >   the same either way. The intake never adds, removes or rewrites a hold, never unticks an item, and never closes
 >   or reopens the tracker. If the tracker can't be read (an API error, a link that doesn't resolve), the check
 >   hasn't passed: say so, as for an open hold.
-> - **The report:** every report names the tracker and lists each hold it read, cleared or open [Q6]; with every
->   hold cleared, the ready report says "no open holds"; with no
+> - **The report:** when a tracker is linked, every report names it and lists each hold, cleared or open, as read
+>   after the intake's own edits [Q6]; with every hold cleared, the ready report says "no open holds"; with no
 >   tracker linked, it says "no holds recorded", which is not a blocker; with an open hold, it says "held for …"
 >   naming each open hold (issue or checklist item), not "ready".
 > - **A "merge it" posted for the owner** (when a session rotates or after a compaction, "Watching") quotes the
@@ -111,7 +112,8 @@ Consistency edits only, so the other rules don't read as if a release PR can be 
 In the README roles paragraph (`:11`), extend "and says "merge it" for release PRs" to:
 
 > and says "merge it" for release PRs, recording what a release is held for in one tracking issue linked from the
-> release PR (the intake checks it before reporting the release ready and before merging; see `pr-intake`)
+> release PR (the intake checks it before reporting the release ready and before merging and lists the holds it read; compare
+> that list with the holds you decided before saying "merge it"; see `pr-intake`)
 
 This restates C1 for the people who have to create the tracker; it adds no rule.
 
@@ -126,7 +128,8 @@ The refusal sentence (`:62`) covers it unchanged.
 - `plugins/pr-workflow/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`: `0.5.0` → `0.6.0`.
 - `CHANGELOG.md`, `pr-workflow` section: `### 0.6.0 — <merge date> — release PR holds`, with an **Added to
   `pr-intake`** bullet (the tracker convention, when the intake checks, ticking with evidence, "held for …" / "no open
-  holds" / "no holds recorded", the named-hold override, the rerun after a stopped "merge it", a posted "merge it"
+  holds" / "no holds recorded", the hold list in every report, the read-only check on "merge it", the named-hold override, the rerun
+  after a stopped "merge it", a posted "merge it"
   quoted verbatim with its head) and a **Changed** bullet (readiness, flow row 15, the
   release-PR bullet, the rotation and compaction rules' pointers for a posted "merge it", the README's roles and "Settings") (#19).
 - Minor bump: a new behaviour, nothing removed. Commit message starts with `pr-workflow 0.6.0 — `.
@@ -197,13 +200,16 @@ before the edit and changes only the item's line) but can't close it; an edit-hi
 because the history GitHub returns doesn't reliably match `lastEditedAt` (checked on consigliere issues on
 2026-11-30). A lost tick is harmless (every item is judged at every check, Q2); a **checklist hold added in that
 window is lost, and the release can merge past it**, against decision 14's "an open hold stops the merge".
-*Proposed:* accept the risk, and make a lost hold visible: every hold report lists each hold the intake read (C1's
-report bullet, `[Q6]`), and the convention (C1, `[Q6]`) says the coordinating side compares that list with the holds
-it decided before saying "merge it". Holds that map to an issue go in as native "blocked by" links, which aren't in
-the body and can't be overwritten.
+*Proposed:* close the window instead of accepting it. (1) The check on "merge it" only reads: it never edits the
+tracker, so nothing can be lost between the last report and the merge. (2) The ready report lists every hold as read
+**after** the intake's own edits, so a hold its edit overwrote is missing from the list. (3) The convention (C1,
+`[Q6]`) has the coordinating side compare that list with the holds it decided before saying "merge it", and on a
+missing one add it again and wait for the next report; C3's README sentence says so for the owner. Native "blocked
+by" links (decision 13's holds that clear when an issue closes) aren't in the body and can't be lost this way. What
+stays open: a coordinating side that says "merge it" without comparing.
 *Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
-tracker instead (no lost edits, but the decision's "ticks" become comments). Text that then changes besides the
-`[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
+tracker instead (no lost edits, but the decision's "ticks" become comments). The report's hold list stays; the
+compare step and the read-only rule for "merge it" are dropped. Text that then changes besides the `[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
 (dropped), AC1's "cleared items ticked with evidence on their line, only that line changed, read right before the
 edit, a refused edit to the owner", and the call "the evidence goes in the tracker's body" (dropped).
 
@@ -227,7 +233,8 @@ edit, a refused edit to the owner", and the call "the evidence goes in the track
    evidence on their line, only that line changed, read right before the edit, a refused edit to the owner), a
    "merge it" posted for the owner (per the agreed Q5),
    the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
-   the standing "merge it" (per the agreed Q4), the three reports ("no open holds",
+   the standing "merge it" (per the agreed Q4), the hold list in each report (read after the intake's edits), the read-only check on "merge it" (per
+   the agreed Q6), the three reports ("no open holds",
    "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
 2. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left.
 3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's pointers
@@ -291,3 +298,11 @@ edit, a refused edit to the owner", and the call "the evidence goes in the track
   pointer placement; rejected: none; dropped: none
 - Builder questions: 1 → answered in Q5/C1 (a posted "merge it" with no head named authorises no release merge)
 - Regression check: round-4 findings resolved
+
+**Review 6** — @ `77e7e97` (commit `533306b`, delta from `1399615`) · 2026-11-30
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: Q6 now closes the window (the "merge it" check only reads; the
+  report lists holds read after the intake's edits; on a mismatch the coordinating side re-adds and waits; README tells
+  the owner); the extra native-link placement duty removed; nit: alternative says what stays, "when a tracker is
+  linked", C4 and AC1 list the hold list; rejected: none; dropped: none
+- Builder questions: 1 → answered (Q6's alternative keeps the hold list, drops the compare step)
+- Regression check: round-5 findings resolved
