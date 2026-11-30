@@ -211,7 +211,10 @@ not part of this spec.
    tracker and never a body edit; the intake never adding, removing or rewriting a hold or closing the tracker; the
    three reports with the hold list; the named-hold override tied to its head and the definition of a passing
    check; the rerun and the standing "merge it" (Q4); a "merge it" posted for the owner (Q5); the merge comment naming
-   overridden holds.
+   overridden holds; and Amendment 1: any readable tracker counts, evidence comments only in the intake repos, an
+   unreadable tracker a hold the owner can override by its link (A1); the `totalCount` / `null` / `hasNextPage`
+   condition and the known limit (A2); the release "merge it" form, the in-session go and the `:42` pointer (A3);
+   the head SHA in every hold report, posted on change, and a "merge it" tied to the latest report's head (A4).
 2. No `[Q…]` marker is in the skill or the README.
 3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's
    pointers; otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
@@ -228,7 +231,8 @@ not part of this spec.
 - A line in consigliere's (or any repo's) `CONTRIBUTING.md` naming the release tracker: that repo's own change.
 - A relayed "merge it" from another session (#24) and the orchestrator role (#17): the existing "What counts as the
   owner's word" rule covers a posted "merge it"; C1 adds only that it must name an open hold to override it and, per
-  Q5, how a posted one quotes the owner.
+  Q5, how a posted one quotes the owner. Amendment 1's A3 narrows that rule for a release PR's "merge it" on GitHub
+  (only the fixed form counts).
 - Holds as labels or milestones (the analysis's alternative, not chosen).
 
 ## Amendment 1 (2026-11-30, from the maintainer's correctness review of #28; agreed on #19 at `8dff7d4`)
@@ -299,6 +303,28 @@ report is the one the next "merge it" refers to. In C1, this goes in the "merge 
 **Doc sync:** the README roles paragraph adds that a release go is a comment starting with `merge it`; the CHANGELOG
 entry gains A1–A4; AC1 gains A1–A4; the second "Out of scope" bullet says that A3 narrows `:42` for a release
 "merge it".
+
+## Amendment 2 (proposed 2026-11-30, from the maintainer's second correctness review of #28; waiting on the owner)
+
+The maintainer's second correctness review of #28 (head `5abeedc`) found two more gaps in the agreed text. **What
+changes with the owner's agreement:** C1's "Which "merge it" counts" and "merge it with an open hold" bullets, the
+CHANGELOG entry and AC1.
+
+**A5 — A conditional go overrides the hold it names.** A comment that starts with `merge it` and names an open hold
+overrides it, so "merge it once #5 is closed" overrides #5 and the release merges before #5 closes; "merge it? not
+yet" counts as a go.
+*Proposed:* a release "merge it" on GitHub counts only when nothing follows the words `merge it` except, optionally,
+the holds it overrides, each named as A6 says, separated by commas, spaces or "and", with optional final punctuation
+(for example `merge it`, `merge it, overriding mnemcik/x#5`). Any other wording counts as no go and gets the reply
+pointing to the form, with `needs-owner` (as A3). The same applies inside a posted form's quotation.
+*Alternative:* any wording counts as a go, but only an explicit "overriding <hold>" overrides a hold.
+
+**A6 — A bare number is ambiguous across repos.** Since A1, trackers and blockers can be in any repo, so "#5" can mean
+two issues.
+*Proposed:* a hold in the release PR's own repo is named by `#N`, `owner/repo#N` or its URL; a hold anywhere else
+only by `owner/repo#N` or its URL; a checklist item by its words quoted (as now); an unreadable tracker by its link
+(as A1). A name that matches no open hold overrides nothing.
+*Alternative:* always require `owner/repo#N` or a URL.
 
 ## Review
 
