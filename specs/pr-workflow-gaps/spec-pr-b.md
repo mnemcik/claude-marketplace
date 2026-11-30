@@ -316,10 +316,12 @@ yet" counts as a go.
 *Proposed:* replace A3's "starts with `merge it`" with a fixed layout. A release "merge it" on GitHub is a comment
 under the owner's account whose **first line** is `merge it` alone (any case, surrounding whitespace ignored,
 optionally ending in `.` or `!`). Each hold it overrides goes on a **line of its own** below, as `override: <hold>`
-(the hold named as A6 says). Nothing else may be in the comment; any other wording (a question, a condition, a
+(the hold named as A6 says; `override:` in any case). Blank lines, and whitespace around any line, are ignored;
+nothing else may be in the comment (a signature or quoted email footer makes it no go, which fails safe); any other wording (a question, a condition, a
 remark) counts as no go and gets the reply pointing to the form, with `needs-owner`. A posted "merge it" (Q5)
 quotes the owner's comment as a Markdown block quote (each line prefixed `> `), and the same layout applies inside
-it; the posted form's other lines (the head, *"Posted for the owner; said in session."*) stay outside the quote. An
+it; the posted form's other lines (the head, *"Posted for the owner; said in session."*) stay outside the quote. So an
+in-session go with overrides must also be given in this layout, or the next session asks again. An
 `override:` line that matches no open hold overrides nothing; the go still stands.
 *Alternative:* any wording counts as a go, but only an explicit `override:` line overrides a hold.
 
@@ -328,7 +330,9 @@ two issues.
 *Proposed:* in an `override:` line, an issue (a native "blocked by" hold, an unreadable tracker, or the issue or PR a
 checklist item names) in the release PR's own repo is named by `#N`, `owner/repo#N` or its URL; one anywhere else only
 by `owner/repo#N` or its URL. A checklist item may also be named by its words, quoted in full; the quote runs to the
-end of the line, so commas and "and" inside it don't matter.
+end of the line, so commas and "and" inside it don't matter. An issue line overrides the native "blocked by" hold on
+that issue and every checklist item that names only that issue; an item that names several issues is overridden only
+by its quoted words.
 *Alternative:* always require `owner/repo#N` or a URL.
 
 **Doc sync:** the README roles paragraph says a release go is a comment whose first line is `merge it`, with one
