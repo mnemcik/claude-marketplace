@@ -247,7 +247,8 @@ its holds.
 tracker it can read, wherever it is, and posts its `Hold evidence (intake):` comments only on a tracker in an intake
 repo (elsewhere the report carries the evidence). A tracker it can't read fails the check (as C1 already says). Since
 a link is never withdrawn, add: "an unreadable tracker is a hold of its own: the owner can override it by naming it
-(its link) in a "merge it", like any other hold." With it, C1's "The check" says "If the tracker can't be read …, the check hasn't passed unless
+(its link) in a "merge it", like any other hold; this covers every way the check can't read it in full (an error, a
+second page, a `null` node, a `totalCount` that doesn't match, A2)." With it, C1's "The check" says "If the tracker can't be read …, the check hasn't passed unless
 the owner overrode it by name", and the pass definition becomes "when the tracker was read in full, or the owner
 overrode it by name, and every hold is cleared or overridden this way".
 *Alternative:* keep the intake-repo limit and have the report name any ignored link (no block).
@@ -275,7 +276,10 @@ owner's comment that otherwise asks to merge gets a reply pointing to this form,
 a comment starting with `merge it` except in the posted form, and the intake's own comments on a release PR say
 "waiting on the owner's go" rather than quoting or proposing a "merge it"." In C2, `:42` ("What counts as the owner's
 word") gets a pointer: "(for a release PR's "merge it" on GitHub, only the form "Ready, approval and merge" gives)". A "merge it" the owner gives in
-this session counts as before (`:42`), at the head the intake last reported to them in the session. Accepted
+this session counts as before (`:42`), at the head the intake last reported to them in the session, and
+likewise only while the PR's head is still that head (otherwise as in A4: a new report and `needs-owner`). A
+posted copy of an in-session go (Q5) quotes the owner's words as they were; when they don't start with `merge it`,
+the next session asks again (fails safe). Accepted
 limit: the form tells a deliberate go from an incidental mention, not the owner from a session that breaks the rule.
 *Alternative:* the reviewer's marker rule (any comment carrying an agent marker never counts), which needs every
 agent comment to carry a marker first.
@@ -283,8 +287,9 @@ agent comment to carry a marker first.
 **A4 — Which head a "merge it" was given at.** The override and the rerun depend on it, and release-please pushes
 release PRs; a pushed commit's push time isn't available (`PullRequestCommit.pushedDate` is empty, checked on
 consigliere#312), so timeline order can't place an ordinary push.
-*Proposed:* every hold report on a release PR (ready, "held for …", "no holds recorded") is posted on the PR, not
-only in the session, and names the PR's head SHA. A "merge it" on GitHub is given at the head named in the intake's
+*Proposed:* every hold report on a release PR (ready, "held for …", "no holds recorded") names the PR's head SHA,
+and the intake posts one on the PR whenever the head or the hold result changes from its last posted report (a
+status block or a rerun with the same result posts nothing). A "merge it" on GitHub is given at the head named in the intake's
 latest such report posted before it (a posted "merge it" names its head, Q5); it counts only while the PR's head is
 still that head. With no such report before it, or with a new head since (release-please pushed), the intake posts a
 new hold report naming the current head, says that the "merge it" no longer counts, and sets `needs-owner`; that
@@ -428,4 +433,5 @@ rewritten; the questions section now records the answers.
 **Amendment 1 reviews** (2026-11-30): round 1 @ `ffc63ff` — 4 should-fix, 2 nits (fixed-form link failed open; an
 unusable tracker blocked for good; A4 couldn't place a push; changes not listed; Q5's quotation; any agent can post a
 go) → rewritten; round 2 @ `4229024` — 3 should-fix, 1 nit (in-session go dropped; A1 override couldn't pass; A4
-needed posted reports; evidence bullet unlisted) → fixed.
+needed posted reports; evidence bullet unlisted) → fixed; round 3 @ `abb8265` — 2 should-fix, 1 nit (in-session go
+not tied to the head; a comment every hour; repost of an in-session go) → fixed.
