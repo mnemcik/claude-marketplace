@@ -214,7 +214,9 @@ not part of this spec.
    overridden holds; and Amendment 1: any readable tracker counts, evidence comments only in the intake repos, an
    unreadable tracker a hold the owner can override by its link (A1); the `totalCount` / `null` / `hasNextPage`
    condition and the known limit (A2); the release "merge it" form, the in-session go and the `:42` pointer (A3);
-   the head SHA in every hold report, posted on change, and a "merge it" tied to the latest report's head (A4).
+   the head SHA in every hold report, posted on change, and a "merge it" tied to the latest report's head (A4); and
+   Amendment 2: the line layout of a release "merge it" with `override:` lines and the block-quoted posted form (A5);
+   how a hold is named in an `override:` line and what an issue line overrides (A6).
 2. No `[Q…]` marker is in the skill or the README.
 3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's
    pointers; otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
@@ -304,7 +306,7 @@ report is the one the next "merge it" refers to. In C1, this goes in the "merge 
 entry gains A1–A4; AC1 gains A1–A4; the second "Out of scope" bullet says that A3 narrows `:42` for a release
 "merge it".
 
-## Amendment 2 (proposed 2026-11-30, from the maintainer's second correctness review of #28; waiting on the owner)
+## Amendment 2 (2026-11-30, from the maintainer's second correctness review of #28; agreed on #19 at `2824d15`)
 
 The maintainer's second correctness review of #28 (head `5abeedc`) found two more gaps in the agreed text. **What
 changes with the owner's agreement:** C1's "Which "merge it" counts", "merge it with an open hold" and "A "merge it"
