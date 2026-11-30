@@ -83,7 +83,9 @@ check "window gone exits 6" 6 $rc "$out" "closed"
 
 # Every pr-session command the orchestrator skill gives is accepted (placeholders filled in).
 unset TMUX
-grep -o '`pr-session --role [^`]*`' "$here/skills/pr-orchestrator/SKILL.md" | tr -d '`' | grep -- --window | sort -u | while IFS= read -r c; do
+cmds=$(grep -o '`pr-session --role [^`]*`' "$here/skills/pr-orchestrator/SKILL.md" | tr -d '`' | grep -- --window | sort -u)
+[ "$(printf '%s\n' "$cmds" | grep -c .)" -ge 3 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: expected the author, intake and successor commands in the skill"; }
+printf '%s\n' "$cmds" | while IFS= read -r c; do
   c=${c//<workspace>/$tmp/ws}; c=${c//<this session\'s name>/orchestrator}; c=${c//<your name>/orchestrator}
   c=${c//<name>/a-9}; c=${c//<issue-url>/$I}; c=${c//<stop>/spec}; c=${c//<url>/$I}; c=${c//orchestrator-<n>/orchestrator-2}
   c=$(printf '%s' "$c" | sed -E 's/ \[[^]]*\]//g')

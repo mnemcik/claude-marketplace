@@ -157,9 +157,10 @@ case "$cmd" in
     fi
     # 1: newer comments from non-bot accounts.
     since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
-    # (a shown review comment's own review, submitted after the comment was written, isn't newer)
+    # (a shown review comment's own review, submitted after the comment was written, isn't newer when its body is
+    # empty: then it only published the comment; a review with a body is new text the owner hasn't seen)
     newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
-      '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid) | select(.kind != "review" or .id != $prr)')
+      '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid) | select(.kind != "review" or .id != $prr or (.body | test("\\S")))')
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
     eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$(printf '%s' "$shown" | jq -r .node_id)" "${ids[@]+"${ids[@]}"}") || exit 1
