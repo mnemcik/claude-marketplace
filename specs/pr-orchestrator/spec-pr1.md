@@ -71,6 +71,7 @@ The analysis listed checks to make in the spec. For PR 1 (Claude Code 2.1.332, d
 | Setting a session's name at start | `--name`, `-n`: "Set a display name for the session" | cli-reference.md |
 | **Q1 (owner, 2026-11-30): (1) a plugin's agent as the main interactive session** | **Yes.** `--agent` "Specify an agent for the current session"; "the main thread itself takes on that subagent's tool restrictions and model"; plugin agents by scoped name (`my-plugin:code-reviewer`). **Real run** (a throwaway plugin loaded with `--plugin-dir`, headless and in a tmux window): `--agent <plugin>:<name>` and the bare name both ran; `--name` and a `-- "<prompt>"` combined with it (interactive), and `--name`, `--settings '{"crossSessionInbound":"accept"}'` and a prompt (headless); `disallowedTools: AskUserQuestion` in the definition removed the tool. Docs: "a custom subagent's system prompt **replaces** the default Claude Code system prompt entirely" unless the prompt is empty; in the run an agent with a body lost the default context (no git status snapshot), one with an empty body kept it | https://code.claude.com/docs/en/sub-agents.md, cli-reference.md; real run |
 | **(2) Can a definition preload a skill, or must it carry the rules?** | **Neither, as wanted.** The docs say `skills:` injects "the full skill content … at startup", but in the runs (an agent with a body, headless and interactive; an empty-body agent, headless) a main-session agent did **not** have the listed skill's text; it could load the skill itself with the Skill tool. `initialPrompt` (a first turn) is "Ignored for plugin subagents"; so are `hooks`, `mcpServers`, `permissionMode`. Carrying the rules in the body would replace the default system prompt and copy the skills. So: empty body + tool restriction in the definition, rules in the skill, loaded by a fixed first line `pr-session` writes (C2) | sub-agents.md, https://code.claude.com/docs/en/plugins/components.md; real run |
+| Blocking delegation to the role agents | `permissions.deny: ["Agent(<name>)"]` blocks delegating to a named agent (docs). **Real run:** with `--settings` denying `Agent(<plugin>:<name>)`, a session asked to delegate to it got "blocked by the permission rule", while `--agent <plugin>:<name>` with the same rule still started it. So the deny rule guards against delegation without blocking `--agent` (C2) | sub-agents.md; real run |
 | **(3) How a plugin update reaches a running agent session** | **Only by a restart.** In the run, after editing the agent and skill files and `/reload-plugins` ("Reloaded: … agents"), the session still had the old agent prompt; loading the skill again added the new text **beside** the old (both visible). Not documented. So decision 14's rotation (PR 2) applies to agent sessions too | real run |
 
 The `--name` flag (not known to the analysis) means `pr-session` can give each session its window's name, so the
@@ -137,19 +138,20 @@ this order (the most important first, since compaction keeps the start of a skil
      (the platform says so). Typed text into another window only where messaging is off, marked "[Sent by the
      orchestrator at the owner's request, <date> …]", after looking at the input box (dimmed text is a suggestion,
      not the owner's; never clear the box without looking). Nothing typed or messaged ever approves anything.
-3. **Cold start** (decision 4), also the restart after a reboot or crash. A session whose first message has an
-   `orchestrator:` line naming another session is a **successor** (section 10): it waits for that session's `DONE
+3. **Cold start** (decision 4), also the restart after a reboot or crash. A `pr-orchestrator` session whose first message
+   has an `orchestrator:` line naming another session is a **successor** (section 10): it waits for that session's `DONE
    orchestrator` before step 2; one without that line (the owner's command) starts at once.
    1. The owner starts Claude Code inside tmux as `claude --agent pr-workflow:pr-orchestrator -n orchestrator --settings
-      '{"crossSessionInbound":"accept"}' -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."` [Q6]
+      '<JSON>' -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."` [Q6], with `pr-session`'s
+      settings JSON (C3: `crossSessionInbound: accept` and the deny rule on delegating to the role agents)
       (the README gives this command; the agent can't load the skill itself, C2).
       Without the setting, a session that bypasses permission prompts holds incoming messages behind a dialog and
       drops them after five minutes (messaging doc); the skill can't read the setting, so if the owner didn't start it
       that way it tells him and asks him to restart with the command, or to accept running on screen and forge checks
       alone.
    2. **Environment check** (decision 9, the analysis's Q3 table): `gh auth status`, `jq`, `git`; `$TMUX` set (else
-      manual mode, below); Claude Code 2.1.281 or newer (`claude --version`: an agent with an empty prompt needs 2.1.281, docs; messaging and idle notices need 2.1.236), else signals come from
-      screens and the forge only. **Keep the machine awake** (decision 10): on macOS hold `caffeinate -i -s -w <pid>`
+      manual mode, below); Claude Code 2.1.281 or newer (`claude --version`; an agent with an empty prompt needs 2.1.281, docs, which also covers messaging, 2.1.224, and idle notices, 2.1.236): below that, stop and tell the owner to upgrade, since the role agents wouldn't work.
+      If messaging is off for a session, signals come from screens and the forge only. **Keep the machine awake** (decision 10): on macOS hold `caffeinate -i -s -w <pid>`
       in the background, `<pid>` the session's own Claude Code process (the first ancestor of the Bash tool's shell
       whose command's basename is `claude`, found with `ps -o ppid=,comm=`; if none is found, it tells the owner
       instead of guessing), and tell the owner that `-s` holds only on AC
@@ -251,10 +253,14 @@ Each role ships as an **agent definition** in the plugin, and every session `pr-
 | `agents/pr-intake.md` | `name: pr-intake`, a `description`, no `memory` field | **empty** |
 | `agents/pr-orchestrator.md` | `name: pr-orchestrator`, a `description`, no `memory` field | **empty** |
 
-- Each `description` says the agent is only for a session started with `claude --agent` (by `pr-session`, or the
-  owner's cold-start command), never for delegation as a subagent (a plugin agent with a description is offered for
-  delegation; there is no documented way to turn that off, so the wording is the guard, and `pr-orchestrator` C1 §8
-  says sessions start only through `pr-session`). The default system prompt stays only with an empty prompt **and no
+- **Not for delegation.** A plugin agent with a description is offered for delegation as a subagent, which would
+  bypass `pr-session` (no window, name or first message). The docs' guard is a deny rule, `Agent(<name>)`; a real run
+  showed it blocks delegation to that agent ("blocked by the permission rule") while `--agent <name>` still starts
+  it. So every session `pr-session` starts, and the owner's cold-start command, carry
+  `"permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)"]}`
+  in their `--settings` JSON (C3); each `description` also says the agent is only for `claude --agent` sessions,
+  which is the only guard in sessions started otherwise (a workspace may add the same deny rule to its own
+  settings). The default system prompt stays only with an empty prompt **and no
   `memory` field** (docs), so neither is set.
 
 - **Why the body is empty** (checked in real runs, "Checked before the spec"): a non-empty agent prompt replaces
@@ -293,8 +299,8 @@ pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestra
   `window`, `orchestrator`, `item`, `stop`, `contract`, `checkout`, `branch`, `tracker`, `take-over`). It is written
   to `<state-dir>/prompts/<NAME>.md` (default state dir `${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions`,
   as `pr-watch`'s), so the started session reads it from a file, never through shell quoting.
-- The command: `claude --agent pr-workflow:<role> --name NAME --settings '{"crossSessionInbound":"accept"}' --
-  "<first message>"`, run in `DIR` (the tool restriction comes from the agent definition, C2).
+- The command: `claude --agent pr-workflow:<role> --name NAME --settings '<JSON>' --
+  "<first message>"`, run in `DIR`, where `<JSON>` is `{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)"]}}` (C2; the tool restriction comes from the agent definition).
 - **Full mode** (`$TMUX` set, no `--print`): `tmux new-window -d` in the current tmux session (the one
   `tmux display -p '#S'` names; never `new-session`, whose windows the owner can't see), window name `NAME`, directory
   `DIR`. It then checks the pane for up to `PR_SESSION_WAIT` seconds (default 20): text "Quick safety check" (the
@@ -441,7 +447,7 @@ with the PR. The version commit's message starts `pr-workflow 0.7.0 — ` (the r
 Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of `tests/test-pr-watch.sh`:
 
 - `tests/test-pr-session.sh`: the command line per role (`--agent pr-workflow:<role>`; `--name`; the `--settings`
-  JSON); the first message (the fixed skill line, one `key: value` line per argument, the preamble prepended when
+  JSON, with `crossSessionInbound` and the three deny rules); the first message (the fixed skill line, one `key: value` line per argument, the preamble prepended when
   present and absent otherwise); refusals (unknown role or stop point, an author without item or stop, `--take-over`
   without `--stop implementation`, a non-GitHub URL, a value with a newline, bad name, existing window); manual mode output and exit 2; trust prompt → exit 5; window gone → exit 6.
 - `tests/test-skill-text.sh`: the "Signals" block is identical in `pr-author`, `pr-intake` and `pr-orchestrator`;
@@ -504,7 +510,8 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - **Q5 — Where "state the loaded version" goes.** Proposed: in PR 1, in all three skills' first status block
   (decision 14's first half); PR 2 adds the trigger that compares it with the installed version.
 - **Q6 — Session names.** Proposed: the owner starts the first orchestrator as `claude --agent pr-workflow:pr-orchestrator -n orchestrator --settings
-  '{"crossSessionInbound":"accept"}' -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."` (C1 §3); if it wasn't named, the skill asks the owner to `/rename orchestrator`. A successor is `orchestrator-2`, `-3`, …; it tells every
+  '<JSON>' -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."` with C3's JSON (C1 §3; the
+  README prints the full command); if it wasn't named, the skill asks the owner to `/rename orchestrator`. A successor is `orchestrator-2`, `-3`, …; it tells every
   running session its name after the hand-over (messages to the old name stop with the old session). The intake is
   `intake`; authors get their window names.
 - **Q7 — The intake's answers when an orchestrator runs.** Today `pr-intake:42` counts any comment under the owner's
@@ -704,3 +711,15 @@ the brief model) · 2026-11-30
   its reason and the alternative; no local paths in the spec
 - Not verified: how an empty-prompt agent behaves when delegated to; cli-reference and plugin components pages this
   round
+
+**Review 14** — @ `578464a` (content hash `81e2961`, delta from `ca2c0f6`) · 2026-11-30
+- Reviewers: doc-reviewer (builder check, claim check, internal consistency, public-repo check; delta)
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: "no documented way to turn delegation off" was wrong; the deny
+  rule `Agent(<name>)` is documented, and a real run showed it blocks delegation but not `--agent`, so `pr-session`'s
+  and the cold-start command's settings JSON carry it (C2, C3, C1 §3, Q6, C9, checks table); below Claude Code
+  2.1.281 the orchestrator stops and asks for an upgrade instead of falling back (C1 §3); nit: the successor rule
+  applies to `pr-orchestrator` sessions; owner's: none new; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered by the fixes
+- Regression check: all round-13 findings and nits resolved
+- Not verified: whether the docs' 2.1.281 line (in the CLI-defined agents section) also covers file-based plugin
+  agents (2.1.332 here, so it doesn't matter for the floor)
