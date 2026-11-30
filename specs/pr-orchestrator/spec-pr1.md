@@ -96,9 +96,11 @@ this order (the most important first, since compaction keeps the start of a skil
    - The owner works from the orchestrator session. Authors ask on the issue or PR (`needs-owner`, a proposed answer)
      and send `QUESTION`; the intake, when an orchestrator started it, sends `QUESTION` for its own `needs-owner`
      items too. The orchestrator also sweeps `needs-owner` across `${user_config.intake_repos}` and the tracker repo on
-     every wake, so a question nobody signalled still reaches the owner. On an item, a question is a comment that
-     set `needs-owner` with it (the last comment at or before each `labeled` event in the item's timeline) or a
-     signalled `QUESTION` URL. It brings each question to the owner here and
+     every wake, so a question nobody signalled still reaches the owner. On an item carrying `needs-owner`, the
+     questions are every signalled `QUESTION` URL not yet answered, and, for a question nobody signalled, every
+     comment, review or review comment posted since the item's newest post for the owner that isn't one itself
+     (rule 1 already shows such comments to the owner); the owner says which of them need an answer, and the rest
+     count as seen. No label event or posting order is relied on. It brings each question to the owner here and
      posts his answer.
    - **Posting for the owner goes only through `pr-owner-post`** (C4): show the owner the comment with `pr-owner-post
      show`, post his answer with the token it printed, as "agreed in session" for an agreement or spec amendment and
@@ -292,7 +294,7 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   marker lines; the lines quoted (`> `) or anywhere else in a comment (an author quoting an earlier answer) don't
   make it one, and a comment edited after it was posted (`lastEditedAt` set) isn't one either, since its text above
   the two lines may have changed. Before the test, line endings are normalised to LF and trailing whitespace and
-  trailing blank lines are dropped. Two URLs are compared after the same normalisation as `SHOWN` URLs (below). Rule 1
+  trailing blank lines are dropped. Two URLs are compared after the same normalisation as `SHOWN` URLs (above). Rule 1
   and 2 (C1 §2), `--ack`, and the intake (C5) all use this test. It prints the new comment's URL and the item's
   `updatedAt` after the post. `--dry-run` checks and prints without posting. (When the orchestrator then changes the
   label, it reads `updatedAt` again, so its own change doesn't count as activity, C1 section 9.)
@@ -512,3 +514,12 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   (C4); a question is a comment that set `needs-owner` (the last comment at or before each `labeled` event) or a
   signalled `QUESTION` URL (C1 §2)
 - Regression check: all round-4 findings resolved apart from Q3, fixed here
+
+**Review 6** — @ `4b853ee` (content hash `3514639`, delta from `c73dbbd`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 1 should-fix, 2 nit → fixed: a swept item's questions no longer come from `labeled` events
+  (a second question on an already labelled item was missed); they are the unanswered signalled `QUESTION` URLs plus
+  every comment, review or review comment since the newest post for the owner, shown to the owner (C1 §2); nits: "above", and reviews
+  and review comments count as questions (same change); owner's: none new; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered by the same change (no posting order relied on)
+- Regression check: all round-5 findings resolved
