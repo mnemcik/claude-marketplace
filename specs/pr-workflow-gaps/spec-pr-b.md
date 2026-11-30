@@ -46,7 +46,9 @@ The text of #25's bot-PR clauses and of #26's bullets stays as it is. Version: *
 
 ## Changes
 
-The quoted text is the target wording; the implementation may fix grammar and line wrapping, not meaning.
+The quoted text is the target wording; the implementation may fix grammar and line wrapping, not meaning. Text
+marked `[Qn]` carries that question's proposed answer; if the owner picks the alternative, that text becomes the
+alternative.
 
 ### C1 — `pr-intake`: the release-hold check (decisions 13–16)
 
@@ -65,8 +67,10 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 >   condition at every check [Q2], from GitHub (the PRs, issues, statuses and releases it names), never from session
 >   memory or decision logs. When an unticked item's condition is met, tick it in the tracker's body and add a
 >   one-line note of the evidence on the item's own line (a link, a head SHA, a status), leaving the rest of the body
->   as it is: read the body just before editing it, and read it again after; if anything changed besides the
->   intake's own edit, set `needs-owner` on the release PR naming the change. If the environment refuses the edit
+>   as it is. Read the body and its `lastEditedAt` just before the edit; after it, read the issue's
+>   `userContentEdits(last:2)`: the edit before the intake's own must carry that `lastEditedAt` (with none read, the
+>   intake's edit must be the only one). Otherwise someone else's edit may have been overwritten: set `needs-owner`
+>   on the release PR naming the tracker. If the environment refuses the edit
 >   (see the plugin README, "Settings"), don't try another way: set `needs-owner` naming it; the check's result is
 >   the same either way. The intake never adds, removes or rewrites a hold, never unticks an item, and never closes
 >   or reopens the tracker. If the tracker can't be read (an API error, a link that doesn't resolve), the check
@@ -104,7 +108,9 @@ This restates C1 for the people who have to create the tracker; it adds no rule.
 
 In the README's "Settings" paragraph on auto mode (`:57`), "two of the intake's steps" becomes three, adding:
 editing a release tracker's body to tick a cleared hold (`gh issue edit <n> -R <owner/repo> --body-file <file>`, in
-any repo the tracker is in). The refusal sentence (`:62`) covers it unchanged.
+any repo the tracker is in). The `autoMode.allow` choice (`:59`) is scoped to the intake repos and to CodeRabbit's
+reviews and threads **and the release trackers' bodies**; the `CLAUDE.md` choice (`:58`) names the tracker edit too.
+The refusal sentence (`:62`) covers it unchanged.
 
 ### C4 — version 0.6.0 and changelog
 
@@ -131,8 +137,8 @@ consigliere#320's link on #312: "what this release is held for is tracked in #NN
 don't count. If more than one tracker is linked that way, the intake reads all of them, and every hold in each must
 clear. The tracker's state (open or closed) doesn't change the check, and a link isn't withdrawn by a later comment: holds
 change in the tracker, by the coordinating side. The link is per PR: if release-please replaces the release PR, the
-coordinating side links the tracker again (until then the report says "no holds recorded", which makes the gap
-visible). In C1, `[Q1]` becomes this rule.
+coordinating side links the tracker again; until then the report says "no holds recorded", which isn't a blocker
+(decision 16), so a replaced PR's holds go unchecked: an accepted risk of decision 16. In C1, `[Q1]` becomes this rule.
 *Alternative:* any issue that says "Blocks #<release PR>" in its body; text in a body is easier to get wrong than
 one comment.
 
@@ -155,9 +161,10 @@ sentence.
 watches PRs only, so a blocked-by issue closing (often in another repo) or a tracker edit wakes nothing; and the
 decisions don't say whether a "merge it" stopped by a hold authorises the merge once the hold clears.
 *Proposed:* while a release PR waits on a hold (`needs-owner` for it), the intake runs the check again on every wake
-and every exit-3 sweep. The stopped "merge it" **stands** once every hold it was stopped on is cleared (or
-overridden), as long as the release PR's head is still the one the "merge it" was given at; the intake then merges as
-C2 says and names the cleared holds in its merge comment. A new head (release-please added commits) needs a new
+and every exit-3 sweep. The stopped "merge it" **stands** once the check passes (every hold cleared or overridden,
+including holds added after the stop), as long as the release PR's head is still the one the "merge it" was given at
+(for a "merge it" posted for the owner, the head its comment names, Q5); the intake then merges as C2 says, names the
+cleared holds in its merge comment and removes `needs-owner`. A new head (release-please added commits) needs a new
 "merge it". In C1, `[Q4]` becomes these sentences.
 *Alternative:* the stopped "merge it" lapses; once the holds clear, the intake reports the PR ready and the owner says
 "merge it" again.
@@ -165,8 +172,10 @@ C2 says and names the cleared holds in its merge comment. A new head (release-pl
 **Q5 — A "merge it" posted for the owner by another session.** A rotating intake posts an owner's in-session "merge
 it" (`:115`), but that rule doesn't require the owner's exact words, so a paraphrase could drop a hold's name (safe)
 or add one (an override the owner never gave).
-*Proposed:* a "merge it" posted for the owner overrides a hold only if it quotes the owner's words verbatim and those
-words name the hold. In C1, `[Q5]` becomes this sentence.
+*Proposed:* the obligation is on the poster: a session that posts a release's "merge it" for the owner (`:115`)
+quotes the owner's words verbatim, in quotation marks, and names the release PR's head at the time they were said.
+The reading intake counts a hold as named only inside such a quotation. Both go in C1 at `[Q5]`, and `:115` gets a
+pointer to it.
 *Alternative:* treat a posted "merge it" like any other owner's statement (`:42`).
 
 ## Calls within the agreement (listed again in the PR description)
@@ -187,10 +196,10 @@ words name the hold. In C1, `[Q5]` becomes this sentence.
 
 1. `pr-intake` has the release-holds bullet (C1) with: the tracker convention (native links plus a checklist whose
    items state what clears them), who creates, decides and closes it, when the intake checks (every ready report and
-   on "merge it"), the check (blocked-by closed, every item judged from GitHub at every check, cleared items ticked with
+   on "merge it"), the check (blocked-by closed, items judged from GitHub per the agreed Q2, cleared items ticked with
    evidence on their line, the body re-read after the edit, a refused edit to the owner),
-   the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun on
-   wakes while a hold stops a "merge it", the three reports ("no open holds",
+   the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
+   the standing "merge it" (per the agreed Q4), the three reports ("no open holds",
    "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
 2. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left.
 3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); #25's bot-PR clauses and #26's
@@ -206,7 +215,8 @@ words name the hold. In C1, `[Q5]` becomes this sentence.
 
 - A line in consigliere's (or any repo's) `CONTRIBUTING.md` naming the release tracker: that repo's own change.
 - A relayed "merge it" from another session (#24) and the orchestrator role (#17): the existing "What counts as the
-  owner's word" rule covers a posted "merge it"; C1 only adds that it must name an open hold to override it.
+  owner's word" rule covers a posted "merge it"; C1 adds only that it must name an open hold to override it and, per
+  Q5, how a posted one quotes the owner.
 - Holds as labels or milestones (the analysis's alternative, not chosen).
 
 ## Review
@@ -223,3 +233,11 @@ words name the hold. In C1, `[Q5]` becomes this sentence.
 - Verified true: every line reference against `1dced74`; C1–C3 against decisions 13–16 and 18; #320's blocked-by
   links and unticked item; #312's link comment; versioning rules; no private content
 - Not verified: whether GitHub keeps `Issue.stateReason` long term (returned on 2026-11-30)
+
+**Review 2** — @ `e9cc9b1` (commit `8536b76`, delta from `72ff797`) · 2026-11-30
+- Findings: 0 blocker, 4 should-fix, 3 nit → fixed: the race check reads `lastEditedAt` and `userContentEdits` (both
+  checked on consigliere#320); README "Settings" choices scoped to the trackers; Q5 puts the verbatim quote on the
+  poster and Out of scope says so; `[Qn]` text and AC1 follow the agreed answers; nits: Q4 "once the check passes",
+  the posted head, Q1's replaced PR stated as an accepted risk of decision 16; rejected: none; dropped: none
+- Builder questions: 1 → answered (Q4 removes `needs-owner` on the merge)
+- Regression check: round-1 findings 1, 2, 5–8 resolved; 3, 4 and 9 completed in this round
