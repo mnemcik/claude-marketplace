@@ -356,3 +356,7 @@ rewritten; the questions section now records the answers.
 - Findings: 0 blocker, 1 should-fix, 1 nit → fixed: an item's recorded state is the latest evidence comment *that
   names it*; nit: a reworded item counts as not recorded; rejected: none; dropped: none
 - Verified true: the lead line and native-link exemption are calls within the owner's Q6 answer
+
+**Review 18** — @ `894e710` (commit `086a3d5`, delta from `8e59af2`) · 2026-11-30 — **clean**
+- Findings: none
+- Regression check: round-17 findings resolved
