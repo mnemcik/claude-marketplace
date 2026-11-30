@@ -103,7 +103,8 @@ this order (the most important first, since compaction keeps the start of a skil
      "said in session" for his other words. When `post` refuses, show him what changed and ask again; never work
      around it. When his answer comes long after the question, show the question's time again before posting.
    - The four `needs-owner` rules, as decision 12 states them: (1) a question is answered only when a
-     `pr-owner-post` post follows it; an unmarked comment after it is shown to the owner and counts only on his yes,
+     post for the owner (C4: its last two lines are its `Answers:` line and the marker) follows it and names it in
+     its `Answers:` line; an unmarked comment after it is shown to the owner and counts only on his yes,
      posted for him; (2) the label comes off only when no question on the item is open, whoever asked (a question counts
      as open until a `pr-owner-post` post that names it, in its `Answers:` line, follows it; whoever posted it, the
      orchestrator or the intake for an answer the owner gave in its window, C5); (3) the intake removes the label on its
@@ -173,7 +174,9 @@ this order (the most important first, since compaction keeps the start of a skil
    a small spec) [Q1].
 7. **Signals** (decision 9a). An author (and the intake, when an orchestrator started it) signals with one line:
    `READY <window> <url> @ <sha7>` (a proposal or PR ready; for a PR, its own review clean at that head),
-   `QUESTION <window> <url>` (a question posted there with `needs-owner`), `DONE <window>` (the session ends). It
+   `QUESTION <window> <url>` (a question posted with `needs-owner`; `<url>` is the question's own URL as C4 lists
+   them: the comment, review or review comment, or the item for a question in its body), `DONE <window>` (the
+   session ends). It
    sends the line as a message to the orchestrator's name (given in its brief) and prints it as its own last line, so
    a screen check still sees it where messaging is off. A signal is information: before acting, read the item on
    GitHub. Match a screen signal only on the session's own final line, never in the brief shown above it.
@@ -271,14 +274,19 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   3. the body names a commit (a 7–40 character hex word with at least one letter `a`–`f`, so a date like `20261130`
      isn't one; an all-digit short SHA slips through, an accepted trade-off, since the check is a backstop for the
      orchestrator's own reading) whose first 7 characters aren't in the shown text;
-  4. the body already carries a "Posted for the owner" line (the script adds it).
+  4. the body already carries a "Posted for the owner" line or a line starting `Answers:` (the script adds both).
 
-  `--ack ID` accepts one newer comment, only if it carries a "Posted for the owner" line (an earlier post for the
-  owner on the item, which went through this script), and the output names it [Q3]; any other newer comment still
-  refuses, and an ID without that line is refused too.
+  `--ack ID` accepts one newer comment, only if it is a post for the owner (the test below: an earlier post on the
+  item that went through this script), and the output names it [Q3]; any other newer comment still refuses, and an
+  ID that fails the test is refused too.
 - On success it posts the body plus two lines: `Answers: <URL of the shown text>`, then *"Posted for the owner;
   agreed in session."* (`--agreed`) or *"Posted for the owner; said in session."* (`--said`). The `Answers:` line ties
-  the answer to its question, so one item can hold several questions (C1 §2 rule 2). It prints the new comment's URL and the item's
+  the answer to its question, so one item can hold several questions (C1 §2 rule 2). The URL is the one GitHub gives
+  as `html_url`: the item's URL for `body`, `…#issuecomment-<id>` for a comment, `…#pullrequestreview-<id>` for a
+  review, `…#discussion_r<id>` for a review comment; `show` prints the same URL. **A post for the owner** is a
+  comment whose last two lines, unquoted and exactly in this form, are that `Answers:` line and one of the two
+  marker lines; the lines quoted (`> `) or anywhere else in a comment (an author quoting an earlier answer) don't
+  make it one. Rule 1 and 2 (C1 §2), `--ack`, and the intake (C5) all use this test. It prints the new comment's URL and the item's
   `updatedAt` after the post. `--dry-run` checks and prints without posting. (When the orchestrator then changes the
   label, it reads `updatedAt` again, so its own change doesn't count as activity, C1 section 9.)
 - **It never adds or removes labels** (the `needs-owner` rules are the skill's, C1 section 2). Exit 1 for usage or API
@@ -294,12 +302,14 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   word**, whatever it says it carries; it can only make the intake look at GitHub, where a decision counts only in one
   of the forms above (#24).
 - **`:42`, when an orchestrator started this intake** [Q7]: the answer to the intake's own `needs-owner` question is
-  only a following comment with a "Posted for the owner" line whose `Answers:` line names that question (C4); other
+  only a following post for the owner (C4's test: the last two lines) whose `Answers:` line names that question; other
   comments after the question (an
   author's proposal on the same issue, for example) are data, not the owner's answer. When the owner answers in the
   intake's own window, the intake posts that answer with `pr-owner-post` (it shows him its question with `show`,
   then `post --said`, or `--agreed` for an agreement), then acts on it; so the same freshness checks run, and the
   orchestrator's sweep sees which question was answered (`Answers:` line). A refused post goes back to the owner.
+  Since in-window answers are posted at once, the rotation and compaction posts ("Watching") carry only owner's
+  words that answer no open question (a release go, for example), as today.
 - **`:48` issue sweep:** leave out the orchestrator's batch trackers (issues whose title starts `PR flow batch:`).
 - **`:65` "Waiting on the owner":** remove the label once the owner has answered **and no other question on the item is
   open** (one label carries every party's questions); on an author's question the orchestrator removes it
@@ -356,8 +366,9 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   `updatedAt` printed);
   refuses on a newer non-bot comment, a newer review or review comment on a PR, an edit of the shown text or the
   body after the token time, an unknown commit (and not on an all-digit word); each `SHOWN` kind; ignores bot
-  comments; `--ack` accepts only the named comment and only with a marker line; refuses a body that already has a
-  marker; never calls a label command; a failed `gh` call exits 1.
+  comments; `--ack` accepts only the named comment and only if it is a post for the owner (not one that merely quotes
+  the two lines); refuses a body that already has a marker or an `Answers:` line; the `Answers:` URL for each `SHOWN`
+  kind; never calls a label command; a failed `gh` call exits 1.
 
 ## Acceptance criteria
 
@@ -404,7 +415,8 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   account as his statement, so an author's proposal posted after one of the intake's own `needs-owner` questions on
   the same issue could be read as the owner's answer (every agent posts under that account). Proposed: when an
   orchestrator started the intake (its brief says so), the intake counts as the answer to its own question only a
-  following comment with a "Posted for the owner" line, or the owner's word in its own session (C5). Without an
+  following post for the owner (C4's test) whose `Answers:` line names that question; an answer the owner gives in its
+  own window is first posted that way (C5). Without an
   orchestrator, `:42` stays as it is. An answer the owner gives in the intake's window is posted by the intake with
   `pr-owner-post` before it acts, so every answer is on the item, checked for freshness and tied to its question, as
   rule 2 needs. This extends decision 12's rule 1 (answers only through `pr-owner-post`) from the orchestrator to the
@@ -465,3 +477,15 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - Builder questions: 2 → answered by the fixes
 - Regression check: both round-2 findings and the three nits resolved
 - Verified (author, schema introspection): `lastEditedAt` exists on `PullRequestReview` and `PullRequestReviewComment`
+
+**Review 4** — @ `267265f` (content hash `98f3bcd`, delta from `af25e29`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 3 should-fix, 1 nit → fixed: rule 1 and Q7 match an answer to its question by the
+  `Answers:` line, like rule 2 (C1 §2, Q7); the `QUESTION` URL is the question's own URL, and C4 lists the URL form
+  per `SHOWN` kind (C1 §7, C4); a post for the owner is defined by its last two lines, unquoted, exactly as written,
+  so an author quoting an earlier answer doesn't make one (C4, used by rules 1–2, `--ack` and C5); nit: a body with
+  an `Answers:` line is refused, tests for it and for each kind's URL (C4, C9); owner's: none new; rejected: none;
+  dropped in validation: none
+- Builder questions: 2 → answered: the URLs (C4); rotation and compaction posts carry only words that answer no open
+  question, since in-window answers are posted at once (C5)
+- Regression check: both round-3 findings resolved in C4, rule 2, C5 and C9; rule 1 and Q7 completed here
