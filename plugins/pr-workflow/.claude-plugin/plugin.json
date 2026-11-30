@@ -1,6 +1,6 @@
 {
   "name": "pr-workflow",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
