@@ -91,7 +91,7 @@ carries Qn's answer.
 >   below, only read; they never edit the tracker [Q6]. If the environment refuses the edit (see the plugin README,
 >   "Settings"), don't try another way: set `needs-owner` naming it; the check's result is the same either way. The
 >   intake never adds, removes or rewrites a hold, never unticks an item, and never closes or reopens the tracker.
-> - **The report:** when a tracker is linked, every report names it and lists each hold, cleared or open, as read
+> - **The report:** when a tracker is linked, every report names it and lists each hold, cleared, overridden or open, as read
 >   after the intake's own edits [Q6]; with every hold cleared, the ready report says "no open holds"; with no
 >   tracker linked, it says "no holds recorded", which is not a blocker; with an open hold, it says "held for …"
 >   naming each open hold, not "ready".
@@ -392,3 +392,8 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). It 
 - Builder questions: 1 → my call within decision 15: an override is tied to its "merge it"'s head, overrides at the
   same head add up, a new head ends them
 - Regression check: round-13 findings resolved
+
+**Review 15** — @ `7b950c8` (commit `e004f75`, delta from `114b3fd`) · 2026-11-30 — **clean**
+- Findings: 0 blocker, 0 should-fix, 1 nit → fixed ("cleared, overridden or open" in the report bullet; wording only,
+  not re-reviewed)
+- Regression check: round-14 findings resolved; the head-tied override is consistent with Rerun and decision 15
