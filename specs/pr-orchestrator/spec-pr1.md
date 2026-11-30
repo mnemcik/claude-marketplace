@@ -257,8 +257,9 @@ Each role ships as an **agent definition** in the plugin, and every session `pr-
   bypass `pr-session` (no window, name or first message). The docs' guard is a deny rule, `Agent(<name>)`; a real run
   showed it blocks delegation to that agent ("blocked by the permission rule") while `--agent <name>` still starts
   it. So every session `pr-session` starts, and the owner's cold-start command, carry
-  `"permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)"]}`
-  in their `--settings` JSON (C3); each `description` also says the agent is only for `claude --agent` sessions,
+  `"permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}`
+  in their `--settings` JSON (C3; both the scoped and the bare names, since the docs match the rule on the
+  agent's `name` field and the run tested only the scoped form); each `description` also says the agent is only for `claude --agent` sessions,
   which is the only guard in sessions started otherwise (a workspace may add the same deny rule to its own
   settings). The default system prompt stays only with an empty prompt **and no
   `memory` field** (docs), so neither is set.
@@ -300,7 +301,7 @@ pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestra
   to `<state-dir>/prompts/<NAME>.md` (default state dir `${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions`,
   as `pr-watch`'s), so the started session reads it from a file, never through shell quoting.
 - The command: `claude --agent pr-workflow:<role> --name NAME --settings '<JSON>' --
-  "<first message>"`, run in `DIR`, where `<JSON>` is `{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)"]}}` (C2; the tool restriction comes from the agent definition).
+  "<first message>"`, run in `DIR`, where `<JSON>` is `{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}` (C2; the tool restriction comes from the agent definition).
 - **Full mode** (`$TMUX` set, no `--print`): `tmux new-window -d` in the current tmux session (the one
   `tmux display -p '#S'` names; never `new-session`, whose windows the owner can't see), window name `NAME`, directory
   `DIR`. It then checks the pane for up to `PR_SESSION_WAIT` seconds (default 20): text "Quick safety check" (the
@@ -447,7 +448,7 @@ with the PR. The version commit's message starts `pr-workflow 0.7.0 — ` (the r
 Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of `tests/test-pr-watch.sh`:
 
 - `tests/test-pr-session.sh`: the command line per role (`--agent pr-workflow:<role>`; `--name`; the `--settings`
-  JSON, with `crossSessionInbound` and the three deny rules); the first message (the fixed skill line, one `key: value` line per argument, the preamble prepended when
+  JSON, with `crossSessionInbound` and the deny rules); the first message (the fixed skill line, one `key: value` line per argument, the preamble prepended when
   present and absent otherwise); refusals (unknown role or stop point, an author without item or stop, `--take-over`
   without `--stop implementation`, a non-GitHub URL, a value with a newline, bad name, existing window); manual mode output and exit 2; trust prompt → exit 5; window gone → exit 6.
 - `tests/test-skill-text.sh`: the "Signals" block is identical in `pr-author`, `pr-intake` and `pr-orchestrator`;
@@ -723,3 +724,11 @@ the brief model) · 2026-11-30
 - Regression check: all round-13 findings and nits resolved
 - Not verified: whether the docs' 2.1.281 line (in the CLI-defined agents section) also covers file-based plugin
   agents (2.1.332 here, so it doesn't matter for the floor)
+
+**Review 15** — @ `04006a3` (content hash `20e5940`, delta from `81e2961`) · 2026-11-30 — **clean**
+- Reviewers: doc-reviewer (builder check, claim check, internal consistency, public-repo check; delta)
+- Findings: 0 blocker, 0 should-fix, 1 nit → fixed (wording only, no re-review): the deny rule lists the bare agent
+  names too, since only the scoped form was tested (C2, C3)
+- Regression check: both round-14 findings and the nit resolved
+- Not verified: how a `--settings` deny list merges with a workspace's own `permissions.deny` (lists merge by the
+  `--settings` doc's general rule, "most lists merge with theirs")
