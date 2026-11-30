@@ -1,0 +1,123 @@
+#!/bin/bash
+# pr-session — start a pr-workflow role session (author, intake or orchestrator)
+# in a new tmux window, as the plugin's role agent. Part of the pr-workflow plugin
+# (skill pr-workflow:pr-orchestrator).
+#
+# Usage:
+#   pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME
+#              [--item URL] [--stop analysis|spec|implementation|spec-implementation]
+#              [--contract URL] [--checkout DIR] [--branch NAME] [--tracker URL]
+#              [--take-over PR_URL] [--state-dir DIR] [--print]
+#
+# The session runs `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`
+# in DIR. Its first message is DIR/.claude/pr-workflow/preamble.md (if present), the
+# line "Load the `pr-workflow:pr-<role>` skill and follow it.", and one `key: value`
+# line per argument given. The settings accept messages from other sessions and
+# deny delegating to the role agents as subagents.
+#
+# Full mode ($TMUX set, no --print): opens window NAME in the current tmux session,
+# then watches its screen for up to PR_SESSION_WAIT seconds (default 20).
+# Manual mode (no $TMUX, or --print): prints the command; starts nothing.
+#
+# Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
+# 2 manual mode (command printed); 5 the session stopped at the trust prompt (the
+# owner answers it in that window); 6 the window closed right after start.
+# PR_SESSION_CLAUDE (tests and manual checks only) replaces the `claude` command.
+
+set -u
+export LC_ALL=C
+role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover=""
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
+die() { echo "pr-session: $*" >&2; exit 1; }
+need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --role) need "$@"; role=$2; shift 2 ;;
+    --window) need "$@"; window=$2; shift 2 ;;
+    --dir) need "$@"; dir=$2; shift 2 ;;
+    --orchestrator) need "$@"; orch=$2; shift 2 ;;
+    --item) need "$@"; item=$2; shift 2 ;;
+    --stop) need "$@"; stop=$2; shift 2 ;;
+    --contract) need "$@"; contract=$2; shift 2 ;;
+    --checkout) need "$@"; checkout=$2; shift 2 ;;
+    --branch) need "$@"; branch=$2; shift 2 ;;
+    --tracker) need "$@"; tracker=$2; shift 2 ;;
+    --take-over) need "$@"; takeover=$2; shift 2 ;;
+    --state-dir) need "$@"; state_dir=$2; shift 2 ;;
+    --print) print=1; shift ;;
+    -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument $1" ;;
+  esac
+done
+
+case "$role" in author|intake|orchestrator) ;; *) die "--role must be author, intake or orchestrator" ;; esac
+[ -n "$window" ] && [ -n "$dir" ] && [ -n "$orch" ] || die "--window, --dir and --orchestrator are required"
+[ -d "$dir" ] || die "--dir $dir is not a directory"
+name_ok() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._-]+$'; }
+name_ok "$window" || die "--window must match [A-Za-z0-9._-]+"
+name_ok "$orch" || die "--orchestrator must match [A-Za-z0-9._-]+"
+if [ -n "$stop" ]; then
+  case "$stop" in analysis|spec|implementation|spec-implementation) ;; *) die "unknown --stop $stop" ;; esac
+fi
+if [ "$role" = author ] && { [ -z "$item" ] || [ -z "$stop" ]; }; then die "an author needs --item and --stop"; fi
+if [ -n "$takeover" ] && [ "$stop" != implementation ]; then die "--take-over needs --stop implementation"; fi
+# No value may carry a control character (a newline would add a line of its own).
+for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover"; do
+  case "$v" in *[[:cntrl:]]*) die "a value contains a control character" ;; esac
+done
+for u in "$item" "$contract" "$tracker" "$takeover"; do
+  [ -z "$u" ] && continue
+  printf '%s' "$u" | grep -Eq '^https://github\.com/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || die "not a GitHub URL: $u"
+done
+if [ -n "$branch" ]; then printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad --branch"; fi
+
+# The first message, in a file the session reads (never through shell quoting).
+mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
+prompt="$state_dir/prompts/$window.md"
+{
+  if [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
+  echo "Load the \`pr-workflow:pr-$role\` skill and follow it."
+  echo
+  echo "role: $role"
+  echo "window: $window"
+  echo "orchestrator: $orch"
+  for kv in "item:$item" "stop:$stop" "contract:$contract" "checkout:$checkout" "branch:$branch" "tracker:$tracker" "take-over:$takeover"; do
+    if [ -n "${kv#*:}" ]; then echo "${kv%%:*}: ${kv#*:}"; fi
+  done
+} > "$prompt" || die "can't write $prompt"
+
+settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
+args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
+
+if [ -z "${TMUX:-}" ] || [ "$print" = 1 ]; then
+  printf 'cd %q && %s -- "$(cat %q)"\n' "$dir" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
+  exit 2
+fi
+
+session=$(tmux display -p '#S') || die "can't read the current tmux session"
+if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$window"; then
+  die "a window named $window already exists in tmux session $session"
+fi
+launcher="$state_dir/prompts/$window.sh"
+{
+  echo '#!/bin/bash'
+  printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
+} > "$launcher" || die "can't write $launcher"
+wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
+  || die "tmux new-window failed"
+
+# Watch the new window: the trust prompt stops a session until someone answers it.
+wait=${PR_SESSION_WAIT:-20}
+case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
+t=0
+while :; do
+  if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
+    echo "pr-session: window $window closed right after start" >&2; exit 6
+  fi
+  if tmux capture-pane -p -t "$wid" 2>/dev/null | grep -q 'Quick safety check'; then
+    echo "TRUST PROMPT in window $window ($wid): the owner must answer it there"; exit 5
+  fi
+  [ "$t" -ge "$wait" ] && break
+  sleep 2; t=$((t+2))
+done
+echo "started $wid $window"

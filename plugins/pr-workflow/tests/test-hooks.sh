@@ -57,7 +57,7 @@ expect "no plugin data dir"                           none "$(CLAUDE_PLUGIN_DATA
 
 # Reason text names the right skill.
 out=$(run s9 '' "$tmp/other" 'gh pr view 1 -R owner/beta')
-printf '%s' "$out" | grep -q 'load `pr-workflow:pr-author`, then' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author-only reason: $out"; }
+printf '%s' "$out" | grep -q 'load `pr-workflow:pr-author` (`pr-workflow:pr-orchestrator` if this session coordinates the PR flow), then' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author-only reason: $out"; }
 
 # Reset after compaction/clear: reminded again.
 printf '{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}' | "$BASH" "$reset"
