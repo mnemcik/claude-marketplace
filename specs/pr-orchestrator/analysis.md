@@ -194,8 +194,9 @@ its own preamble (its session-start steps), in a file in its repo.
     combined deadline shape); the signals (`READY <tab> <url> @ <sha7>`, `QUESTION <tab> <url>`, `DONE <tab>`), sent
     by the author to the orchestrator as a cross-session message (`SendMessage`, the orchestrator's name given in the
     brief) **and** printed as the session's own last line, so a watch that reads screens still sees them where
-    messaging is off; the orchestrator also asks for `notify_when_idle` on each author it starts, which covers the
-    idle-author stall; watching; owner decisions (Q4); rotation of the intake and of itself (Q2); status block.
+    messaging is off; the orchestrator also asks for `notify_when_idle` on each author it starts, which covers authors that went
+    idle (one-shot, re-armed after each notice; it doesn't fire for a session stuck at a prompt, which the watch's
+    screen check covers); watching; owner decisions (Q4); rotation of the intake and of itself (Q2); status block.
   - **Brief shapes** as files under the skill (`skills/pr-orchestrator/briefs/`): `author-*.md` (the stop-point
     shapes), `intake.md`, `orchestrator-successor.md`. They hold only what varies per item (item URL, stop point,
     checkout, overlap) and **point to the skills instead of restating rules** ("load `pr-workflow:pr-author` and follow
@@ -271,7 +272,7 @@ its own preamble (its session-start steps), in a file in its repo.
   without asking"), and native links to the items. The orchestrator edits its body (it is the coordinating side; the
   intake never does, as for release trackers, `pr-intake:84`), and posts one comment per state change worth keeping
   (item started in window X at branch Y; item done). This is the same shape as #19's release tracker, and it follows
-  the owner's rule that decisions live on GitHub. The queue's **order and go are the owner's**, so the tracker's
+  the owner's direction that decisions live on GitHub (decision 11). The queue's **order and go are the owner's**, so the tracker's
   checklist changes only on his word (posted as Q4 says).
 - **Context levels, read by the session itself:** a plugin hook (`PostToolBatch` or `UserPromptSubmit`, and
   `SessionStart` on every source for the model) reads the last assistant message's usage from `transcript_path`,
@@ -284,14 +285,14 @@ its own preamble (its session-start steps), in a file in its repo.
   role; the line names the roles and costs two short injections per session at most. `pr-intake:123`'s "can't measure its own context;
   the coordinating side tells it" becomes "the hook tells it; the coordinating side is a backup". The orchestrator's
   watch reads the same files for the intake. This removes the dependency on one owner's custom status line.
-- **Rotation, the same rule for both** (the owner's rule, `pr-intake:123-128`): below 50% none; at 50% drain; at 70%
+- **Rotation, the same rule for both** (the rule in `pr-intake:123-128`): below 50% none; at 50% drain; at 70%
   rotate at the next boundary. The orchestrator's drain: start no new author session; finish the current step; its
   boundary is between watch wakes.
 - **Successor hand-over:**
   - **Intake:** unchanged in `pr-intake`, plus who starts the fresh one: the orchestrator, on the intake's "safe to
     restart" status block (`pr-intake:130`), with `pr-session intake`. Without an orchestrator, the owner.
   - **Orchestrator:** before rotating, it posts on the batch tracker one comment headed `Orchestrator hand-over`
-    with everything only it knows: running windows and their items, pending `QUESTION`s, owner words given only in its
+    with everything only it knows (after stopping its own watch, so the lock is free): running windows and their items, pending `QUESTION`s, owner words given only in its
     session (posted for the owner first, as Q4 says), the watch's pending events. Then it starts its successor with
     `pr-session orchestrator` and the plugin's `orchestrator-successor.md` brief (which names the tracker), wraps, and
     prints `DONE orchestrator` (and messages it). The successor does nothing but wait for that signal: it starts no
@@ -325,7 +326,7 @@ its own preamble (its session-start steps), in a file in its repo.
 | `gh` authenticated, `jq` | `gh auth status`, `command -v jq` | stop and tell the owner (as `pr-watch` exit 4) |
 | A GitHub forge | the configured repos | other forges out of scope; the cg extension (#45) is where a forge abstraction would go |
 | tmux, the orchestrator running inside it | `$TMUX` set | **manual mode:** the orchestrator writes each brief and prints the exact `claude` command for the owner to start in a terminal; signals arrive as messages (or from the forge only, where messaging is off), so the watch keeps its forge checks |
-| Cross-session messaging (v2.1.224+; idle notices v2.1.236+) | `ListAgents` finds the started session | fall back to screen lines and typed text, with the input-box check (Q4) |
+| Cross-session messaging (v2.1.224+; idle notices v2.1.236+) | `ListAgents` finds the started session; `pr-session` starts each session with `--settings '{"crossSessionInbound":"accept"}'` (the default otherwise depends on both sessions' permission modes: a session that bypasses prompts holds incoming messages behind a dialog in its own window, dropped after five minutes; `refuse` drops them with no visible change) | messages carry only signals and notices, never decisions (Q4), so a lost one costs a delay: screen lines and the forge checks back them up; typed text with the input-box check as the last fallback |
 | Windows opened in the owner's attached tmux session | `tmux display -p '#S'` from the orchestrator's pane | never `new-session` (windows there are invisible to the owner, a run finding) |
 | Trust prompt for a new repository | screen check right after `pr-session` | report to the owner; never answer it |
 | Prompts a session can't answer (SSH agent, credential managers, permission dialogs) | the watch's prompt-on-screen check, and PRs left behind | report to the owner; never press keys in a dialog |
@@ -370,37 +371,50 @@ its own preamble (its session-start steps), in a file in its repo.
     `needs-owner`. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
     the question's time again before posting. *This is a structural check, replacing "re-read first", which failed
     twice in one run.*
-  - **Relaying to the intake (#24):** `pr-intake`'s "What counts as the owner's word" gains the rule from the owner's
-    direction in a run (decision 13): an instruction from the orchestrator counts as the owner's word, a release
-    "merge it" included, only when (a) it arrives as a **cross-session message**, never as typed text (Claude Code marks
-    a message as coming from another session, so it can't pass for the owner's input, and the owner's own typing in
-    the intake window stays the owner's word as today), (b) it says the owner approved that specific action in the
-    orchestrator session, and (c) it names the item exactly (repo and number; for a merge, the head SHA); otherwise it
-    is information and the intake asks back. The intake records it on GitHub ("On the owner's go, relayed from the
-    orchestrator session."). A relayed release go carries the owner's words in the "merge it" layout, quoted, with the
-    head, as `pr-intake:97` requires of a posted go. The mark proves "another session", not which one, so the rule
-    still rests on the orchestrator never deciding for the owner, as `pr-intake:94`'s last sentence already accepts.
-    The orchestrator side of the same rule goes in `pr-orchestrator`.
-  - **Agents coordinate directly** for everything that isn't a decision: notices (a restart, a missed merge), the go
-    for a local step the owner approved in the orchestrator session, as messages. Typed text only where messaging is
-    off, marked "[Sent by the orchestrator at the owner's request, <date> …]", after checking the input box (dimmed
-    text is a suggested prompt, not the owner's); never clear it without looking.
+  - **Owner decisions reach the intake through GitHub, not through a session (#24):** when the owner approves in the
+    orchestrator session something the intake needs (a triage, a deviation, a merge, a release "merge it"), the
+    orchestrator posts it on the item with `pr-owner-post`, in the forms `pr-intake` already counts: "Posted for the
+    owner; agreed in session." for agreements, "Posted for the owner; said in session." for his other words, and for a
+    release go the quoted "merge it" layout with the head it was given at (`pr-intake:97`). `pr-intake`'s "What counts as
+    the owner's word" gains one sentence: these posted forms count from a coordinating session too, not only from a
+    rotating intake. The orchestrator then sends the intake a **notice** (a message: "posted the owner's go on X"), which
+    only wakes it; the intake acts on what is on GitHub, after its usual checks. *Why not a relayed instruction:*
+    Claude Code's messaging doc says of an incoming message "It can't approve anything: a message from another session
+    never counts as your consent"; a rule making such a message the owner's word would contradict what the platform
+    tells the receiving model. Typed text is worse: it can't be told from the owner's own input. A post on GitHub is
+    what the flow already trusts (`pr-intake:42`, `:97`), it is visible, and `pr-owner-post` refuses a stale one.
+  - **Agents coordinate directly** for everything that isn't a decision: notices (a restart, a missed merge, "posted
+    the owner's answer on X"), signals, and the go for a purely local step (one that changes nothing on GitHub, such
+    as starting a worktree), as messages. Typed text only where messaging is off, marked "[Sent by the orchestrator at
+    the owner's request, <date> …]", after checking the input box (dimmed text is a suggested prompt, not the
+    owner's); never clear it without looking.
   - **Against the earlier run's evidence:** the run before kept every decision in the deciding session or on GitHub,
-    and #17 lists that under "What held up". The relay doesn't undo it: the decision still lands on GitHub (the
-    intake's record line), and the change is only where the owner types. If the owner prefers the earlier way, the
-    alternative below is it.
-- **Trade-off:** fixes #24 inside a larger PR (it is small and the two sides of the rule must agree); `pr-intake` gets
-  longer.
-- **Wrong choice when:** #24 is wanted earlier than this work; then fix it alone first and point to it here.
+    and #17 lists that under "What held up". This keeps it: every decision the intake acts on is on GitHub; the change
+    is only that the owner types it in one place.
+- **Trade-off:** fixes #24 with a smaller rule than the run's local one (no relayed instruction counts; only posts);
+  one more GitHub comment per owner go, which is also the record the run's rule required anyway ("On the owner's go,
+  relayed from the orchestrator session.").
+- **Wrong choice when:** the owner doesn't want his merge and release gos as comments on GitHub (in an earlier run he
+  said posting merge approvals on GitHub himself made no sense to him; here the orchestrator posts them, he doesn't).
 - **Rabbit holes:** a signed channel between sessions (all agents post under one account; the rule rests on the
   orchestrator never deciding for the owner, which `pr-intake:94`'s last sentence already accepts for "merge it").
 
+#### Alternative — a relayed instruction counts as the owner's word (the run's local rule)
+
+- **What:** the intake accepts an instruction from the orchestrator (a message) as the owner's word when it says he
+  approved that action in the orchestrator session and names the item (head SHA for a merge), and records it on
+  GitHub afterwards.
+- **Trade-off:** one step less (no post before the intake acts); but it asks the intake to treat as consent the very
+  message the platform says isn't consent, and the record comes after the act.
+- **Wins instead if** a trial shows the intake reliably follows the rule over the platform's framing, and the owner
+  wants no comment before a merge.
+
 #### Alternative — the owner always types decisions where they are needed
 
-- **What:** no relaying; the owner answers in the intake window or on GitHub himself.
+- **What:** no posting for the owner beyond agreements; the owner answers in the intake window or on GitHub himself.
 - **Trade-off:** the simplest trust model, and what held up in the earlier run (#17 findings); the owner's later
   direction in a run moved away from it, wanting one place to operate from.
-- **Wins instead if** a relayed decision is ever misused; the rule can be withdrawn by removing one paragraph.
+- **Wins instead if** a post for the owner is ever misused.
 
 ### Q5 — Keeping briefs in step with the plugin version
 
@@ -473,8 +487,9 @@ its own preamble (its session-start steps), in a file in its repo.
 - **Data and compliance:** the batch tracker and every brief that reaches GitHub are public; the workspace preamble
   stays local (it is in the brief, which is only on the owner's machine). Private data in tracker comments is #27's
   check's job once it ships; until then the role's rules repeat "nothing private".
-- **Security:** typing into other sessions' windows is input under the owner's identity. The rules keep it to
-  notices and owner-approved steps, and keep decisions on GitHub. `--disallowedTools AskUserQuestion` removes a
+- **Security:** a message from another session is marked as such and never counts as consent (messaging doc);
+  typed text is input under the owner's identity. So neither carries a decision: decisions go through GitHub posts
+  that `pr-owner-post` checks (Q4); messages and, as a fallback, typed text carry only notices and signals. `--disallowedTools AskUserQuestion` removes a
   dialog, not a permission. The hook reads the session's own transcript only.
 - **Performance:** the hook runs on every tool batch in every session with the plugin enabled; reading the last line
   of a JSONL file is cheap, but the spec should measure it. The watch polls `gh` every 2 minutes per check: rate
@@ -501,11 +516,11 @@ its own preamble (its session-start steps), in a file in its repo.
 | 7 | Q2 | Rotation of the orchestrator | The same 50%/70% rule as the intake; hand-over comment on the tracker, successor started by the old orchestrator from the plugin's successor brief; the successor does nothing until `DONE orchestrator`; `pr-flow-watch` takes a lock | open |
 | 8 | Q2 | Who starts the fresh intake | The orchestrator, on the intake's "safe to restart" status block; the owner when no orchestrator runs | open |
 | 9 | Q3 | tmux | Required for the full mode; without it a manual mode that prints the start commands; background sessions (`claude --bg`) only after a trial run | open |
-| 9a | Q1, Q4 | Channel between sessions | Cross-session messages (`SendMessage`) for signals, notices and relays, with `notify_when_idle` on each started author; screen lines and typed text only as the fallback where messaging is off | open |
+| 9a | Q1, Q3 | Channel between sessions | Cross-session messages (`SendMessage`) for signals and notices only, sessions started with `crossSessionInbound: accept`, `notify_when_idle` on each started author; screen lines and typed text as the fallback where messaging is off | open |
 | 10 | Q3 | Keeping the machine awake | The skill holds `caffeinate -i -s -w` on macOS (`systemd-inhibit` on Linux where present) and tells the owner the lid/battery caveat; elsewhere a warning | open |
 | 11 | Q4 | The owner's GitHub-only rule and no question dialogs (his direction in a run, not yet on GitHub) | Confirm it on this issue; then into `pr-orchestrator` and `pr-author` (part 2); `pr-session` disables `AskUserQuestion` for authors | open |
 | 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on any newer non-bot comment, any edit of the shown comment, a later comment or the issue body since it was shown, or a commit the shown comment doesn't name; removes `needs-owner`) | open |
-| 13 | Q4 | #24, and relaying at all (the owner's direction in a run, not on GitHub; the earlier run's "never relayed" is the alternative) | Fixed in PR 1: a relay counts only as a cross-session message (never typed text) that says the owner approved that action in the orchestrator session and names the item exactly (head SHA for a merge), recorded on GitHub; a release go quoted in the "merge it" layout with its head | open |
+| 13 | Q4 | #24: how an owner decision given in the orchestrator session reaches the intake (the owner's direction in a run, not on GitHub, was a relayed instruction) | Fixed in PR 1: the orchestrator posts it on the item with `pr-owner-post` in the forms `pr-intake` already counts (release go quoted in the "merge it" layout with its head); `pr-intake` accepts those forms from a coordinating session; a message only wakes the intake. No relayed instruction counts (the messaging doc: a message "never counts as your consent") | open |
 | 14 | Q5 | Briefs and versions | Briefs never restate rules or name a version; each role session states its loaded version; a version change rotates the intake and the orchestrator (drain first); authors finish on their version unless the changelog says otherwise | open |
 | 15 | Q6 | Delivery | Two PRs: PR 1 role + decision flow + `pr-session` + `pr-owner-post` + #24; PR 2 watch + context hook + version trigger; one marketplace PR at a time, after #12's and #27's PRs as queued | open |
 | 16 | Q6 | Relation to #5 | Independent; PR 2's context files are #5's measurement, so PR 2 comes before #5's worker | open |
@@ -519,6 +534,13 @@ its own preamble (its session-start steps), in a file in its repo.
 - Builder questions: 6 → answered by the fixes: relay channel (messages), where the queue is agreed (on the tracker, or posted for the owner), tracker repo (decision 5a), window-size source (setting), installed version (`claude plugin list`, verified); minor (my call): the hook runs for every session with role-worded text, since a hook can't tell a session's role
 - Verified true: the `pr-author` / `pr-intake` line citations; #24, #5, #8, #2, #22, #12 states; CHANGELOG 0.5.0/0.6.0; hooks, status line, manifest, loading, CLI and agent-view doc claims; version-bump fit with `CLAUDE.md`; no author-side forbidden step
 - Not verified: #29's text (its saved copy was empty); the private run evidence (testimony by design); whether a `--bg` session accepts `--disallowedTools`
+
+**Review 2** — @ `1d4b489` (content hash `4571526`, delta from `dfe53c1`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 2 should-fix, 2 nit → fixed: the relay rule contradicted the messaging doc ("It can't approve anything: a message from another session never counts as your consent", verified), so owner decisions now reach the intake as GitHub posts through `pr-owner-post` and a message only wakes it (Q4 rewritten, the relayed instruction kept as an alternative, decision 13, Security); inbound controls can hold or drop messages (verified: default by permission mode, dialog dropped after five minutes, `refuse` silent), so `pr-session` sets `crossSessionInbound: accept` via `--settings` (verified: takes a JSON string) and messages carry no decisions (Q3 row, decision 9a); nits: `notify_when_idle` covers idle sessions only (one-shot; not a session stuck at a prompt); leftover "the owner's rule" wording and the Security bullet; owner's: none; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered: the old orchestrator stops its watch before the hand-over (Q2); the permission mode no longer matters for decisions, and `pr-session` fixes the inbound setting
+- Regression check: all round-1 findings resolved (reviewer confirmed each, and the table matches the text)
+- Not verified: the run's notes on `SendMessage` (testimony); `claude plugin list` output (checked locally by the author, not by the reviewer)
 
 ## Verdict
 
