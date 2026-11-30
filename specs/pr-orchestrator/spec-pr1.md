@@ -152,14 +152,16 @@ this order (the most important first, since compaction keeps the start of a skil
    3. **Intake:** if none runs (no window named `intake` in the owner's tmux session, no live `pr-watch` holding the
       lock), start one: `pr-session --role intake` with the `intake.md` brief (C2). An intake already running that
       the orchestrator didn't start (no `intake.md` brief) doesn't mark its questions and reads `:42` as today, so
-      the Q7 risk applies to it: tell the owner, and on his word send it a notice that it is at the 70% level
-      (`pr-intake` "Rotating the session": rotate at the next wake boundary), then start the fresh one this way. No
-      author starts until then, unless the owner says to run alongside that intake; that choice is posted on the
-      tracker for him (`pr-owner-post --said`), so a successor knows the risk was accepted.
+      the Q7 risk applies to it. It may have no known name and may not accept messages, so the orchestrator doesn't
+      drive it: it tells the owner, who rotates it in its own window (telling it to rotate as at the 70% level,
+      `pr-intake` "Rotating the session"). The orchestrator counts it as ended once its window is gone or the
+      `pr-watch` lock is released (checked on every wake), then starts the fresh one this way. No author starts until
+      then, unless the owner says to run alongside that intake; that choice is posted for him (`pr-owner-post --said`)
+      on the tracker as soon as step 4 has one (showing him its body), so a successor knows the risk was accepted.
    4. **State:** find the open batch tracker (below). If there is none, plan (below) and propose a queue: a new
       tracker issue holding the proposed queue in its body, and a first comment starting `Question for the owner:
-      proposed queue` with `needs-owner` (the question is the comment, so later ticks of the body don't reopen it);
-      the owner agrees it here and the
+      proposed queue` with `needs-owner` (the question is the comment, so later ticks of the body don't reopen it;
+      the comment quotes the queue, so `show` of it shows the owner what he agrees); the owner agrees it here and the
       orchestrator posts that with `pr-owner-post` ("agreed in session"). If he agrees on the issue himself, confirm
       with him here first (rule 1).
    5. Start authors as the standing go on the tracker allows (Starting sessions); watch (Watching); report.
@@ -587,3 +589,12 @@ model) · 2026-11-30
   none; dropped in validation: none
 - Builder questions: 2 → answered by the fixes
 - Regression check: all round-8 findings resolved (reviewer's grep: no rule-3 reliance on signals, no text-only posts)
+
+**Review 10** — @ `91ed7d5` (content hash `9615b9d`, delta from `aafc475`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 2 should-fix, 2 nit → fixed: the owner's "run alongside" choice is posted once step 4 has a
+  tracker; an intake the orchestrator didn't start is rotated by the owner in its own window, and counts as ended
+  once its window is gone or its `pr-watch` lock is released (C1 §3 step 3); nits: "rotate as at the 70% level"; the
+  queue question comment quotes the queue (step 4); owner's: none new; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered by the fixes
+- Regression check: both round-9 findings resolved
