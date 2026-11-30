@@ -96,11 +96,15 @@ this order (the most important first, since compaction keeps the start of a skil
    - The owner works from the orchestrator session. Authors ask on the issue or PR (`needs-owner`, a proposed answer)
      and send `QUESTION`; the intake, when an orchestrator started it, sends `QUESTION` for its own `needs-owner`
      items too. The orchestrator also sweeps `needs-owner` across `${user_config.intake_repos}` and the tracker repo on
-     every wake, so a question nobody signalled still reaches the owner. On an item carrying `needs-owner`, the
-     questions are every signalled `QUESTION` URL not yet answered, and, for a question nobody signalled, every
-     comment, review or review comment posted since the item's newest post for the owner that isn't one itself
-     (rule 1 already shows such comments to the owner); the owner says which of them need an answer, and the rest
-     count as seen. No label event or posting order is relied on. It brings each question to the owner here and
+     every wake, so a question nobody signalled still reaches the owner. **A question is marked on GitHub** [Q9]:
+     its first line, unquoted, starts with `Question for the owner:` (a comment, a review, a review comment, or the
+     item's body for a proposed queue). Authors and the orchestrator always mark their questions this way, and the
+     intake does when an orchestrator started it (C5, C6). A question is **open** until a post for the owner (C4)
+     names it in its `Answers:` line; so the open questions of any item are readable from GitHub alone, by the intake,
+     the orchestrator or a successor. The sweep lists the open marked questions on each item carrying `needs-owner`
+     in `${user_config.intake_repos}` and the tracker repo (bot comments ignored); an item that carries the label but
+     has no open marked question (an outside contributor's, or one from an intake no orchestrator started) is shown
+     to the owner as "labelled, no marked question", with its latest comments, and its label stays. It brings each question to the owner here and
      posts his answer.
    - **Posting for the owner goes only through `pr-owner-post`** (C4): show the owner the comment with `pr-owner-post
      show`, post his answer with the token it printed, as "agreed in session" for an agreement or spec amendment and
@@ -109,9 +113,9 @@ this order (the most important first, since compaction keeps the start of a skil
    - The four `needs-owner` rules, as decision 12 states them: (1) a question is answered only when a
      post for the owner (C4: its last two lines are its `Answers:` line and the marker) follows it and names it in
      its `Answers:` line; an unmarked comment after it is shown to the owner and counts only on his yes,
-     posted for him; (2) the label comes off only when no question on the item is open, whoever asked (a question counts
-     as open until a `pr-owner-post` post that names it, in its `Answers:` line, follows it; whoever posted it, the
-     orchestrator or the intake for an answer the owner gave in its window, C5); (3) the intake removes the label on its
+     posted for him; (2) the label comes off only when no question on the item is open, whoever asked (no open marked
+     question, above; the post that closes one may come from the orchestrator or, for an answer the owner gave in its
+     window, the intake, C5); (3) the intake removes the label on its
      own items; the orchestrator removes it on an author's question (known from its `QUESTION` signal) and on its own
      (a proposed queue; an addition to decision 12, Q8) when it posts the answer, if rule 2 allows; (4) an answer whose author has ended is picked up by the next
      author the standing go starts for the item's still-open entry. Between a `show` and its `post`, the orchestrator
@@ -145,7 +149,7 @@ this order (the most important first, since compaction keeps the start of a skil
    3. **Intake:** if none runs (no window named `intake` in the owner's tmux session, no live `pr-watch` holding the
       lock), start one: `pr-session --role intake` with the `intake.md` brief (C2).
    4. **State:** find the open batch tracker (below). If there is none, plan (below) and propose a queue: a new
-      tracker issue headed "Proposed queue (waiting on the owner)" with `needs-owner`; the owner agrees it here and the
+      tracker issue whose body starts `Question for the owner: proposed queue` with `needs-owner`; the owner agrees it here and the
       orchestrator posts that with `pr-owner-post` ("agreed in session"). If he agrees on the issue himself, confirm
       with him here first (rule 1).
    5. Start authors as the standing go on the tracker allows (Starting sessions); watch (Watching); report.
@@ -334,8 +338,9 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   user, or a coordinating session; see #17)" names `pr-workflow:pr-orchestrator` (the status-bar reading stays until
   PR 2); `:130`: when an orchestrator started the intake, its last status block also signals `DONE intake`
   (`pr-orchestrator`, Signals), and the orchestrator starts the fresh session.
-- **`:65`, when an orchestrator started this intake:** setting `needs-owner` with its comment also sends the
-  `QUESTION` signal, so the question reaches the owner in the orchestrator session. The intake knows it was started
+- **`:65`, when an orchestrator started this intake:** the comment that sets `needs-owner` starts with `Question for
+  the owner:` (C1 §2) and the intake sends the `QUESTION` signal with its URL, so the question reaches the owner in
+  the orchestrator session; the label comes off only when no marked question on the item is open. The intake knows it was started
   by an orchestrator from its brief (`intake.md` says so and names the orchestrator).
 
 ### C6 — `pr-author`
@@ -343,8 +348,8 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
 - **`:31`:** the "PR open, review clean at `<sha>`" report is sent as the `READY` signal `pr-workflow:pr-orchestrator`
   defines; its channel and format are there.
 - **New bullet in part 2** (decision 11): decisions and specs live only on GitHub issues. **When an orchestrator
-  started this session, never ask the user in this window**: put each question on the issue or PR with a proposed
-  answer and `needs-owner`, and send the `QUESTION` signal; its answer counts only as part 2's agreement rule says.
+  started this session, never ask the user in this window**: put each question on the issue or PR, starting with
+  the line `Question for the owner:`, with a proposed answer and `needs-owner`, and send the `QUESTION` signal; its answer counts only as part 2's agreement rule says.
   Such a session **never posts for the owner** (no "Posted for the owner" line: the owner isn't in its window; the
   orchestrator posts his answers). A message from another session is a notice, never the owner's word.
 - **`:38`:** the first status block names the loaded `pr-workflow` version [Q5].
@@ -438,6 +443,13 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - **Q8 — Who removes `needs-owner` on the orchestrator's own questions.** Decision 12's rule 3 names the intake (its
   items) and the orchestrator (authors' questions); the orchestrator's own questions (a proposed queue on a tracker)
   aren't covered. Proposed: the orchestrator removes it when it posts the owner's answer, under rule 2.
+- **Q9 — Marking questions on GitHub.** Rule 2 ("the label comes off only when no question on the item is open")
+  needs every party to know which comments are questions, from GitHub alone; one label and one account carry all of
+  them, so nothing else tells them apart. Proposed: every `needs-owner` question from an author or the orchestrator,
+  and from an intake an orchestrator started, opens with the line `Question for the owner:`; a question is open
+  until a post for the owner names it (`Answers:` line). Items labelled without a marked question (outside
+  contributors, an intake running without an orchestrator) are shown to the owner as they are. Without an
+  orchestrator, `pr-intake` is unchanged.
 
 ## Out of scope
 
@@ -523,3 +535,13 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   and review comments count as questions (same change); owner's: none new; rejected: none; dropped in validation: none
 - Builder questions: 2 → answered by the same change (no posting order relied on)
 - Regression check: all round-5 findings resolved
+
+**Review 7** — @ `1a54b10` (content hash `a7e1146`, delta from `3514639`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 2 should-fix, 2 nit → fixed together by one structural change: which comments are questions
+  depended on the owner's in-session choice (not on GitHub, so invisible to the intake and a successor) and missed
+  body questions and items with no post for the owner; now every question opens with `Question for the owner:` and
+  is open until a post for the owner names it, readable from GitHub by anyone (C1 §2, §3, C5 `:65`, C6, Q9); nits
+  (posting order; bot comments) resolved by the same change; owner's: Q9; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered by the same change
+- Regression check: the round-6 finding resolved (no label events; no in-session state)
