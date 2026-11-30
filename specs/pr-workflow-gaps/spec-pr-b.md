@@ -231,6 +231,58 @@ not part of this spec.
   Q5, how a posted one quotes the owner.
 - Holds as labels or milestones (the analysis's alternative, not chosen).
 
+## Amendment 1 (proposed 2026-11-30, from the maintainer's correctness review of #28; waiting on the owner)
+
+The maintainer's first correctness review of #28 (https://github.com/mnemcik/claude-marketplace/pull/28, head
+`9e3ec69`) found three gaps in the agreed text and one wording gap. Each changes C1, so each is a question for the
+owner with a proposed answer. With the owner's agreement, the implementation changes C1 as below; nothing else in
+the agreed spec changes.
+
+**A1 — A linked tracker the check can't use.** C1 counts only a link to "an issue in an intake repo"; a tracker in
+another repo is then not linked at all, the report says "no holds recorded" (not a blocker), and a "merge it"
+merges past its holds.
+*Proposed:* in C1's "The link", replace "that links an issue in an intake repo as the release's tracker" with "that
+links an issue as the release's tracker", and add: "A linked tracker the check can't use (outside the intake repos,
+or one that doesn't resolve) fails the check, as an unreadable tracker does; the report says why."
+*Alternative:* keep the intake-repo limit and have the report name any ignored link (no block).
+
+**A2 — Blockers the check can't see.** If a "blocked by" issue sits where the token can't read it, GitHub may leave
+it out of `nodes` without an error (not reproducible here: every blocker in reach is readable). `blockedBy` has a
+`totalCount` (checked live on 2026-11-30: `totalCount: 3` with three nodes on consigliere#320).
+*Proposed:* add `totalCount` to the query (`blockedBy(first:100){totalCount pageInfo{hasNextPage} nodes{…}}`) and
+in C1's "The check" replace "if `hasNextPage` is true, the check hasn't passed" with "unless `totalCount` equals the
+number of nodes returned and `hasNextPage` is false, the check hasn't passed". Add: "If GitHub also leaves an
+unreadable blocker out of `totalCount`, the check can't see it; a hold in a repo the intake can't read belongs in the
+checklist."
+*Alternative:* state only the known limit, without the `totalCount` comparison.
+
+**A3 — An agent's comment read as the owner's "merge it" or link.** Every session posts under the owner's account, so
+"comments from other accounts don't count" doesn't tell the owner from an agent; in particular the intake's own stop
+comment names each open hold and talks about "merge it", and a fresh session rebuilding from GitHub could read it as
+a "merge it" that names the hold.
+*Proposed:* fixed forms, in C1:
+- **"merge it"** for a release PR counts only in a comment under the owner's account whose text starts with
+  `merge it` (any case), or in the *"Posted for the owner; said in session."* form quoting it verbatim (C1's "posted
+  for the owner"). The holds it names are the ones named in that comment (in the posted form, inside the quotation).
+- **The link** counts only in a comment under the owner's account whose text starts with `Release holds:` followed by
+  the tracker's link (the coordinating side, owner or a session acting for them, posts it).
+- **The intake's own comments** on a release PR or tracker never start with either form, and its stop comment says
+  "waiting on the owner's go" instead of quoting or proposing a "merge it".
+*Alternative:* a `merge it` only from a comment the owner types on GitHub, never a posted one (drops Q5's posted form).
+
+**A4 — Which head a "merge it" was given at.** The override and the rerun depend on it, and C1 gives no way to find
+it for a comment on GitHub; release-please force-pushes release PRs.
+*Proposed:* add to C1's "merge it" bullet: "The head a "merge it" was given at is the PR's head when the intake reads
+it, provided the PR's timeline shows no head change after the comment's `createdAt` (a `HeadRefForcePushedEvent` or
+a new `PullRequestCommit`); otherwise it is unclear: ask for a new "merge it" on the PR, with `needs-owner`. A posted
+"merge it" names its head (Q5)." (The timeline items were checked live on consigliere#312 on 2026-11-30;
+`PullRequestCommit.pushedDate` is empty, so a commit's push time isn't available and any new commit after the
+comment counts as a head change.)
+*Alternative:* the owner names the head SHA in every release "merge it".
+
+Doc sync with A3: the README roles paragraph adds that the owner starts a release go with `merge it` and the link with
+`Release holds:`; CHANGELOG entry updated. AC1 gains A1–A4.
+
 ## Review
 
 **Review 1** — `spec-pr-b.md` @ content hash `72ff797` (commit `be9885a`) · 2026-11-30
