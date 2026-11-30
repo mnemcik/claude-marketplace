@@ -112,7 +112,7 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start" >&2; exit 6
+    echo "pr-session: window $window closed right after start (is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
   if tmux capture-pane -p -t "$wid" 2>/dev/null | grep -q 'Quick safety check'; then
     echo "TRUST PROMPT in window $window ($wid): the owner must answer it there"; exit 5

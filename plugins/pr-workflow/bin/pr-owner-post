@@ -93,7 +93,7 @@ get_all() { # $1 = item json
   local ic rv rc
   ic=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {kind:"comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type}') || die "can't list comments"
   if [ "$(printf '%s' "$1" | jq -r .pr)" = true ]; then
-    rv=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | {kind:"review", id, html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, type: .user.type}') || die "can't list reviews"
+    rv=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | {kind:"review", id, html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, type: .user.type, state}') || die "can't list reviews"
     rc=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {kind:"review-comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type}') || die "can't list review comments"
   else rv="" rc=""; fi
   printf '%s\n%s\n%s\n' "$ic" "$rv" "$rc" | jq -s '[.[] | select(. != null)]'
@@ -157,10 +157,11 @@ case "$cmd" in
     fi
     # 1: newer comments from non-bot accounts.
     since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
-    # (a shown review comment's own review, submitted after the comment was written, isn't newer when its body is
-    # empty: then it only published the comment; a review with a body is new text the owner hasn't seen)
+    # (a shown review comment's own review, submitted after the comment was written, isn't newer when it is a plain
+    # COMMENTED review with an empty body: then it only published the comment; a body or an approval or change
+    # request is new, and the owner hasn't seen it)
     newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
-      '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid) | select(.kind != "review" or .id != $prr or (.body | test("\\S")))')
+      '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid) | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))')
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
     eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$(printf '%s' "$shown" | jq -r .node_id)" "${ids[@]+"${ids[@]}"}") || exit 1

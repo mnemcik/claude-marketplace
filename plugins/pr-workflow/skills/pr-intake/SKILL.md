@@ -120,7 +120,7 @@ The intake runs as **one long-running session** that watches all intake repos. O
 
 On every wake, also check the silent-author clock (below) for PRs waiting on an author.
 
-**Rotating the session.** One long-running session's context fills up, and the intake can't measure its own context use. The coordinating side (the user, or the orchestrator, `pr-workflow:pr-orchestrator`) reads it from the session's status bar and tells the intake where it stands:
+**Rotating the session.** One long-running session's context fills up, and the intake can't measure its own context use. The coordinating side (the user, or a coordinating session, `pr-workflow:pr-orchestrator`) reads it from the session's status bar and tells the intake where it stands:
 - **below 50%**: no rotation. A stopped watcher (exit 4, or not running) is restarted, not the session;
 - **at 50%, drain**: start no new PR work (no new impact analysis, review or delta check; approving and merging a PR that is already ready is finishing it, not new work), finish the step in progress, post the owner's words given only in this session (below), then rotate at the next wake boundary. A reported change that would start new PR work (a new PR, a new head to judge) counts as acted on once it is left for the next session: the rotation comes before `--handled`, so the next session sees it again;
 - **at 70%**: rotate at the next wake boundary, even mid-drain.
