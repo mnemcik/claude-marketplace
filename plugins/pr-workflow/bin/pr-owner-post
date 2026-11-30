@@ -66,11 +66,20 @@ get_item() {
 get_shown() { # $1 = kind:id, $2 = item json
   local k=${1%%:*} id=${1#*:}
   case "$k" in
-    body) printf '%s' "$2" | jq '{kind:"body", html_url, body, created_at, node_id, user}' ;;
-    comment) gh api "repos/$repo/issues/comments/$id" --jq '{kind:"comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login}' ;;
-    review) gh api "repos/$repo/pulls/$num/reviews/$id" --jq '{kind:"review", html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login}' ;;
-    review-comment) gh api "repos/$repo/pulls/comments/$id" --jq '{kind:"review-comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login}' ;;
+    body) printf '%s' "$2" | jq --arg n "$num" '{kind:"body", html_url, body, created_at, node_id, user, on:$n}' ;;
+    comment) gh api "repos/$repo/issues/comments/$id" --jq '{kind:"comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login, on: (.issue_url | split("/") | last)}' ;;
+    review) gh api "repos/$repo/pulls/$num/reviews/$id" --jq '{kind:"review", html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, on: (.pull_request_url | split("/") | last)}' ;;
+    review-comment) gh api "repos/$repo/pulls/comments/$id" --jq '{kind:"review-comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login, on: (.pull_request_url | split("/") | last), review: .pull_request_review_id}' ;;
   esac || die "can't read $1 on $repo#$num"
+}
+# The shown thing must be on this item (a comment id names any comment in the repo).
+on_item() { # $1 = shown json
+  [ "$(printf '%s' "$1" | jq -r .on)" = "$num" ] || die "the shown $(printf '%s' "$1" | jq -r .kind) is on #$(printf '%s' "$1" | jq -r .on), not on #$num"
+}
+check_target() { # repo, number and SHOWN id are well formed
+  printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "bad OWNER/REPO $repo"
+  case "$num" in ''|*[!0-9]*) die "bad NUMBER $num" ;; esac
+  case "$1" in body) ;; *:*) case "${1#*:}" in ''|*[!0-9]*) die "bad id in $1" ;; esac ;; *) die "bad SHOWN $1" ;; esac
 }
 # lastEditedAt for node ids (one per line in, "id edited-or-null" out).
 edited() {
@@ -102,12 +111,13 @@ case "$cmd" in
   show)
     [ $# = 3 ] || die "usage: pr-owner-post show OWNER/REPO NUMBER SHOWN"
     repo=$1 num=$2
-    printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "bad OWNER/REPO"
-    case "$num" in ''|*[!0-9]*) die "bad NUMBER" ;; esac
     sk=$(parse_shown "$3") || exit 1
+    check_target "$sk"
     item=$(get_item) || exit 1
     shown=$(get_shown "$sk" "$item") || exit 1
-    ed=$(edited "$(printf '%s' "$shown" | jq -r .node_id)" | awk '{print $2}') || exit 1
+    on_item "$shown"
+    ed=$(edited "$(printf '%s' "$shown" | jq -r .node_id)") || exit 1
+    ed=$(printf '%s\n' "$ed" | awk '{print $2}')
     now=$(jq -nr 'now | todate')
     printf '%s' "$item" | jq -r '"\(.title)\n\(.html_url)"'
     printf '%s' "$shown" | jq -r --arg ed "$ed" '"shown: \(.kind) \(.html_url)\nby \(.user), created \(.created_at) (\(((now - (.created_at|fromdateiso8601))/3600*10|floor)/10) h ago), last edited \($ed)\n----\n\(.body)\n----"'
@@ -133,10 +143,12 @@ case "$cmd" in
     case "$num" in ''|*[!0-9]*) die "bad token" ;; esac
     printf '%s' "$t0" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$' || die "bad token time"
     sk=$(parse_shown "$sk") || exit 1
+    check_target "$sk"
     text=$(cat "$body")
     owner=$(gh api user --jq .login) || die "can't read the authenticated login"
     item=$(get_item) || exit 1
     shown=$(get_shown "$sk" "$item") || exit 1
+    on_item "$shown"
     all=$(get_all "$item") || exit 1
     causes=()
     # 4: the script adds these lines itself.
@@ -145,7 +157,9 @@ case "$cmd" in
     fi
     # 1: newer comments from non-bot accounts.
     since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
-    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid)')
+    # (a shown review comment's own review, submitted after the comment was written, isn't newer)
+    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
+      '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid) | select(.kind != "review" or .id != $prr)')
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
     eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$(printf '%s' "$shown" | jq -r .node_id)" "${ids[@]+"${ids[@]}"}") || exit 1
@@ -166,6 +180,11 @@ case "$cmd" in
       done
       [ "$acked" = 0 ] && causes+=("newer $(printf '%s' "$c" | jq -r '.kind + " by " + .user + " at " + .created_at'): $url")
     done <<< "$newer"
+    for a in "${acks[@]+"${acks[@]}"}"; do
+      ak=$(parse_shown "$a") || exit 1
+      printf '%s' "$newer" | jq -e --arg k "${ak%%:*}" --arg i "${ak#*:}" 'select(.kind == $k and (.id|tostring) == $i)' >/dev/null \
+        || causes+=("--ack $a names no newer comment on the item")
+    done
     # 2: edits since the show.
     ie=$(ed_of "$(printf '%s' "$item" | jq -r .node_id)"); se=$(ed_of "$(printf '%s' "$shown" | jq -r .node_id)")
     [ "$ie" != null ] && [ -n "$ie" ] && [[ "$ie" > "$t0" ]] && causes+=("the item's body was edited at $ie, after the show ($t0)")

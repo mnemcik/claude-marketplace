@@ -81,5 +81,16 @@ check "trust prompt exits 5" 5 $rc "$out" "TRUST PROMPT"
 out=$(FAKE_GONE=1 run --role author --window a-4 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
 check "window gone exits 6" 6 $rc "$out" "closed"
 
+# Every pr-session command the orchestrator skill gives is accepted (placeholders filled in).
+unset TMUX
+grep -o '`pr-session --role [^`]*`' "$here/skills/pr-orchestrator/SKILL.md" | tr -d '`' | grep -- --window | sort -u | while IFS= read -r c; do
+  c=${c//<workspace>/$tmp/ws}; c=${c//<this session\'s name>/orchestrator}; c=${c//<your name>/orchestrator}
+  c=${c//<name>/a-9}; c=${c//<issue-url>/$I}; c=${c//<stop>/spec}; c=${c//<url>/$I}; c=${c//orchestrator-<n>/orchestrator-2}
+  c=$(printf '%s' "$c" | sed -E 's/ \[[^]]*\]//g')
+  case "$c" in *'<'*) echo "FAIL: unfilled placeholder in skill command: $c"; exit 1 ;; esac
+  eval "\"\$BASH\" \"\$ps\" --state-dir \"\$st\" ${c#pr-session }" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 2 ] || { echo "FAIL: skill command refused (exit $rc): $c"; exit 1; }
+done && pass=$((pass+1)) || fail=$((fail+1))
+
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

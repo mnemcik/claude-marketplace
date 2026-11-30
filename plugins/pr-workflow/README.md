@@ -63,7 +63,7 @@ pr-owner-post show OWNER/REPO NUMBER SHOWN                  # the question, its 
 pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE
 ```
 
-The only way an agent posts the owner's answer. `post` refuses (exit 2) when anything changed on the item since `show`: a newer comment, review or review comment from a non-bot account, an edit of the shown text or the item's body, a commit the shown text doesn't name. On success it adds `Answers: <question url>` and "Posted for the owner; agreed in session." (or "…said in session.") as the last two lines. It never changes labels.
+The only way an agent posts the owner's answer. `post` refuses (exit 2) when anything changed on the item since `show`: a newer comment, review or review comment from a non-bot account, an edit of the shown text or the item's body, a commit the shown text doesn't name, a body that already has those lines. `--ack ID` lets through one newer comment that is itself a post for the owner (the owner's account, the two lines below, never edited). On success it adds `Answers: <question url>` and "Posted for the owner; agreed in session." (or "…said in session.") as the last two lines. It never changes labels.
 
 Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Claude Code.
 

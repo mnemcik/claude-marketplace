@@ -39,7 +39,7 @@ setup() { # $1 = pr? (true|false)
   rm -rf "$FIX"; mkdir -p "$FIX"
   echo '{"login":"owner"}' > "$FIX/user.json"
   jq -n --argjson pr "$1" '{title:"T", html_url:"'$U'/issues/5", body:"item body", created_at:"2026-11-30T08:00:00Z", updated_at:"2026-11-30T09:00:00Z", node_id:"I_5", user:{login:"owner"}} + (if $pr then {pull_request:{}} else {} end)' > "$FIX/repos_o_r_issues_5.json"
-  echo '{"html_url":"'$U'/issues/5#issuecomment-10","body":"Question for the owner: ok at `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"C_10","user":{"login":"owner"}}' > "$FIX/repos_o_r_issues_comments_10.json"
+  echo '{"html_url":"'$U'/issues/5#issuecomment-10","issue_url":"https://api.github.com/repos/o/r/issues/5","body":"Question for the owner: ok at `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"C_10","user":{"login":"owner"}}' > "$FIX/repos_o_r_issues_comments_10.json"
   echo '[{"id":10,"html_url":"'$U'/issues/5#issuecomment-10","body":"q","created_at":"2026-11-30T10:00:00Z","node_id":"C_10","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_issues_5_comments.json"
   echo '[]' > "$FIX/repos_o_r_pulls_5_reviews.json"; echo '[]' > "$FIX/repos_o_r_pulls_5_comments.json"
   echo '{"data":{"nodes":[{"id":"I_5","lastEditedAt":null},{"id":"C_10","lastEditedAt":null}]}}' > "$FIX/graphql.json"
@@ -140,17 +140,31 @@ echo '[{"id":30,"html_url":"'$U'/pull/5#discussion_r30","body":"nit","created_at
 out=$(post --token "$TOK" --agreed "$tmp/ans.md"); rc=$?
 check "refuses a newer review comment on a PR" 2 $rc "$out" "newer review-comment by owner"
 setup true
-echo '{"html_url":"'$U'/pull/5#pullrequestreview-20","body":"Question for the owner: `abc1234`?","submitted_at":"2026-11-30T10:00:00Z","node_id":"R_20","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_5_reviews_20.json"
+echo '{"html_url":"'$U'/pull/5#pullrequestreview-20","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","body":"Question for the owner: `abc1234`?","submitted_at":"2026-11-30T10:00:00Z","node_id":"R_20","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_5_reviews_20.json"
 echo '{"data":{"nodes":[{"id":"I_5","lastEditedAt":null},{"id":"R_20","lastEditedAt":null}]}}' > "$FIX/graphql.json"
 out=$(post --token "o/r#5:review:20@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
 check "shown review kind" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/pull/5#pullrequestreview-20"
 setup true
-echo '{"html_url":"'$U'/pull/5#discussion_r30","body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
+echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","pull_request_review_id":21,"body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
+echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"","submitted_at":"2026-11-30T10:05:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
-check "shown review-comment kind" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/pull/5#discussion_r30"
+check "shown review-comment kind (its own review, submitted later, isn't newer)" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/pull/5#discussion_r30"
 setup false; add_comment 11 owner User 2026-11-30T10:30:00Z "x"
 out=$(post --token "o/r#5:body@2026-11-30T11:00:00Z" --said "$tmp/date.md"); rc=$?
 check "shown body: comments before the show don't count" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/issues/5"
+
+# The shown comment must be on the item.
+setup false
+echo '{"html_url":"'$U'/issues/7#issuecomment-70","issue_url":"https://api.github.com/repos/o/r/issues/7","body":"q","created_at":"2026-11-30T10:00:00Z","node_id":"C_70","user":{"login":"owner"}}' > "$FIX/repos_o_r_issues_comments_70.json"
+out=$("$BASH" "$op" show o/r 5 comment:70 2>&1); rc=$?
+check "show refuses a comment on another item" 1 $rc "$out" "is on #7, not on #5"
+out=$(post --token "o/r#5:comment:70@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
+check "post refuses a comment on another item" 1 $rc "$out" "is on #7, not on #5"
+setup false
+out=$(post --token "$TOK" --agreed --ack 42 "$tmp/ans.md"); rc=$?
+check "an --ack naming no newer comment is refused" 2 $rc "$out" "names no newer comment"
+check "bad id in the token" 1 "$(post --token 'o/r#5:comment:10/../x@2026-11-30T11:00:00Z' --agreed "$tmp/ans.md" >/dev/null; echo $?)" ""
+check "bad repo in the token" 1 "$(post --token 'o/r/x#5:comment:10@2026-11-30T11:00:00Z' --agreed "$tmp/ans.md" >/dev/null; echo $?)" ""
 
 # Errors.
 setup false; rm "$FIX/repos_o_r_issues_5_comments.json"
