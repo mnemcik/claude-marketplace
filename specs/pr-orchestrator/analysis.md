@@ -3,7 +3,7 @@ title: "Analysis — an orchestrator role in the pr-workflow plugin, with a cold
 created: 2026-11-30
 item: "https://github.com/mnemcik/claude-marketplace/issues/17"
 size: full
-verdict: pending review
+verdict: needs clarification
 ---
 
 # Analysis — an orchestrator role in the `pr-workflow` plugin, with a cold start
@@ -606,9 +606,19 @@ its own preamble (its session-start steps), in a file in its repo.
 - Builder questions: none
 - Regression check: both round-7 findings resolved
 
+**Review 9** — @ `6043b2a` (content hash `3f71e42`, delta from `20e372b`) · 2026-11-30 — **clean**
+- Reviewers: doc-reviewer (claim check row vs text, governing rules, public-repo check; one pass over the whole decisions table)
+- Findings: 0 blocker, 0 should-fix, 0 nit
+- Regression check: the round-8 finding resolved; every table row agrees with the text it summarises
+- Not verified: the `pr-intake` line citations this round (verified in round 1 and spot-checked in rounds 3–6); earlier review entries describe rules since replaced, kept as history
+
 ## Verdict
 
-pending review
+**needs clarification**: every recommendation waits on the owner's decisions 1–16 (with 5a and 9a). Several rest on
+the owner's direction in a run that isn't on GitHub yet (decisions 11 and 13 in particular), and three assumptions
+should be checked first in the spec: the transcript-based context number matches the status line's (decision 6), a
+skill loaded again after `/reload-plugins` replaces the old text (decision 14), and background sessions accept
+`--disallowedTools` (only if decision 9 changes). Nothing is implemented.
 
 ## Q→A log
 
