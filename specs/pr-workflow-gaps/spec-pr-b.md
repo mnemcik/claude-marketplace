@@ -220,7 +220,8 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). The
 compare step and the read-only rule for "merge it" are dropped. Text that then changes besides the `[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
 (dropped), AC1's "cleared items ticked with evidence on their line, only that line changed, read right before the
 edit, a refused edit to the owner", the call "the evidence goes in the tracker's body" (dropped), and C1's merge-comment bullet (dropped: cleared items are
-then recorded in tracker comments).
+then recorded in tracker comments). Every other text in this spec that refers to the dropped parts (the read-only
+rule, the compare step, the merge-comment bullet: in C1, C3, C4, Q4 and AC1) drops that reference with them.
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -332,3 +333,8 @@ then recorded in tracker comments).
 - Findings: 0 blocker, 1 should-fix, 2 nit → fixed: Q6's alternative says the merge-comment bullet is dropped; nits:
   "checklist item" scope, AC1 and C4 list the bullet; rejected: none; dropped: none
 - Regression check: round-8 findings resolved
+
+**Review 10** — @ `82e487f` (commit `1250ec6`, delta from `9105aa8`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix → fixed: Q6's alternative now drops every reference to its dropped parts by one
+  rule (Q4, AC1, C4 included) instead of a list; rejected: none; dropped: none
+- Regression check: round-9 findings resolved
