@@ -96,7 +96,9 @@ this order (the most important first, since compaction keeps the start of a skil
    - The owner works from the orchestrator session. Authors ask on the issue or PR (`needs-owner`, a proposed answer)
      and send `QUESTION`; the intake, when an orchestrator started it, sends `QUESTION` for its own `needs-owner`
      items too. The orchestrator also sweeps `needs-owner` across `${user_config.intake_repos}` and the tracker repo on
-     every wake, so a question nobody signalled still reaches the owner. It brings each question to the owner here and
+     every wake, so a question nobody signalled still reaches the owner. On an item, a question is a comment that
+     set `needs-owner` with it (the last comment at or before each `labeled` event in the item's timeline) or a
+     signalled `QUESTION` URL. It brings each question to the owner here and
      posts his answer.
    - **Posting for the owner goes only through `pr-owner-post`** (C4): show the owner the comment with `pr-owner-post
      show`, post his answer with the token it printed, as "agreed in session" for an agreement or spec amendment and
@@ -261,7 +263,9 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
 
 - **`SHOWN`** is `body` (the issue or PR body), `comment:<id>` (an issue or PR conversation comment, REST
   `issues/comments`), `review:<id>` (a PR review, `pulls/<n>/reviews`) or `review-comment:<id>` (a PR review comment,
-  `pulls/comments`); a bare number means `comment:`.
+  `pulls/comments`); a bare number means `comment:`. `SHOWN` may also be the question's URL (the `QUESTION`
+  signal's): `#issuecomment-<id>` maps to `comment:`, `#pullrequestreview-<id>` to `review:`, `#discussion_r<id>` to
+  `review-comment:`, no anchor to `body`; `/issues/<n>` and `/pull/<n>` count as the same item.
 - **`show`** prints the item's title and URL, the shown text with its author, created and last-edited times and age
   (computed in `jq`, not with `date`, whose flags differ between macOS and Linux), and a line
   `token: OWNER/REPO#NUMBER:<SHOWN>@<UTC time now>`. The orchestrator shows that output to the owner.
@@ -286,7 +290,10 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   review, `…#discussion_r<id>` for a review comment; `show` prints the same URL. **A post for the owner** is a
   comment whose last two lines, unquoted and exactly in this form, are that `Answers:` line and one of the two
   marker lines; the lines quoted (`> `) or anywhere else in a comment (an author quoting an earlier answer) don't
-  make it one. Rule 1 and 2 (C1 §2), `--ack`, and the intake (C5) all use this test. It prints the new comment's URL and the item's
+  make it one, and a comment edited after it was posted (`lastEditedAt` set) isn't one either, since its text above
+  the two lines may have changed. Before the test, line endings are normalised to LF and trailing whitespace and
+  trailing blank lines are dropped. Two URLs are compared after the same normalisation as `SHOWN` URLs (below). Rule 1
+  and 2 (C1 §2), `--ack`, and the intake (C5) all use this test. It prints the new comment's URL and the item's
   `updatedAt` after the post. `--dry-run` checks and prints without posting. (When the orchestrator then changes the
   label, it reads `updatedAt` again, so its own change doesn't count as activity, C1 section 9.)
 - **It never adds or removes labels** (the `needs-owner` rules are the skill's, C1 section 2). Exit 1 for usage or API
@@ -308,8 +315,11 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   intake's own window, the intake posts that answer with `pr-owner-post` (it shows him its question with `show`,
   then `post --said`, or `--agreed` for an agreement), then acts on it; so the same freshness checks run, and the
   orchestrator's sweep sees which question was answered (`Answers:` line). A refused post goes back to the owner.
-  Since in-window answers are posted at once, the rotation and compaction posts ("Watching") carry only owner's
-  words that answer no open question (a release go, for example), as today.
+  This includes a release go that answers a hold report carrying `needs-owner` (`:94–96`): it is posted at once, the
+  hold report being the shown comment, in `:97`'s quoted layout with its head (the script's two lines come after
+  it). Since in-window answers are posted at once, the rotation and compaction posts ("Watching") carry only owner's
+  words given while no `needs-owner` question on that item was open (a go with nothing pending, for example), as
+  today.
 - **`:48` issue sweep:** leave out the orchestrator's batch trackers (issues whose title starts `PR flow batch:`).
 - **`:65` "Waiting on the owner":** remove the label once the owner has answered **and no other question on the item is
   open** (one label carries every party's questions); on an author's question the orchestrator removes it
@@ -367,7 +377,8 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   refuses on a newer non-bot comment, a newer review or review comment on a PR, an edit of the shown text or the
   body after the token time, an unknown commit (and not on an all-digit word); each `SHOWN` kind; ignores bot
   comments; `--ack` accepts only the named comment and only if it is a post for the owner (not one that merely quotes
-  the two lines); refuses a body that already has a marker or an `Answers:` line; the `Answers:` URL for each `SHOWN`
+  the two lines, nor one edited after posting; CRLF and trailing blank lines still pass); a question URL as `SHOWN`
+  for each kind, `/issues/` and `/pull/` alike; refuses a body that already has a marker or an `Answers:` line; the `Answers:` URL for each `SHOWN`
   kind; never calls a label command; a failed `gh` call exits 1.
 
 ## Acceptance criteria
@@ -398,9 +409,9 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   with `PR flow batch:`; none means "plan and propose"; several is a question to the owner. (A label would need
   creating in every tracker repo.)
 - **Q3 — `pr-owner-post --ack`.** Proposed: keep it, as the run's script had, but narrower: it accepts only a named
-  comment that carries a "Posted for the owner" line (an earlier post for the owner, which went through this
-  script; every agent posts under one account, so the script can't check who wrote it, only that it went through
-  the same check), and the output names every acknowledged comment. Without it, a second answer on the same item needs a fresh `show` and a
+  comment that is a post for the owner by C4's test (its last two lines, unquoted and exact, and never edited since
+  it was posted; every agent posts under one account, so the script can't check who wrote it, only that it went
+  through the same check unchanged), and the output names every acknowledged comment. Without it, a second answer on the same item needs a fresh `show` and a
   second round with the owner.
 - **Q4 — Watching before PR 2.** Proposed: as C1 section 9: signals and idle notices, plus the listed checks on every
   wake and at least every 30 minutes, or the workspace's own watch if its preamble names one. PR 2 replaces this with
@@ -489,3 +500,15 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - Builder questions: 2 → answered: the URLs (C4); rotation and compaction posts carry only words that answer no open
   question, since in-window answers are posted at once (C5)
 - Regression check: both round-3 findings resolved in C4, rule 2, C5 and C9; rule 1 and Q7 completed here
+
+**Review 5** — @ `1be9cce` (content hash `c73dbbd`, delta from `98f3bcd`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 3 should-fix, 1 nit → fixed: Q3 restated with C4's test; a release go answering a hold
+  report with `needs-owner` is posted at once through `pr-owner-post` (the hold report shown), and rotation posts
+  carry only words given with nothing pending (C5); a post for the owner edited after posting no longer counts (C4,
+  Q3, C9); nit: CRLF and trailing whitespace normalised before the test (C4); owner's: none new; rejected: none;
+  dropped in validation: none
+- Builder questions: 2 → answered: `SHOWN` takes a question URL, mapped by its anchor, `/issues/` and `/pull/` alike
+  (C4); a question is a comment that set `needs-owner` (the last comment at or before each `labeled` event) or a
+  signalled `QUESTION` URL (C1 §2)
+- Regression check: all round-4 findings resolved apart from Q3, fixed here
