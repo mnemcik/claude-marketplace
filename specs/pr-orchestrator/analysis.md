@@ -22,10 +22,16 @@ orchestrator itself) alive by rotating them. Today that job runs from one worksp
 can't be started anywhere else, and even there it needs hand-maintained briefs that drift from the plugin.
 
 The owner wants to **start the whole process (intake, orchestrator, authors) from nothing, with the instructions in
-the plugin itself**. This is a **how** item: the owner already decided *whether* (a `pr-orchestrator` skill in this
-plugin, via this issue; recorded with the run's notes on 2026-11-27). The analysis answers six questions: what the
+the plugin itself**. This is treated as a **how** item: the issue's triage (Feature, "a new role") and the owner's
+direction in a run (a role skill in this plugin, through this issue) point that way, but that direction isn't
+recorded on this issue, so *where* the role lives is still decision 1. The analysis answers six questions: what the
 plugin ships, the cold start and rotation, environment assumptions, how owner decisions flow, keeping briefs in step
 with the plugin, and the delivery order.
+
+**On evidence from the runs.** Several rules below come from what the owner said during a run (in a session, not on
+GitHub). This plugin's own rule is that an owner's decision counts only when it is on the issue. So every such rule is
+cited here as *the owner's direction in a run (not on GitHub)* and appears in the Open decisions table for the owner to
+confirm on this issue; none is treated as decided.
 
 ## Current state (evidence)
 
@@ -75,13 +81,19 @@ with the plugin, and the delivery order.
   two contradicting agreements on one issue. Fixed in the run by the post-for-owner script, by keying owner items on
   `updatedAt`, and by putting every question only on GitHub.
 - **Questions in author windows** (run notes, 2026-11-30): an author asked four spec questions in a dialog in its own
-  window; the owner had to switch windows and nothing reached GitHub. The owner then decided that decisions and specs
-  live only on GitHub issues, that agents may coordinate directly, and that author windows start without the question
-  dialog.
-- **Relayed decisions**: the owner decided (2026-11-28, in an intake session) that he may decide from the orchestrator
-  session, and that its relayed instruction counts as his word when it says he approved that specific action there
-  and names the item exactly (repo and number; for a merge, the head SHA). This is #24's gap; the run used it as a
-  local rule.
+  window; the owner had to switch windows and nothing reached GitHub. The owner's direction in the run (not on
+  GitHub): decisions and specs live only on GitHub issues, agents may coordinate directly, and author windows start
+  without the question dialog.
+- **Relayed decisions**: the owner's direction in an earlier run (2026-11-28, given in the intake session, not on
+  GitHub) was that he may decide from the orchestrator session, and that its relayed instruction counts as his word
+  when it says he approved that specific action there and names the item exactly (repo and number; for a merge, the
+  head SHA). This is #24's gap; the run used it as a local rule, and #24's own triage approval was relayed that way.
+  It reverses what #17's findings list under "What held up" for the run before (owner answers "never relayed between
+  sessions; the release go typed in the intake's own session"): that run kept every decision on GitHub or in the
+  deciding session and worked, at the cost of the owner switching windows. Q4 weighs both.
+- **Relays and signals travelled as typed text.** The orchestrator typed relays and notices into other sessions'
+  windows (marked "[Sent by the orchestrator …]", a marker any text can carry), and read signals from their screens.
+  Text typed into a window can't be told from the owner's own input.
 - **Context**: the intake reached 91% after a day of ~10 PRs (item 4); the owner's two needs on 2026-11-29 (watching
   the intake's context; restarting the orchestrator). The run's orchestrator rotated itself on 2026-11-30 by updating
   its own brief by hand, starting a successor window, and wrapping; the successor waited for the `DONE` line.
@@ -101,8 +113,10 @@ with the plugin, and the delivery order.
 - **The transcript has the same numbers**: each assistant message records its `usage` (checked in a local transcript, 2026-11-30) (the three input fields above).
   So a hook can compute the same percentage from `transcript_path`, given the window size. *Assumption (med): the
   last assistant message's usage equals what the status line reports; the transcript "may lag the turn" (hooks doc).*
-  *Assumption (med): the window size can be derived from the `model` that `SessionStart` reports (e.g. a `[1m]`
-  suffix), else from a setting.*
+  *Assumption (low): the window size can be derived from the `model` that `SessionStart` reports; the hooks doc says
+  `model` isn't always included, so a setting (`context_window_tokens`) must be the fallback.* Hooks also fire inside
+  subagents (input carries `agent_id`), and after a compaction the usage drops; the plugin's current `SessionStart`
+  hook matches only `compact|clear` (`hooks/hooks.json`).
 - **Hooks can inject text** into the session (`hookSpecificOutput.additionalContext`) on `SessionStart`,
   `UserPromptSubmit`, `PostToolUse`, `PostToolBatch`, `Stop` and others, capped at 10,000 characters. (hooks doc)
 - **Plugin updates** load in the next session, or in a running one after `/reload-plugins`; until then hooks and
@@ -112,9 +126,20 @@ with the plugin, and the delivery order.
 - **Variables**: `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`, `${user_config.KEY}` are substituted in skill text;
   `bin/` is on the Bash tool's `PATH` (Claude Code only). (manifest reference)
 - **Sessions without tmux**: `claude --bg "<prompt>"` starts a background session; `claude agents`, `claude attach`,
-  `claude logs`, `claude stop` manage them; `ListAgents` / `SendMessage` reach other local sessions (v2.1.224+).
-  https://code.claude.com/docs/en/agent-view.md, https://code.claude.com/docs/en/cross-session-messaging.md. The run
-  used tmux throughout; background sessions were only tried, not used for a run.
+  `claude logs`, `claude stop` manage them. https://code.claude.com/docs/en/agent-view.md. The run used tmux
+  throughout; background sessions were only tried, not used for a run.
+- **Cross-session messaging works between ordinary interactive sessions too** (any local session with an inbox,
+  v2.1.224+; not bare mode): `ListAgents` lists them, `SendMessage` delivers, and "Claude Code tells B's Claude that the
+  message came from another session, not from you", with the sender's name and a reply address. `notify_when_idle`
+  (v2.1.236+) gives one notice when the target next goes idle or exits.
+  https://code.claude.com/docs/en/cross-session-messaging.md. So, unlike typed text, a message can't pass for the
+  owner's input. Session names are chosen by the sessions, so the mark proves "another session", not which one.
+  The run's notes record `SendMessage` reaching a session as a peer message and the one-shot idle notice.
+- **Plugin monitors** (`experimental.monitors`, `when: "on-skill-invoke:<skill>"`): a background command for the whole
+  session whose output "reaches Claude as notifications"; experimental ("manifest shape may still change"), no
+  `user_config` or `CLAUDE_PLUGIN_OPTION_*` for the command, not in `-p` mode.
+  https://code.claude.com/docs/en/plugins/manifest-reference.md, https://code.claude.com/docs/en/plugins/components.md
+- **Installed version:** `claude plugin list` prints `Version: 0.6.0` per plugin (checked 2026-11-30).
 - **`--disallowedTools <name>`** removes a tool from the session's context (CLI reference, permissions doc). It is
   how the run's author windows lose `AskUserQuestion`.
 - **Not documented:** whether a skill may start another interactive session through Bash. The run did it (tmux
@@ -126,7 +151,7 @@ PR A / PR B specs: the rotation rule and the author's ready sentence came from t
 and author briefs, launcher, stall watch and post-for-owner script, run report and notes (outside this repo);
 Claude Code docs (above); the cg framework's `tmux` launcher extension (installed in the owner's workspace: it starts
 the workspace's AI session in a tmux server; it doesn't start role sessions or briefs, and this plugin must not
-depend on cg, #8); cg-extensions#44/#45 (open: the whole PR workflow as one cg extension, of which this plugin is the
+depend on cg, #8); mnemcik/cg-extensions#44 and mnemcik/cg-extensions#45 (open: the whole PR workflow as one cg extension, of which this plugin is the
 starting point). External tools: none found that plan forge issues into waves and drive Claude Code sessions; Claude
 Code's own agent view manages background sessions but knows nothing of roles, briefs or the forge.
 
@@ -166,9 +191,11 @@ its own preamble (its session-start steps), in a file in its repo.
     types, native links, claim and agreement comments; a dependency graph with a source per edge; disagreements
     between sources named and left to the owner; waves with triggers; an independent review of the plan until
     clean); stop points per item (analysis to decisions, spec to proposed agreement, implementation to merge, and the
-    combined deadline shape); the signal grammar (`READY <tab> <url> @ <sha7>`, `QUESTION <tab> <url>`, `DONE <tab>`,
-    each the session's own last line); watching; owner decisions (Q4); rotation of the intake and of itself (Q2);
-    status block.
+    combined deadline shape); the signals (`READY <tab> <url> @ <sha7>`, `QUESTION <tab> <url>`, `DONE <tab>`), sent
+    by the author to the orchestrator as a cross-session message (`SendMessage`, the orchestrator's name given in the
+    brief) **and** printed as the session's own last line, so a watch that reads screens still sees them where
+    messaging is off; the orchestrator also asks for `notify_when_idle` on each author it starts, which covers the
+    idle-author stall; watching; owner decisions (Q4); rotation of the intake and of itself (Q2); status block.
   - **Brief shapes** as files under the skill (`skills/pr-orchestrator/briefs/`): `author-*.md` (the stop-point
     shapes), `intake.md`, `orchestrator-successor.md`. They hold only what varies per item (item URL, stop point,
     checkout, overlap) and **point to the skills instead of restating rules** ("load `pr-workflow:pr-author` and follow
@@ -178,6 +205,7 @@ its own preamble (its session-start steps), in a file in its repo.
   - **`bin/pr-flow-watch`**: the run's stall watch, with the repo list from the plugin's settings, the context level
     read from the hook's state file (Q2) instead of a status line, and portable date handling. It exits on the first
     event and prints one line naming it; the orchestrator re-arms it after each wake, as the intake does `pr-watch`.
+    Like `pr-watch`, it takes a lock, so only one runs per repo set (two orchestrators overlap during a hand-over).
   - **`bin/pr-owner-post`**: the post-for-owner check (Q4), with tests.
   - **`hooks/context-level.sh`** (Q2).
 - **Per workspace:** only (a) a **preamble file** in the workspace's repo, at a fixed path the skill names
@@ -208,6 +236,17 @@ its own preamble (its session-start steps), in a file in its repo.
   plugins would have to move in lockstep, and #8's retirement path becomes two plugins.
 - **Wins instead if** other users install `pr-workflow` without wanting sessions started for them.
 
+#### Alternative (for the watch only) — a plugin monitor instead of a re-armed one-shot
+
+- **What:** `pr-flow-watch` declared as an `experimental.monitors` entry with `when: "on-skill-invoke:pr-orchestrator"`,
+  so it runs for the whole orchestrator session and each line it prints reaches the session as a notification; no
+  re-arming.
+- **Trade-off:** removes the re-arm step the run sometimes forgot or doubled; but the shape is experimental, the command
+  gets no `user_config` (the script would read the repo list itself), and it can't exit and be restarted per wake the
+  way `pr-watch`'s handled-snapshot model works.
+- **Wins instead if** monitors leave experimental status; the script can be written so it runs either way (one event
+  per line, no exit).
+
 ### Q2 — Cold start, rotation of each long-running session, and the successor hand-over
 
 #### Recommended — one entry point (load `pr-orchestrator`), state on a batch tracker issue, a context hook that tells each session its own level
@@ -219,12 +258,15 @@ its own preamble (its session-start steps), in a file in its repo.
   3. **Intake:** if no intake runs (no window named `intake`, no `pr-watch` lock held by a live process), it starts one
      with `pr-session intake` and the plugin's `intake.md` brief; the intake rebuilds from GitHub as
      `pr-intake:130` already says.
-  4. **State:** it reads the batch tracker (below); if there is none, it plans from the open issues and proposes a
-     queue to the owner, who agrees it; the orchestrator then creates the tracker.
+  4. **State:** it reads the batch tracker (below); if there is none, it plans from the open issues and posts the
+     proposed queue as a new tracker issue headed "Proposed queue (waiting on the owner)" with `needs-owner`; the owner
+     agrees it on the issue, or in the orchestrator session and the orchestrator posts that with `pr-owner-post`
+     ("Posted for the owner; agreed in session."), as for any agreement.
   5. It starts authors as the standing go on the tracker allows, arms `pr-flow-watch`, and reports.
 
   A restart after a reboot or a crash is the same steps: nothing needed lives only in a dead session.
-- **The batch tracker:** one GitHub issue per batch (in one of the intake repos, or a repo the owner names), with the
+- **The batch tracker:** one GitHub issue per batch (in a repo the owner names once, as a setting; default the first
+  intake repo; it is public wherever the repo is), with the
   queue as a checklist in order, the standing go quoted from the owner ("keep two authors running; start the next
   without asking"), and native links to the items. The orchestrator edits its body (it is the coordinating side; the
   intake never does, as for release trackers, `pr-intake:84`), and posts one comment per state change worth keeping
@@ -232,10 +274,14 @@ its own preamble (its session-start steps), in a file in its repo.
   the owner's rule that decisions live on GitHub. The queue's **order and go are the owner's**, so the tracker's
   checklist changes only on his word (posted as Q4 says).
 - **Context levels, read by the session itself:** a plugin hook (`PostToolBatch` or `UserPromptSubmit`, and
-  `SessionStart` for the model) reads the last assistant message's usage from `transcript_path`, divides by the
-  window size, writes `${CLAUDE_PLUGIN_DATA}/context/<session_id>` (percentage and time), and, the first time a
-  session crosses 50% and 70%, adds one `additionalContext` line: "context at N%: if this session holds the intake or
-  orchestrator role, the rotation rule's drain (or rotate) applies". `pr-intake:123`'s "can't measure its own context;
+  `SessionStart` on every source for the model) reads the last assistant message's usage from `transcript_path`,
+  divides by the window size (from the model where `SessionStart` names it, else the `context_window_tokens` setting;
+  without either the hook records tokens only and says nothing), writes `${CLAUDE_PLUGIN_DATA}/context/<session_id>`
+  (percentage and time), and, the first time a session crosses 50% and 70%, adds one `additionalContext` line:
+  "context at N%: if this session holds the intake or orchestrator role, the rotation rule's drain (or rotate)
+  applies". It ignores events from subagents (input with `agent_id`), and resets its "crossed" marks after a
+  compaction (usage drops). It runs for every session with the plugin enabled, since a hook can't tell a session's
+  role; the line names the roles and costs two short injections per session at most. `pr-intake:123`'s "can't measure its own context;
   the coordinating side tells it" becomes "the hook tells it; the coordinating side is a backup". The orchestrator's
   watch reads the same files for the intake. This removes the dependency on one owner's custom status line.
 - **Rotation, the same rule for both** (the owner's rule, `pr-intake:123-128`): below 50% none; at 50% drain; at 70%
@@ -248,8 +294,10 @@ its own preamble (its session-start steps), in a file in its repo.
     with everything only it knows: running windows and their items, pending `QUESTION`s, owner words given only in its
     session (posted for the owner first, as Q4 says), the watch's pending events. Then it starts its successor with
     `pr-session orchestrator` and the plugin's `orchestrator-successor.md` brief (which names the tracker), wraps, and
-    prints `DONE orchestrator`. The successor waits for that line, takes the window name, and runs the cold start's
-    steps 2–5, reading the hand-over comment. No workspace file is edited by hand for the hand-over.
+    prints `DONE orchestrator` (and messages it). The successor does nothing but wait for that signal: it starts no
+    author, no watch and posts nothing until it arrives (the watch's lock backs this up); then it takes the window
+    name and runs the cold start's steps 2–5, reading the hand-over comment. No workspace file is edited by hand for
+    the hand-over.
 - **Trade-off:** one new GitHub issue per batch; the hook adds a small cost to every tool batch of every session where
   the plugin is enabled (one file read, one write).
 - **Wrong choice when:** the owner doesn't want the queue public. Every item already has a public issue (the owner's
@@ -276,7 +324,8 @@ its own preamble (its session-start steps), in a file in its repo.
 | Claude Code (not claude.ai / Cowork) | already required by `bin/` (README) | n/a |
 | `gh` authenticated, `jq` | `gh auth status`, `command -v jq` | stop and tell the owner (as `pr-watch` exit 4) |
 | A GitHub forge | the configured repos | other forges out of scope; the cg extension (#45) is where a forge abstraction would go |
-| tmux, the orchestrator running inside it | `$TMUX` set | **manual mode:** the orchestrator writes each brief and prints the exact `claude` command for the owner to start in a terminal; signals come from the forge only (no screen lines), so the watch keeps only its forge checks |
+| tmux, the orchestrator running inside it | `$TMUX` set | **manual mode:** the orchestrator writes each brief and prints the exact `claude` command for the owner to start in a terminal; signals arrive as messages (or from the forge only, where messaging is off), so the watch keeps its forge checks |
+| Cross-session messaging (v2.1.224+; idle notices v2.1.236+) | `ListAgents` finds the started session | fall back to screen lines and typed text, with the input-box check (Q4) |
 | Windows opened in the owner's attached tmux session | `tmux display -p '#S'` from the orchestrator's pane | never `new-session` (windows there are invisible to the owner, a run finding) |
 | Trust prompt for a new repository | screen check right after `pr-session` | report to the owner; never answer it |
 | Prompts a session can't answer (SSH agent, credential managers, permission dialogs) | the watch's prompt-on-screen check, and PRs left behind | report to the owner; never press keys in a dialog |
@@ -291,10 +340,10 @@ its own preamble (its session-start steps), in a file in its repo.
 
 #### Alternative — Claude Code background sessions instead of tmux
 
-- **What:** `claude --bg` per author, `claude agents` / `attach` for the owner, `ListAgents` + `SendMessage` for
-  coordination and idle notices, `claude logs` instead of reading screens.
-- **Trade-off:** no tmux, documented by Claude Code, and the signals could travel as messages instead of screen
-  lines; but untried in a run (a trial of background sessions exists, its busy path untested), and the owner reads
+- **What:** `claude --bg` per author, `claude agents` / `attach` for the owner, `claude logs` instead of reading
+  screens (messaging, recommended above in tmux too, carries over unchanged).
+- **Trade-off:** no tmux, documented by Claude Code; but untried in a run, and whether a background session accepts
+  `--disallowedTools` isn't stated in the agent-view doc; also untried (a trial of background sessions exists, its busy path untested), and the owner reads
   authors in tmux windows today.
 - **Wins instead if** a trial run shows it works end to end; then `pr-session` gains a `--bg` mode and the watch reads
   `claude logs` or messages. The spec should keep `pr-session` as the one place that knows how sessions start, so this
@@ -305,29 +354,41 @@ its own preamble (its session-start steps), in a file in its repo.
 #### Recommended — write the owner's rules into the skills, with `pr-owner-post` as the only way to post for the owner; fix #24 in the same change
 
 - **What:**
-  - **Decisions and specs only on GitHub issues** (owner's rule, 2026-11-30): every item has a public issue before its
+  - **Decisions and specs only on GitHub issues** (the owner's direction in a run, 2026-11-30, not on GitHub; decision
+    11): every item has a public issue before its
     spec; nothing private in the decision text; no private-only decision records. In `pr-orchestrator`, and one line
     in `pr-author` (part 2 already says every hand-over is on the issue or PR, `pr-author:26`).
   - **The owner works from the orchestrator session.** Authors ask on the issue or PR (`needs-owner` + proposed
     answer) and print `QUESTION <tab> <url>`; they never ask in their window: `pr-session` starts authors with
     `--disallowedTools AskUserQuestion`, and `pr-author` says so for sessions an orchestrator started. The orchestrator
     triages the questions with the owner and posts each answer.
-  - **Posting for the owner goes through `pr-owner-post` only**: it refuses when anything non-bot was posted on the
-    item after the comment the owner was shown, or when the answer names a commit the shown comment doesn't; on
-    success it removes `needs-owner`. When the owner's answer arrives long after the question, the orchestrator shows
+  - **Posting for the owner goes through `pr-owner-post` only**: it refuses when, since the owner was shown the
+    comment, anything changed on the item: a newer comment from anyone other than the review bots (every agent posts
+    under the owner's account, so "who" separates nothing), an **edit** of the shown comment, of any later comment or
+    of the issue body (`updated_at`, and the comment's edit history where GitHub keeps one; a proposal revised in place
+    adds no comment), or when the answer names a commit the shown comment doesn't; on success it removes
+    `needs-owner`. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
     the question's time again before posting. *This is a structural check, replacing "re-read first", which failed
     twice in one run.*
-  - **Relaying to the intake (#24):** `pr-intake`'s "What counts as the owner's word" gains the owner's rule: an
-    instruction typed into the intake by the orchestrator counts as the owner's word, a release "merge it" included,
-    only when it says the owner approved that specific action in the orchestrator session and names the item exactly
-    (repo and number; for a merge, the head SHA); otherwise it is information and the intake asks back. The intake
-    records it on GitHub ("On the owner's go, relayed from the orchestrator session."). For a release, the relayed
-    message must carry the "merge it" layout (`pr-intake:94`). The orchestrator side of the same rule goes in
-    `pr-orchestrator`.
+  - **Relaying to the intake (#24):** `pr-intake`'s "What counts as the owner's word" gains the rule from the owner's
+    direction in a run (decision 13): an instruction from the orchestrator counts as the owner's word, a release
+    "merge it" included, only when (a) it arrives as a **cross-session message**, never as typed text (Claude Code marks
+    a message as coming from another session, so it can't pass for the owner's input, and the owner's own typing in
+    the intake window stays the owner's word as today), (b) it says the owner approved that specific action in the
+    orchestrator session, and (c) it names the item exactly (repo and number; for a merge, the head SHA); otherwise it
+    is information and the intake asks back. The intake records it on GitHub ("On the owner's go, relayed from the
+    orchestrator session."). A relayed release go carries the owner's words in the "merge it" layout, quoted, with the
+    head, as `pr-intake:97` requires of a posted go. The mark proves "another session", not which one, so the rule
+    still rests on the orchestrator never deciding for the owner, as `pr-intake:94`'s last sentence already accepts.
+    The orchestrator side of the same rule goes in `pr-orchestrator`.
   - **Agents coordinate directly** for everything that isn't a decision: notices (a restart, a missed merge), the go
-    for a local step the owner approved in the orchestrator session, marked "[Sent by the orchestrator at the owner's
-    request, <date> …]". Typing into a window: check the input box first (dimmed text is a suggested prompt, not the
-    owner's), never clear it without looking.
+    for a local step the owner approved in the orchestrator session, as messages. Typed text only where messaging is
+    off, marked "[Sent by the orchestrator at the owner's request, <date> …]", after checking the input box (dimmed
+    text is a suggested prompt, not the owner's); never clear it without looking.
+  - **Against the earlier run's evidence:** the run before kept every decision in the deciding session or on GitHub,
+    and #17 lists that under "What held up". The relay doesn't undo it: the decision still lands on GitHub (the
+    intake's record line), and the change is only where the owner types. If the owner prefers the earlier way, the
+    alternative below is it.
 - **Trade-off:** fixes #24 inside a larger PR (it is small and the two sides of the rule must agree); `pr-intake` gets
   longer.
 - **Wrong choice when:** #24 is wanted earlier than this work; then fix it alone first and point to it here.
@@ -337,7 +398,8 @@ its own preamble (its session-start steps), in a file in its repo.
 #### Alternative — the owner always types decisions where they are needed
 
 - **What:** no relaying; the owner answers in the intake window or on GitHub himself.
-- **Trade-off:** the simplest trust model; it is what the owner rejected ("one central point").
+- **Trade-off:** the simplest trust model, and what held up in the earlier run (#17 findings); the owner's later
+  direction in a run moved away from it, wanting one place to operate from.
 - **Wins instead if** a relayed decision is ever misused; the rule can be withdrawn by removing one paragraph.
 
 ### Q5 — Keeping briefs in step with the plugin version
@@ -350,8 +412,8 @@ its own preamble (its session-start steps), in a file in its repo.
   - Every role session states the version it loaded (from the skill's base directory, as `pr-intake:76` already does
     for dismissals) in its first status block.
   - **After a plugin update:** new sessions get the new version at start. For the long-running ones, the orchestrator
-    compares each session's loaded version with the installed one (the plugin's install path, or
-    `claude plugin list`) on every watch wake; a difference is a **rotation trigger** like 50%: the intake drains and
+    compares each session's loaded version (the version in its first status block; for itself, its skill's base
+    directory) with the installed one (`claude plugin list`, `Version:` line) on every watch wake; a difference is a **rotation trigger** like 50%: the intake drains and
     rotates (`/reload-plugins` alone is not enough, since the old skill text stays in the conversation; assumption,
     med, to confirm in the spec), and the orchestrator rotates itself the same way. Running authors finish on the
     version they started with, unless the change's changelog says it affects work in flight; then the orchestrator
@@ -433,22 +495,30 @@ its own preamble (its session-start steps), in a file in its repo.
 | 2 | Q1 | What ships with it | Brief shapes under the skill; `bin/pr-session`, `bin/pr-flow-watch`, `bin/pr-owner-post`; a context hook | open |
 | 3 | Q1 | What stays per workspace | Only a preamble file at `.claude/pr-workflow/preamble.md` (the workspace's session-start steps) plus the existing settings | open |
 | 4 | Q2 | The entry point | One: the owner loads `pr-orchestrator` in a Claude Code session inside tmux; it starts the intake if none runs | open |
-| 5 | Q2 | Where the live state lives | One batch tracker issue on GitHub per batch (queue in order, the owner's standing go quoted, native links), edited by the orchestrator only on the owner's word; hand-over comments on it | open |
-| 6 | Q2 | How a session learns its context level | A plugin hook computes it from the transcript and tells the session itself at 50% and 70%; the orchestrator's watch reads the same state; the status bar is a fallback (to be checked in the spec against the status line's number) | open |
-| 7 | Q2 | Rotation of the orchestrator | The same 50%/70% rule as the intake; hand-over comment on the tracker, successor started by the old orchestrator from the plugin's successor brief, `DONE orchestrator` line | open |
+| 5 | Q2 | Where the live state lives | One batch tracker issue on GitHub per batch (queue in order, the owner's standing go quoted, native links), edited by the orchestrator only on the owner's word; hand-over comments on it; a new queue is proposed on the tracker and agreed there (or posted for the owner) | open |
+| 5a | Q2 | Which repo holds the tracker | A setting the owner sets once; default the first intake repo (public there) | open |
+| 6 | Q2 | How a session learns its context level | A plugin hook computes it from the transcript (window size from the model, else a `context_window_tokens` setting), tells the session itself at 50% and 70%, skips subagent events, resets after compaction, runs for every session with role-worded text; the orchestrator's watch reads the same state; the status bar is a fallback (check against the status line's number in the spec) | open |
+| 7 | Q2 | Rotation of the orchestrator | The same 50%/70% rule as the intake; hand-over comment on the tracker, successor started by the old orchestrator from the plugin's successor brief; the successor does nothing until `DONE orchestrator`; `pr-flow-watch` takes a lock | open |
 | 8 | Q2 | Who starts the fresh intake | The orchestrator, on the intake's "safe to restart" status block; the owner when no orchestrator runs | open |
 | 9 | Q3 | tmux | Required for the full mode; without it a manual mode that prints the start commands; background sessions (`claude --bg`) only after a trial run | open |
+| 9a | Q1, Q4 | Channel between sessions | Cross-session messages (`SendMessage`) for signals, notices and relays, with `notify_when_idle` on each started author; screen lines and typed text only as the fallback where messaging is off | open |
 | 10 | Q3 | Keeping the machine awake | The skill holds `caffeinate -i -s -w` on macOS (`systemd-inhibit` on Linux where present) and tells the owner the lid/battery caveat; elsewhere a warning | open |
-| 11 | Q4 | The owner's GitHub-only rule and no question dialogs | Into `pr-orchestrator` and `pr-author` (part 2); `pr-session` disables `AskUserQuestion` for authors | open |
-| 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on newer comments or unnamed commits; removes `needs-owner`) | open |
-| 13 | Q4 | #24 | Fixed in PR 1 with the owner's relay rule (approval for that action in the orchestrator session, item named exactly, head SHA for a merge, recorded on GitHub; release go in the "merge it" layout) | open |
+| 11 | Q4 | The owner's GitHub-only rule and no question dialogs (his direction in a run, not yet on GitHub) | Confirm it on this issue; then into `pr-orchestrator` and `pr-author` (part 2); `pr-session` disables `AskUserQuestion` for authors | open |
+| 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on any newer non-bot comment, any edit of the shown comment, a later comment or the issue body since it was shown, or a commit the shown comment doesn't name; removes `needs-owner`) | open |
+| 13 | Q4 | #24, and relaying at all (the owner's direction in a run, not on GitHub; the earlier run's "never relayed" is the alternative) | Fixed in PR 1: a relay counts only as a cross-session message (never typed text) that says the owner approved that action in the orchestrator session and names the item exactly (head SHA for a merge), recorded on GitHub; a release go quoted in the "merge it" layout with its head | open |
 | 14 | Q5 | Briefs and versions | Briefs never restate rules or name a version; each role session states its loaded version; a version change rotates the intake and the orchestrator (drain first); authors finish on their version unless the changelog says otherwise | open |
 | 15 | Q6 | Delivery | Two PRs: PR 1 role + decision flow + `pr-session` + `pr-owner-post` + #24; PR 2 watch + context hook + version trigger; one marketplace PR at a time, after #12's and #27's PRs as queued | open |
 | 16 | Q6 | Relation to #5 | Independent; PR 2's context files are #5's measurement, so PR 2 comes before #5's worker | open |
 
 ## Review
 
-_pending_
+**Review 1** — `specs/pr-orchestrator/analysis.md` @ `991b1e8` (content hash `dfe53c1`) · 2026-11-30
+- Reviewers: doc-reviewer (builder check, claim check, missed option, hidden constraints, governing rules, public-repo check)
+- Tests: n/a (analysis)
+- Findings: 0 blocker, 6 should-fix, 1 nit → fixed: cross-session messaging as the channel inside tmux, not only for background sessions (verified in the messaging doc: a message is marked as from another session; Q1, Q3, Q4, decision 9a); rules from the owner's run-time direction tagged as not on GitHub and listed for confirmation, the earlier run's "never relayed" weighed (Question, evidence, Q4, decisions 1, 11, 13); `pr-owner-post` checks edits, not only new comments (decision 12); context hook's window size lowered to an assumption with a setting fallback, subagent events skipped, reset after compaction (decision 6); hand-over lock and a waiting successor (decision 7); plugin monitors named as an alternative (verified: experimental, no `user_config`); nit: full `mnemcik/cg-extensions#NN` references; owner's: none; rejected: none; dropped in validation: none
+- Builder questions: 6 → answered by the fixes: relay channel (messages), where the queue is agreed (on the tracker, or posted for the owner), tracker repo (decision 5a), window-size source (setting), installed version (`claude plugin list`, verified); minor (my call): the hook runs for every session with role-worded text, since a hook can't tell a session's role
+- Verified true: the `pr-author` / `pr-intake` line citations; #24, #5, #8, #2, #22, #12 states; CHANGELOG 0.5.0/0.6.0; hooks, status line, manifest, loading, CLI and agent-view doc claims; version-bump fit with `CLAUDE.md`; no author-side forbidden step
+- Not verified: #29's text (its saved copy was empty); the private run evidence (testimony by design); whether a `--bg` session accepts `--disallowedTools`
 
 ## Verdict
 
