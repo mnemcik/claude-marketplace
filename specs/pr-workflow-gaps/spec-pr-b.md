@@ -98,8 +98,11 @@ carries Qn's answer.
 > - **"merge it" with an open hold:** don't approve or merge. Comment on the release PR naming each open hold, set
 >   `needs-owner`, and wait. A "merge it" for that PR that **names an open hold** (the hold's issue, by number or
 >   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold
->   only; a plain "merge it", repeated or not, overrides none. An overridden hold stays unticked. **The hold check
->   passes** when every hold is cleared or overridden this way; any other open hold keeps the merge back.
+>   only; a plain "merge it", repeated or not, overrides none. An overridden hold stays unticked, and reports name it as
+>   overridden by the owner, not as open. An override belongs to its "merge it": it holds at the head that "merge
+>   it" was given at, overrides from several "merge it"s at the same head add up, and a new head ends them. **The
+>   hold check passes** when the tracker was read in full (above) and every hold is cleared or overridden this way;
+>   any other open hold keeps the merge back.
 > - **Rerun** [Q4]: while a release PR waits on a hold, run the check again on every wake and every exit-3 sweep
 >   (`pr-watch` sees no tracker edit or closing issue). The stopped "merge it" stands once the check passes (every
 >   hold cleared or overridden, holds added after the stop included), as long as the release PR's head is still the
@@ -241,6 +244,9 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). It 
 
 ## Calls within the agreement (listed again in the PR description)
 
+- An override belongs to its "merge it": it holds at that "merge it"'s head, overrides at the same head add up, and a
+  new head ends them (as Q4 ties a stopped "merge it" to its head).
+
 - A status block may repeat the result of a hold check made in the same wake, with its time, rather than run a new
   check for every message (decision 14 says "before every ready report"; checks within one wake read the same state).
 
@@ -379,3 +385,10 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). It 
   merge; nits: AC1 and C4 list the compare step; AC5 names the three places; rejected: none; dropped: none
 - Builder questions: 2 → answered by the definition
 - Regression check: round-12 finding 1 resolved; finding 2's regression fixed here
+
+**Review 14** — @ `114b3fd` (commit `eff331e`, delta from `33d7f14`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: a passing check needs the tracker read in full; an overridden
+  hold is reported as overridden, not open; rejected: none; dropped: none
+- Builder questions: 1 → my call within decision 15: an override is tied to its "merge it"'s head, overrides at the
+  same head add up, a new head ends them
+- Regression check: round-13 findings resolved
