@@ -255,6 +255,28 @@ still holds; flow-table steps 9 and 13 still hold).
   "Not fixed: <why>" reply counts as an answer in C5's precondition, and C5's judging step covers rejected findings as
   it covers deferred ones (a blocker or should-fix goes back to the author, or to `needs-owner` on a bot PR, as in Q5).
 
+## Amendment 1 (2026-11-30, from the maintainer's correctness review of #26)
+
+Proposed on #18 (A1–A4); the owner's answer
+(https://github.com/mnemcik/claude-marketplace/issues/18#issuecomment-7272996667): A1–A3 as proposed; **A4 changed
+and Q2 replaced.** Where this section and C5, C6 or Q2 above differ, this section wins.
+
+- **A1 (C5):** the precondition and the judging step cover every CodeRabbit finding, in its threads and in its review
+  bodies ("Outside diff range", nitpicks), before any dismissal; the author answers body findings in a PR comment the
+  same way (fix, "Deferred to #NNN", "Not fixed: <why>"). `pr-author`'s "answer every review comment" bullet says so
+  (doc sync).
+- **A2 (C5):** before resolving or dismissing, the intake checks that each CodeRabbit finding answered as fixed is
+  fixed at the head; one that isn't goes back as a blocker or should-fix does.
+- **A3 (C6):** after a compaction, the intake reposts only owner's words the summary quotes verbatim, naming the item
+  exactly; anything else goes back to the owner as a question with `needs-owner`.
+- **A4 and Q2, replaced (C6):** rotation is driven by context size, read from the session's status bar by the
+  coordinating side (the intake can't measure it itself). Below 50%: no rotation; a stopped watcher is restarted, not
+  the session. At 50%: drain — start no new PR work (no new impact analysis or review), finish the step in progress,
+  post any owner's words given only in the session to GitHub, then rotate at the next wake boundary. At 70%: rotate at
+  the next wake boundary even mid-drain. State is rebuilt from GitHub, so in-flight PRs continue in the fresh session.
+  This drops the earlier calls "a compaction is also a trigger", "for example about 60%" and the level being set by
+  whoever started the intake.
+
 ## Calls within the agreement (listed again in the PR description)
 
 - C1 states *why* the starter doesn't matter (fresh agent) instead of the removed "never the agent that wrote the
@@ -266,10 +288,9 @@ still holds; flow-table steps 9 and 13 still hold).
 - C6 uses the existing *"Posted for the owner; …"* form with "said in session" (the owner's word was a statement, not
   an agreement), and has the ending session's status block ask for the fresh session (a session can't start its
   successor) and say it is safe to restart.
-- C6/Q2: the rotation level is set by whoever started the intake, with about 60% as the example; a compaction of the intake's
-  context is also a trigger (the owner named only the orchestrator's monitoring); on any compaction the intake posts
-  the owner's words not yet on GitHub at once; a request to rotate while the watcher polls with nothing reported is
-  acted on right away, after stopping the watcher.
+- C6 (as amended): on any compaction the intake posts the verbatim-quoted owner's words at once, before anything
+  else; a wake boundary includes the watcher polling with nothing reported (rotate right away after stopping it); the
+  "why before `--handled`" reason stays in the skill; #17 is linked by full URL.
 - C2's report comes once, when the PR is open and the review is clean; later heads go to the maintainer side through
   the PR's *"head `<sha>` ready"* line as before.
 
@@ -282,17 +303,18 @@ still holds; flow-table steps 9 and 13 still hold).
 3. `pr-author` states the doc-sync rule right after the gaps rule (C3); `pr-intake` steps 1, 2 and 4 (a) treat listed
    doc-sync edits as within the agreement and check they only restate it (C4).
 4. `pr-intake` has the "never waited on" bullet with: its preconditions, both the rate-limited and the
-   new-findings case, the intake's handling of deferred, rejected and late findings, thread resolution, dismissal limited to CodeRabbit's CHANGES_REQUESTED with a reason linking
+   new-findings case, the intake's handling of deferred, rejected, fixed (A2), body (A1) and late findings, thread resolution, dismissal limited to CodeRabbit's CHANGES_REQUESTED with a reason linking
    the rule, merge as `standing_merge` allows, the missing-approval path and the follow-up issue (C5); step 3 points
    to it.
-5. `pr-intake` "Watching" has the rotation paragraph: at a wake boundary, after every reported change is acted on,
-   before `--handled`; in-session owner's words posted first; the next session rebuilds from GitHub (C6).
+5. `pr-intake` "Watching" has the rotation paragraph as amended (Amendment 1): below 50% / 50% drain / 70% rotate,
+   read by the coordinating side; at a wake boundary, after every reported change is acted on, before `--handled`;
+   in-session owner's words posted first; the next session rebuilds from GitHub; after a compaction only verbatim
+   quotes are reposted (C6, A3, A4).
 6. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left:
    - Q1 → C5's command bullet and refusal sentence, plus the README paragraph. If the owner picks Q1's alternative
      (part 3 only), the command bullet is dropped, not filled in, the refusal sentence stays, and the README gets no
      paragraph.
-   - Q2 → C6's trigger (told by whoever started the intake, e.g. about 60%; or a compaction), the immediate rotation
-     while the watcher polls, and the compaction paragraph.
+   - Q2 → replaced by Amendment 1 (A4): the three thresholds, the drain, and the restarted watcher.
    - Q3 → C5's late-thread bullet (where the leftovers issue is defined) and the closing sentence's `[Q3]` (a pointer
      to that issue).
    - Q4 → C5's precondition for bot PRs and the intake answering all threads on a bot PR.
