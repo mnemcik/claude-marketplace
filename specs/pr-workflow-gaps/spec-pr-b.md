@@ -235,7 +235,8 @@ not part of this spec.
 
 The maintainer's first correctness review of #28 (https://github.com/mnemcik/claude-marketplace/pull/28, head
 `9e3ec69`) found three gaps in the agreed text and one wording gap. Each is a question for the owner with a proposed
-answer. **What changes with the owner's agreement:** C1 (the bullets named below), one new C2 pointer at `:42`, the
+answer. **What changes with the owner's agreement:** C1 ("The link", "The check", "Recording the evidence", "The
+report", the "merge it" bullet with its pass definition), one new C2 pointer at `:42`, the
 README roles paragraph (C3), the CHANGELOG entry (C4), AC1, and the second "Out of scope" bullet. Q1's agreed link
 rule is unchanged except for A1's repo scope.
 
@@ -246,7 +247,9 @@ its holds.
 tracker it can read, wherever it is, and posts its `Hold evidence (intake):` comments only on a tracker in an intake
 repo (elsewhere the report carries the evidence). A tracker it can't read fails the check (as C1 already says). Since
 a link is never withdrawn, add: "an unreadable tracker is a hold of its own: the owner can override it by naming it
-(its link) in a "merge it", like any other hold."
+(its link) in a "merge it", like any other hold." With it, C1's "The check" says "If the tracker can't be read …, the check hasn't passed unless
+the owner overrode it by name", and the pass definition becomes "when the tracker was read in full, or the owner
+overrode it by name, and every hold is cleared or overridden this way".
 *Alternative:* keep the intake-repo limit and have the report name any ignored link (no block).
 
 **A2 — Blockers the check can't see.** If a "blocked by" issue sits where the token can't read it, GitHub may leave
@@ -264,13 +267,15 @@ checklist."
 names each open hold beside the words "merge it", and a fresh session rebuilding from GitHub could read it as a
 "merge it" that names the hold. (A tracker link posted by any session can only add holds, so the link keeps Q1's free
 form.)
-*Proposed:* in C1, a new sentence in the "merge it" bullet: "For a release PR, a "merge it" counts only in a comment
+*Proposed:* in C1, a new sentence in the "merge it" bullet: "For a release PR, a "merge it" read from GitHub counts
+only in a comment
 under the owner's account whose text starts with `merge it` (any case), or in the posted form (Q5) whose quotation
 starts with `merge it`; the holds it names are named in that comment (in the posted form, inside the quotation). An
 owner's comment that otherwise asks to merge gets a reply pointing to this form, with `needs-owner`. No session posts
 a comment starting with `merge it` except in the posted form, and the intake's own comments on a release PR say
 "waiting on the owner's go" rather than quoting or proposing a "merge it"." In C2, `:42` ("What counts as the owner's
-word") gets a pointer: "(for a release PR's "merge it", only the form "Ready, approval and merge" gives)". Accepted
+word") gets a pointer: "(for a release PR's "merge it" on GitHub, only the form "Ready, approval and merge" gives)". A "merge it" the owner gives in
+this session counts as before (`:42`), at the head the intake last reported to them in the session. Accepted
 limit: the form tells a deliberate go from an incidental mention, not the owner from a session that breaks the rule.
 *Alternative:* the reviewer's marker rule (any comment carrying an agent marker never counts), which needs every
 agent comment to carry a marker first.
@@ -278,10 +283,12 @@ agent comment to carry a marker first.
 **A4 — Which head a "merge it" was given at.** The override and the rerun depend on it, and release-please pushes
 release PRs; a pushed commit's push time isn't available (`PullRequestCommit.pushedDate` is empty, checked on
 consigliere#312), so timeline order can't place an ordinary push.
-*Proposed:* every hold report on a release PR (ready, "held for …", "no holds recorded") names the PR's head SHA. A
-"merge it" is given at the head named in the intake's latest such report posted before it (a posted "merge it" names
-its head, Q5); it counts only while the PR's head is still that head. With no such report before it, ask for a new
-"merge it" on the PR, with `needs-owner`. In C1, this goes in the "merge it" bullet and the report bullet.
+*Proposed:* every hold report on a release PR (ready, "held for …", "no holds recorded") is posted on the PR, not
+only in the session, and names the PR's head SHA. A "merge it" on GitHub is given at the head named in the intake's
+latest such report posted before it (a posted "merge it" names its head, Q5); it counts only while the PR's head is
+still that head. With no such report before it, or with a new head since (release-please pushed), the intake posts a
+new hold report naming the current head, says that the "merge it" no longer counts, and sets `needs-owner`; that
+report is the one the next "merge it" refers to. In C1, this goes in the "merge it" bullet and the report bullet.
 *Alternative:* the owner names the head SHA in every release "merge it".
 
 **Doc sync:** the README roles paragraph adds that a release go is a comment starting with `merge it`; the CHANGELOG
@@ -417,3 +424,8 @@ rewritten; the questions section now records the answers.
 **Review 18** — @ `894e710` (commit `086a3d5`, delta from `8e59af2`) · 2026-11-30 — **clean**
 - Findings: none
 - Regression check: round-17 findings resolved
+
+**Amendment 1 reviews** (2026-11-30): round 1 @ `ffc63ff` — 4 should-fix, 2 nits (fixed-form link failed open; an
+unusable tracker blocked for good; A4 couldn't place a push; changes not listed; Q5's quotation; any agent can post a
+go) → rewritten; round 2 @ `4229024` — 3 should-fix, 1 nit (in-session go dropped; A1 override couldn't pass; A4
+needed posted reports; evidence bullet unlisted) → fixed.
