@@ -277,6 +277,16 @@ and Q2 replaced.** Where this section and C5, C6 or Q2 above differ, this sectio
   This drops the earlier calls "a compaction is also a trigger", "for example about 60%" and the level being set by
   whoever started the intake.
 
+## Amendment 2 (2026-11-30, from the maintainer's second correctness review of #26)
+
+Proposed on #18 (https://github.com/mnemcik/claude-marketplace/issues/18#issuecomment-7273242062); agreed as proposed
+(https://github.com/mnemcik/claude-marketplace/issues/18#issuecomment-7273780148):
+
+- **A5:** at 50% or above with no watcher running (exit 4, or not started), the intake doesn't restart it: it rotates
+  right away once every reported change is acted on; the fresh session starts the watcher.
+- **A6:** during a drain, approving and merging a PR that is already reviewed, gated and green is finishing it, not new
+  PR work; a new review, impact analysis or delta check is new work and waits for the next session.
+
 ## Calls within the agreement (listed again in the PR description)
 
 - C1 states *why* the starter doesn't matter (fresh agent) instead of the removed "never the agent that wrote the
