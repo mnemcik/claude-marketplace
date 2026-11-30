@@ -86,7 +86,8 @@ after it, a new bullet:
 >   check finds checklist items cleared that aren't yet recorded as cleared, or items recorded as cleared that no
 >   longer hold, it posts one comment on the tracker that starts with the line `Hold evidence (intake):` and lists
 >   each of them, quoted, with its evidence (a link, a head SHA, a status) or why it no longer holds. An item's
->   recorded state is what the latest comment in that form says about it. Native "blocked by" links get no such
+>   recorded state is what the latest comment in that form that names it says; an item no such comment names (a
+>   reworded item included) isn't recorded. Native "blocked by" links get no such
 >   comment: their closed state is the evidence. These comments are records, not clearances: every check judges every
 >   item again. The intake never adds, removes or rewrites a hold, and never closes or reopens the tracker.
 > - **The report:** when a tracker is linked, every report names it and lists each hold, cleared, overridden or
@@ -350,3 +351,8 @@ rewritten; the questions section now records the answers.
   "recorded" is the latest such comment's word on an item; native links get none
 - Verified true: Q1–Q5 match the proposals the owner agreed; Q6's alternative implemented with nothing of the dropped
   proposal left; line refs; no private content
+
+**Review 17** — @ `8e59af2` (commit `e27013b`, delta from `b466ac1`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: an item's recorded state is the latest evidence comment *that
+  names it*; nit: a reworded item counts as not recorded; rejected: none; dropped: none
+- Verified true: the lead line and native-link exemption are calls within the owner's Q6 answer
