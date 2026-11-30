@@ -533,7 +533,7 @@ its own preamble (its session-start steps), in a file in its repo.
 | 2 | Q1 | What ships with it | Brief shapes under the skill; `bin/pr-session`, `bin/pr-flow-watch`, `bin/pr-owner-post`; a context hook | open |
 | 3 | Q1 | What stays per workspace | Only a preamble file at `.claude/pr-workflow/preamble.md` (the workspace's session-start steps) plus the existing settings | open |
 | 4 | Q2 | The entry point | One: the owner loads `pr-orchestrator` in a Claude Code session inside tmux; it starts the intake if none runs | open |
-| 5 | Q2 | Where the live state lives | One batch tracker issue on GitHub per batch (queue in order, the owner's standing go quoted, native links), edited by the orchestrator only on the owner's word; hand-over comments on it; a new queue is proposed on the tracker and agreed there (or posted for the owner) | open |
+| 5 | Q2 | Where the live state lives | One batch tracker issue on GitHub per batch (queue in order, each entry naming its stop point, the owner's standing go quoted, native links); its contents, order and go change only on the owner's word; the orchestrator ticks an entry when the item reaches its stop point on GitHub (bookkeeping under the go; a question before the stop point keeps it open); hand-over comments on it; a new queue is proposed on the tracker and agreed in the orchestrator session, posted for the owner (an agreement he types on the issue himself is confirmed in the session first) | open |
 | 5a | Q2 | Which repo holds the tracker | A setting the owner sets once; default the first intake repo (public there) | open |
 | 6 | Q2 | How a session learns its context level | A plugin hook computes it from the transcript (window size from the model, else a `context_window_tokens` setting), tells the session itself at 50% and 70%, skips subagent events, resets after compaction, runs for every session with role-worded text; the orchestrator's watch reads the same state; the status bar is a fallback (check against the status line's number in the spec) | open |
 | 7 | Q2 | Rotation of the orchestrator | The same 50%/70% rule as the intake; hand-over comment on the tracker, successor started by the old orchestrator from the plugin's successor brief; the successor does nothing until `DONE orchestrator`; `pr-flow-watch` takes a lock | open |
@@ -599,6 +599,12 @@ its own preamble (its session-start steps), in a file in its repo.
 - Builder questions: 1 → answered by the fix (`DONE` doesn't tick an entry; the stop point does)
 - Regression check: all round-6 findings resolved
 - Not verified: the watch's handling (not yet written)
+
+**Review 8** — @ `17b164d` (content hash `20e372b`, delta from `3d1bd61`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 1 should-fix, 0 nit → fixed: decision 5's row now matches the tick rule and Q2 step 4; owner's: none; rejected: none; dropped in validation: none
+- Builder questions: none
+- Regression check: both round-7 findings resolved
 
 ## Verdict
 
