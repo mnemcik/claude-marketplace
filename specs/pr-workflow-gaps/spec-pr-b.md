@@ -91,6 +91,8 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 >   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold only; a plain "merge it", repeated or not, overrides none. Any hold still open and not named
 >   keeps the merge back, as above. An overridden hold stays unticked; the merge comment names it as overridden by the
 >   owner.
+> - **The merge comment** on a release PR names every hold that was cleared but isn't ticked (it cleared after the
+>   last ready-report check, since the check on "merge it" only reads), each with its evidence. [Q6]
 
 ### C2 — `pr-intake`: readiness, flow table and release bullet point to it (decisions 14, 16)
 
@@ -178,7 +180,7 @@ decisions don't say whether a "merge it" stopped by a hold authorises the merge 
 and every exit-3 sweep. The stopped "merge it" **stands** once the check passes (every hold cleared or overridden,
 including holds added after the stop), as long as the release PR's head is still the one the "merge it" was given at
 (for a "merge it" posted for the owner, the head its comment names, Q5); the intake then merges as C2 says, names the
-cleared holds in its merge comment and removes `needs-owner`. A new head (release-please added commits) needs a new
+cleared holds in its merge comment (with their evidence, C1's merge-comment bullet) and removes `needs-owner`. A new head (release-please added commits) needs a new
 "merge it". In C1, `[Q4]` becomes these sentences.
 *Alternative:* the stopped "merge it" lapses; once the holds clear, the intake reports the PR ready and the owner says
 "merge it" again.
@@ -209,8 +211,9 @@ missing one add it again, then say "merge it" (the read-only check sees the re-a
 fresh report; C3's README sentence says so for the owner. Native "blocked
 by" links (decision 13's holds that clear when an issue closes) aren't in the body and can't be lost this way. What
 stays open: a coordinating side that says "merge it" without comparing. A narrowing of decision 14 to agree knowingly:
-an item that clears while a hold stops a "merge it" isn't ticked (the rerun only reads); the merge comment names it
-with its evidence instead.
+an item that clears after the last ready-report check (including while a hold stops a "merge it") isn't ticked, since
+the check on "merge it" and its rerun only read; every release merge comment names such items with their evidence
+instead (C1's merge-comment bullet).
 *Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
 tracker instead (no lost edits, but the decision's "ticks" become comments). The report's hold list stays; the
 compare step and the read-only rule for "merge it" are dropped. Text that then changes besides the `[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
@@ -316,3 +319,9 @@ edit, a refused edit to the owner", and the call "the evidence goes in the track
   which the read-only check covers, or ask for a fresh report); nit: Q6 names the untickable items during a stopped
   wait as a narrowing of decision 14; rejected: none; dropped: none
 - Regression check: round-6 findings resolved; the lost-hold window confirmed closed
+
+**Review 8** — @ `58fb635` (commit `44c18cb`, delta from `013f472`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: the narrowing covers every item cleared after the last
+  ready-report check, and every release merge comment names them with evidence (new C1 bullet); nit: Q4's merge
+  comment carries the evidence; rejected: none; dropped: none
+- Regression check: round-7 findings resolved
