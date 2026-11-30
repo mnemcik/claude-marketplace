@@ -100,7 +100,7 @@ this order (the most important first, since compaction keeps the start of a skil
      its first line, unquoted, starts with `Question for the owner:` (authors and the orchestrator) or `Question for
      the owner (intake):` (the intake, when an orchestrator started it, C5, C6), and it is by the owner's account (as
      C4's test; another account's comment is never a marked question) (a comment, a review, a review comment, or the
-     item's body for a proposed queue). A question is **open** until a post for the owner (C4)
+     item's body; a tracker's body is bookkeeping and never a question). A question is **open** until a post for the owner (C4)
      names it in its `Answers:` line (a question edited after that answer is open again, since what was answered
      changed); so the open questions of any item are readable from GitHub alone, by the intake,
      the orchestrator or a successor. The sweep lists the open marked questions on each item carrying `needs-owner`
@@ -152,10 +152,14 @@ this order (the most important first, since compaction keeps the start of a skil
    3. **Intake:** if none runs (no window named `intake` in the owner's tmux session, no live `pr-watch` holding the
       lock), start one: `pr-session --role intake` with the `intake.md` brief (C2). An intake already running that
       the orchestrator didn't start (no `intake.md` brief) doesn't mark its questions and reads `:42` as today, so
-      the Q7 risk applies to it: tell the owner, and on his word send it a notice to rotate at its next boundary
-      (`pr-intake` "Rotating the session"), then start the fresh one this way.
+      the Q7 risk applies to it: tell the owner, and on his word send it a notice that it is at the 70% level
+      (`pr-intake` "Rotating the session": rotate at the next wake boundary), then start the fresh one this way. No
+      author starts until then, unless the owner says to run alongside that intake; that choice is posted on the
+      tracker for him (`pr-owner-post --said`), so a successor knows the risk was accepted.
    4. **State:** find the open batch tracker (below). If there is none, plan (below) and propose a queue: a new
-      tracker issue whose body starts `Question for the owner: proposed queue` with `needs-owner`; the owner agrees it here and the
+      tracker issue holding the proposed queue in its body, and a first comment starting `Question for the owner:
+      proposed queue` with `needs-owner` (the question is the comment, so later ticks of the body don't reopen it);
+      the owner agrees it here and the
       orchestrator posts that with `pr-owner-post` ("agreed in session"). If he agrees on the issue himself, confirm
       with him here first (rule 1).
    5. Start authors as the standing go on the tracker allows (Starting sessions); watch (Watching); report.
@@ -573,3 +577,13 @@ model) · 2026-11-30
 - Regression check: the round-7 finding resolved; no leftovers of earlier models (reviewer's whole-document pass)
 - Not verified: `user.login` on reviews and review comments (REST gives `user` on both; checked in the
   implementation)
+
+**Review 9** — @ `022a54e` (content hash `aafc475`, delta from `7def10c`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: the proposed queue is a marked comment on the tracker, and the
+  tracker's body is bookkeeping, never a question, so ticks don't reopen it (C1 §2, §3 step 4); authors don't start
+  next to an intake the orchestrator didn't start until it has rotated, unless the owner accepts the risk, posted on
+  the tracker (C1 §3 step 3); nit: the rotation notice uses `pr-intake`'s 70% level; owner's: none new; rejected:
+  none; dropped in validation: none
+- Builder questions: 2 → answered by the fixes
+- Regression check: all round-8 findings resolved (reviewer's grep: no rule-3 reliance on signals, no text-only posts)
