@@ -291,6 +291,9 @@ and Q2 replaced.** Where this section and C5, C6 or Q2 above differ, this sectio
 - C6 (as amended): on any compaction the intake posts the verbatim-quoted owner's words at once, before anything
   else; a wake boundary includes the watcher polling with nothing reported (rotate right away after stopping it); the
   "why before `--handled`" reason stays in the skill; #17 is linked by full URL.
+- Amendment 1 (A1) on bot PRs: the intake answers CodeRabbit's review-body findings as well as its threads. A4's drain:
+  a reported change that would start new PR work counts as acted on once it is left for the next session (it is
+  reported again, since the rotation comes before `--handled`).
 - C2's report comes once, when the PR is open and the review is clean; later heads go to the maintainer side through
   the PR's *"head `<sha>` ready"* line as before.
 
