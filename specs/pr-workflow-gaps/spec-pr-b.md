@@ -58,7 +58,9 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 > links are holds that clear when the linked issue closes, and its checklist holds the rest, each item stating what
 > clears it (for example "reviewed and ready, not merged"). The coordinating side (the owner, or a session acting for
 > them) creates the tracker, links it from the release PR with a comment, decides every hold, and closes the tracker
-> after the release; closing it isn't a way to clear holds. [Q1] [Q6]
+> after the release; closing it isn't a way to clear holds. [Q1] Holds that map to an issue go in as native links;
+> before saying "merge it", the coordinating side compares the holds the intake's latest report lists with the ones
+> it decided (an edit can be lost to a concurrent one). [Q6]
 > - **When the intake checks:** before every report that the release PR is ready (a release proposal or a status block
 >   included; a status block may repeat the result of a check made in the same wake, with its time), and again on the
 >   owner's "merge it", before approving and merging. [Q4]
@@ -72,13 +74,15 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 >   the same either way. The intake never adds, removes or rewrites a hold, never unticks an item, and never closes
 >   or reopens the tracker. If the tracker can't be read (an API error, a link that doesn't resolve), the check
 >   hasn't passed: say so, as for an open hold.
-> - **The report:** with every hold cleared, the ready report names the tracker and says "no open holds"; with no
+> - **The report:** every report names the tracker and lists each hold it read, cleared or open [Q6]; with every
+>   hold cleared, the ready report says "no open holds"; with no
 >   tracker linked, it says "no holds recorded", which is not a blocker; with an open hold, it says "held for …"
 >   naming each open hold (issue or checklist item), not "ready".
 > - **A "merge it" posted for the owner** (when a session rotates or after a compaction, "Watching") quotes the
 >   owner's words verbatim, in quotation marks, and names the release PR's head when they were said, where it is
 >   known; in such a post, a hold counts as named only inside the quotation. A posted "merge it" with no head named
->   doesn't stand under the rerun below; a new "merge it" is needed. The owner's own comments need no quotation
+>   authorises no merge of a release PR (neither now nor under the rerun below); the intake asks for a new one on
+>   the PR, with `needs-owner`. The owner's own comments need no quotation
 >   marks. [Q5]
 > - **"merge it" with an open hold:** don't approve or merge. Comment on the release PR naming each open hold, set
 >   `needs-owner`, and wait [Q4]. A "merge it" for that PR that **names an open hold** (the hold's issue, by number or
@@ -96,7 +100,7 @@ Consistency edits only, so the other rules don't read as if a release PR can be 
 - **Flow table, row 15** (`:36`): "owner says "merge it"; intake checks the release's holds, approves and merges".
 - **"Rotating the session"** (`:115`): after "(for example a release's "merge it")" add "(quoted as "Ready, approval
   and merge" says for release holds)". Nothing else in `:115` changes. [Q5]
-- **Compaction** (`:117`): after "post the owner's words that the summary quotes verbatim" add the same pointer.
+- **Compaction** (`:117`): after "on that item, as above" add the same pointer.
   Nothing else in `:117` changes. [Q5]
 - **Release-PR bullet** (`:83`): "Only on the owner's explicit **"merge it"** for that PR, **and once the hold check
   (below) passes**, approve and merge it pinned to the checked head; …". The rest of the bullet (the gate status after
@@ -178,10 +182,13 @@ cleared holds in its merge comment and removes `needs-owner`. A new head (releas
 **Q5 — A "merge it" posted for the owner by another session.** A rotating intake posts an owner's in-session "merge
 it" (`:115`), but that rule doesn't require the owner's exact words, so a paraphrase could drop a hold's name (safe)
 or add one (an override the owner never gave).
-*Proposed:* the obligation is on the poster: a session that posts a release's "merge it" for the owner (`:115`)
-quotes the owner's words verbatim, in quotation marks, and names the release PR's head at the time they were said.
-The reading intake counts a hold as named only inside such a quotation. Both go in C1's "posted for the owner" bullet, and `:115` gets a pointer to it (C2). This
-adds a duty for the posting session beyond decision 15, which is why it is a question.
+*Proposed:* the obligation is on the poster: a session that posts a release's "merge it" for the owner, when it
+rotates (`:115`) or after a compaction (`:117`), quotes the owner's words verbatim, in quotation marks, and names the
+release PR's head when they were said, where it is known. In such a post a hold counts as named only inside the
+quotation; the owner's own comments need no quotation marks. A posted "merge it" with no head named authorises no
+release merge (a new head needs a new "merge it", Q4, and an unknown head can't be checked); the intake asks for a new
+one with `needs-owner`. All of this is C1's "posted for the owner" bullet; `:115` and `:117` get a pointer to it (C2).
+It adds a duty for the posting session beyond decision 15, which is why it is a question.
 *Alternative:* treat a posted "merge it" like any other owner's statement (`:42`).
 
 **Q6 — A hold lost to a concurrent edit.** GitHub has no conditional write for an issue body, so an edit someone
@@ -190,11 +197,15 @@ before the edit and changes only the item's line) but can't close it; an edit-hi
 because the history GitHub returns doesn't reliably match `lastEditedAt` (checked on consigliere issues on
 2026-11-30). A lost tick is harmless (every item is judged at every check, Q2); a **checklist hold added in that
 window is lost, and the release can merge past it**, against decision 14's "an open hold stops the merge".
-*Proposed:* accept the risk, and state in C1's convention (at `[Q6]`) that the coordinating side reads the tracker
-back after adding a hold. Holds that map to an issue go in as native "blocked by" links, which aren't in the body and can't be
-overwritten.
+*Proposed:* accept the risk, and make a lost hold visible: every hold report lists each hold the intake read (C1's
+report bullet, `[Q6]`), and the convention (C1, `[Q6]`) says the coordinating side compares that list with the holds
+it decided before saying "merge it". Holds that map to an issue go in as native "blocked by" links, which aren't in
+the body and can't be overwritten.
 *Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
-tracker instead (no lost edits, but the decision's "ticks" become comments).
+tracker instead (no lost edits, but the decision's "ticks" become comments). Text that then changes besides the
+`[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
+(dropped), AC1's "cleared items ticked with evidence on their line, only that line changed, read right before the
+edit, a refused edit to the owner", and the call "the evidence goes in the tracker's body" (dropped).
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -273,3 +284,10 @@ tracker instead (no lost edits, but the decision's "ticks" become comments).
   lists the posted-"merge it" rule; rejected: none; dropped: none
 - Builder questions: 2 → answered (quotation marks only in posted "merge it"s; compaction posts covered)
 - Regression check: round-3 findings resolved
+
+**Review 5** — @ `1399615` (commit `5ef7148`, delta from `91a8c81`) · 2026-11-30
+- Findings: 0 blocker, 3 should-fix, 1 nit → fixed: Q6's read-back now happens before "merge it", against the hold
+  list every report carries; Q6's alternative lists the text it changes; Q5's proposal matches C1; nit: `:117`
+  pointer placement; rejected: none; dropped: none
+- Builder questions: 1 → answered in Q5/C1 (a posted "merge it" with no head named authorises no release merge)
+- Regression check: round-4 findings resolved
