@@ -40,7 +40,7 @@ setup() { # $1 = pr? (true|false)
   echo '{"login":"owner"}' > "$FIX/user.json"
   jq -n --argjson pr "$1" '{title:"T", html_url:"'$U'/issues/5", body:"item body", created_at:"2026-11-30T08:00:00Z", updated_at:"2026-11-30T09:00:00Z", node_id:"I_5", user:{login:"owner"}} + (if $pr then {pull_request:{}} else {} end)' > "$FIX/repos_o_r_issues_5.json"
   echo '{"html_url":"'$U'/issues/5#issuecomment-10","issue_url":"https://api.github.com/repos/o/r/issues/5","body":"Question for the owner: ok at `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"C_10","user":{"login":"owner"}}' > "$FIX/repos_o_r_issues_comments_10.json"
-  echo '[{"id":10,"html_url":"'$U'/issues/5#issuecomment-10","body":"q","created_at":"2026-11-30T10:00:00Z","node_id":"C_10","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_issues_5_comments.json"
+  echo '[{"id":10,"html_url":"'$U'/issues/5#issuecomment-10","body":"q","created_at":"2026-11-30T09:59:59Z","node_id":"C_10","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_issues_5_comments.json"
   echo '[]' > "$FIX/repos_o_r_pulls_5_reviews.json"; echo '[]' > "$FIX/repos_o_r_pulls_5_comments.json"
   echo '{"data":{"nodes":[{"id":"I_5","lastEditedAt":null},{"id":"C_10","lastEditedAt":null}]}}' > "$FIX/graphql.json"
   echo '{"html_url":"'$U'/issues/5#issuecomment-99"}' > "$FIX/post.json"
@@ -153,9 +153,9 @@ out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp
 check "shown review-comment kind (its own review, submitted later, isn't newer)" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/pull/5#discussion_r30"
 out=$("$BASH" "$op" show o/r 5 "$U/pull/5#discussion_r30" 2>&1); rc=$?
 check "show takes a review-comment question URL" 0 $rc "$out" "token: o/r#5:review-comment:30@"
-sed -i.bak 's/"state":"COMMENTED"/"state":"APPROVED"/' "$FIX/repos_o_r_pulls_5_reviews.json"
+sed -i.bak -e 's/"state":"COMMENTED"/"state":"APPROVED"/' -e 's/10:05:00Z/11:30:00Z/' "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
-check "its own review with an approval counts as newer, even with an empty body" 2 $rc "$out" "newer review by owner"
+check "its own review with an approval, submitted after the show, counts as newer even with an empty body" 2 $rc "$out" "newer review by owner"
 setup false; add_comment 11 owner User 2026-11-30T10:30:00Z "x"
 out=$(post --token "o/r#5:body@2026-11-30T11:00:00Z" --said "$tmp/date.md"); rc=$?
 check "shown body: comments before the show don't count" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/issues/5"
@@ -166,6 +166,29 @@ echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.g
 echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"Actually, do not merge: new concerns","submitted_at":"2026-11-30T11:30:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
 check "a review comment's own review with a body counts as newer" 2 $rc "$out" "newer review by owner"
+
+# Same-second times count; the shown review comment's own review is judged against the show.
+setup false; add_comment 11 owner User 2026-11-30T10:00:00Z "same second as the question"
+out=$(post --token "$TOK" --agreed "$tmp/ans.md"); rc=$?
+check "a comment in the question's second is newer" 2 $rc "$out" "issuecomment-11"
+setup false; set_edited C_10 2026-11-30T11:00:00Z
+out=$(post --token "$TOK" --agreed "$tmp/ans.md"); rc=$?
+check "an edit in the show's second counts" 2 $rc "$out" "shown text was edited"
+setup true
+echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","pull_request_review_id":21,"body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
+echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"summary written with the question","state":"COMMENTED","submitted_at":"2026-11-30T10:05:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
+out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
+check "its own review with a body, submitted before the show, isn't newer" 0 $rc "$out" "posted:"
+
+# Token and show checks.
+setup false
+check "a token time in the future" 1 "$(post --token 'o/r#5:comment:10@2099-01-01T00:00:00Z' --agreed "$tmp/ans.md" >/dev/null; echo $?)" ""
+check "a token with a newline" 1 "$(post --token "$(printf 'o/r#5:comment:10@2026-11-30T11:00:00Z\nx')" --agreed "$tmp/ans.md" >/dev/null; echo $?)" ""
+setup true
+echo '{"html_url":"'$U'/pull/5#pullrequestreview-22","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","body":"","submitted_at":null,"node_id":"R_22","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_5_reviews_22.json"
+echo '{"data":{"nodes":[{"id":"R_22","lastEditedAt":null}]}}' > "$FIX/graphql.json"
+out=$("$BASH" "$op" show o/r 5 review:22 2>&1); rc=$?
+check "show fails on a pending review (no token)" 1 $rc "$(printf '%s' "$out" | grep -c '^token:')" "0"
 
 # The shown comment must be on the item.
 setup false

@@ -44,7 +44,7 @@ check "settings accept messages" 2 $rc "$out" 'crossSessionInbound'
 check "settings deny delegation (scoped)" 2 $rc "$out" 'Agent\(pr-workflow:pr-author\)'
 check "settings deny delegation (bare)" 2 $rc "$out" 'Agent\(pr-orchestrator\)'
 check "no --disallowedTools (it is in the agent)" 0 0 "$(printf '%s' "$out" | grep -c disallowedTools)" "0"
-p="$st/prompts/a-1.md"
+p=$(ls -t "$st"/prompts/a-1.?????? | head -1)
 check "prompt starts with the preamble" 0 0 "$(head -1 "$p")" "Workspace preamble line."
 check "prompt has the fixed skill line" 0 0 "$(cat "$p")" 'Load the `pr-workflow:pr-author` skill and follow it.'
 check "prompt has item and stop" 0 0 "$(cat "$p")" "item: $I"
@@ -52,7 +52,7 @@ check "prompt has stop" 0 0 "$(cat "$p")" "stop: spec"
 check "prompt has orchestrator" 0 0 "$(cat "$p")" "orchestrator: orchestrator"
 check "prompt leaves out unset keys" 0 0 "$(grep -c '^branch:' "$p")" "0"
 out=$(unset TMUX; run --role intake --window intake --dir "$tmp/bare" --orchestrator orchestrator); rc=$?
-check "intake without preamble" 2 $rc "$(head -1 "$st/prompts/intake.md")" 'Load the `pr-workflow:pr-intake` skill'
+check "intake without preamble" 2 $rc "$(head -1 "$(ls -t "$st"/prompts/intake.?????? | head -1)")" 'Load the `pr-workflow:pr-intake` skill'
 check "--print forces manual mode" 2 "$(TMUX=x run --print --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator >/dev/null; echo $?)" ""
 
 # Refusals.
@@ -75,7 +75,7 @@ out=$(run --role author --window a-2 --dir "$tmp/ws" --orchestrator o --item "$I
 check "full mode starts" 0 $rc "$out" "started @9 a-2"
 check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window -d -P -F #{window_id} -t sess: -n a-2 -c $tmp/ws"
 check "never new-session" 0 0 "$(grep -c new-session "$LOG")" "0"
-check "launcher runs the agent" 0 0 "$(cat "$st/prompts/a-2.sh")" "--agent pr-workflow:pr-author"
+check "launcher runs the agent" 0 0 "$(cat "$(ls -t "$st"/prompts/a-2.*.sh | head -1)")" "--agent pr-workflow:pr-author"
 out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you trust?' run --role author --window a-3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
 check "trust prompt exits 5" 5 $rc "$out" "TRUST PROMPT"
 out=$(FAKE_GONE=1 run --role author --window a-4 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
@@ -93,6 +93,11 @@ printf '%s\n' "$cmds" | while IFS= read -r c; do
   eval "\"\$BASH\" \"\$ps\" --state-dir \"\$st\" ${c#pr-session }" >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] || { echo "FAIL: skill command refused (exit $rc): $c"; exit 1; }
 done && pass=$((pass+1)) || fail=$((fail+1))
+
+# Two starts with the same window name get separate prompt files.
+unset TMUX
+run --role intake --window same --dir "$tmp/ws" --orchestrator o >/dev/null; run --role intake --window same --dir "$tmp/ws" --orchestrator o >/dev/null
+check "prompt files are unique per start" 0 0 "$(ls "$st"/prompts/same.?????? | wc -l | tr -d ' ')" "2"
 
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

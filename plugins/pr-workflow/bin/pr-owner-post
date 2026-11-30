@@ -120,7 +120,8 @@ case "$cmd" in
     ed=$(printf '%s\n' "$ed" | awk '{print $2}')
     now=$(jq -nr 'now | todate')
     printf '%s' "$item" | jq -r '"\(.title)\n\(.html_url)"'
-    printf '%s' "$shown" | jq -r --arg ed "$ed" '"shown: \(.kind) \(.html_url)\nby \(.user), created \(.created_at) (\(((now - (.created_at|fromdateiso8601))/3600*10|floor)/10) h ago), last edited \($ed)\n----\n\(.body)\n----"'
+    printf '%s' "$shown" | jq -r --arg ed "$ed" '"shown: \(.kind) \(.html_url)\nby \(.user), created \(.created_at) (\(((now - (.created_at|fromdateiso8601))/3600*10|floor)/10) h ago), last edited \($ed)\n----\n\(.body)\n----"' \
+      || die "can't show it (a review still pending has no submitted time)"
     echo "token: $repo#$num:$sk@$now"
     ;;
   post)
@@ -138,10 +139,12 @@ case "$cmd" in
     done
     [ -n "$token" ] && [ -n "$marker" ] && [ -n "$body" ] || die "usage: pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE"
     [ -f "$body" ] || die "no body file $body"
+    case "$token" in *[[:cntrl:]]*) die "bad token" ;; esac
     # token = OWNER/REPO#N:KIND[:ID]@TIME
     repo=${token%%#*}; rest=${token#*#}; num=${rest%%:*}; rest=${rest#*:}; sk=${rest%@*}; t0=${rest##*@}
     case "$num" in ''|*[!0-9]*) die "bad token" ;; esac
     printf '%s' "$t0" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$' || die "bad token time"
+    [[ "$t0" > "$(jq -nr 'now | todate')" ]] && die "token time $t0 is in the future"
     sk=$(parse_shown "$sk") || exit 1
     check_target "$sk"
     text=$(cat "$body")
@@ -157,11 +160,13 @@ case "$cmd" in
     fi
     # 1: newer comments from non-bot accounts.
     since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
-    # (a shown review comment's own review, submitted after the comment was written, isn't newer when it is a plain
-    # COMMENTED review with an empty body: then it only published the comment; a body or an approval or change
-    # request is new, and the owner hasn't seen it)
-    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
-      '.[] | select(.type != "Bot" and .created_at > $s and .node_id != $sid) | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))')
+    # Same-second times count as newer (timestamps are whole seconds). A shown review comment's own review is always
+    # submitted after the comment was written, so it is judged against the show instead: newer only if it was
+    # submitted at or after the show and is not a plain COMMENTED review with an empty body (which only published the
+    # comment); a body or an approval or change request submitted since is new to the owner.
+    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg t0 "$t0" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
+      '.[] | select(.type != "Bot" and .created_at >= $s and .node_id != $sid)
+           | select(.kind != "review" or .id != $prr or (.created_at >= $t0 and (.state != "COMMENTED" or (.body | test("\\S")))))')
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
     eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$(printf '%s' "$shown" | jq -r .node_id)" "${ids[@]+"${ids[@]}"}") || exit 1
@@ -189,8 +194,8 @@ case "$cmd" in
     done
     # 2: edits since the show.
     ie=$(ed_of "$(printf '%s' "$item" | jq -r .node_id)"); se=$(ed_of "$(printf '%s' "$shown" | jq -r .node_id)")
-    [ "$ie" != null ] && [ -n "$ie" ] && [[ "$ie" > "$t0" ]] && causes+=("the item's body was edited at $ie, after the show ($t0)")
-    [ "$sk" != body ] && [ "$se" != null ] && [ -n "$se" ] && [[ "$se" > "$t0" ]] && causes+=("the shown text was edited at $se, after the show ($t0)")
+    [ "$ie" != null ] && [ -n "$ie" ] && ! [[ "$ie" < "$t0" ]] && causes+=("the item's body was edited at $ie, at or after the show ($t0)")
+    [ "$sk" != body ] && [ "$se" != null ] && [ -n "$se" ] && ! [[ "$se" < "$t0" ]] && causes+=("the shown text was edited at $se, at or after the show ($t0)")
     # 3: commits the shown text doesn't name.
     stext=$(printf '%s' "$shown" | jq -r .body | tr '[:upper:]' '[:lower:]')
     for h in $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]' | grep -oE '\b[0-9a-f]{7,40}\b' | grep '[a-f]' | sort -u); do
