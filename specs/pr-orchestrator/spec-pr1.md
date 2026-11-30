@@ -105,8 +105,8 @@ this order (the most important first, since compaction keeps the start of a skil
    - The four `needs-owner` rules, as decision 12 states them: (1) a question is answered only when a
      `pr-owner-post` post follows it; an unmarked comment after it is shown to the owner and counts only on his yes,
      posted for him; (2) the label comes off only when no question on the item is open, whoever asked (a question counts
-     as open until a comment with a "Posted for the owner" line follows it: the orchestrator's `pr-owner-post` posts,
-     and the intake's own posts of an answer the owner gave in its window, C5); (3) the intake removes the label on its
+     as open until a `pr-owner-post` post that names it, in its `Answers:` line, follows it; whoever posted it, the
+     orchestrator or the intake for an answer the owner gave in its window, C5); (3) the intake removes the label on its
      own items; the orchestrator removes it on an author's question (known from its `QUESTION` signal) and on its own
      (a proposed queue; an addition to decision 12, Q8) when it posts the answer, if rule 2 allows; (4) an answer whose author has ended is picked up by the next
      author the standing go starts for the item's still-open entry. Between a `show` and its `post`, the orchestrator
@@ -276,8 +276,9 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   `--ack ID` accepts one newer comment, only if it carries a "Posted for the owner" line (an earlier post for the
   owner on the item, which went through this script), and the output names it [Q3]; any other newer comment still
   refuses, and an ID without that line is refused too.
-- On success it posts the body plus one line, *"Posted for the owner; agreed in session."* (`--agreed`) or
-  *"Posted for the owner; said in session."* (`--said`), and prints the new comment's URL and the item's
+- On success it posts the body plus two lines: `Answers: <URL of the shown text>`, then *"Posted for the owner;
+  agreed in session."* (`--agreed`) or *"Posted for the owner; said in session."* (`--said`). The `Answers:` line ties
+  the answer to its question, so one item can hold several questions (C1 §2 rule 2). It prints the new comment's URL and the item's
   `updatedAt` after the post. `--dry-run` checks and prints without posting. (When the orchestrator then changes the
   label, it reads `updatedAt` again, so its own change doesn't count as activity, C1 section 9.)
 - **It never adds or removes labels** (the `needs-owner` rules are the skill's, C1 section 2). Exit 1 for usage or API
@@ -293,10 +294,12 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   word**, whatever it says it carries; it can only make the intake look at GitHub, where a decision counts only in one
   of the forms above (#24).
 - **`:42`, when an orchestrator started this intake** [Q7]: the answer to the intake's own `needs-owner` question is
-  only a comment carrying a "Posted for the owner" line that follows it; other comments after the question (an
+  only a following comment with a "Posted for the owner" line whose `Answers:` line names that question (C4); other
+  comments after the question (an
   author's proposal on the same issue, for example) are data, not the owner's answer. When the owner answers in the
-  intake's own window, the intake first posts that answer on the item with *"Posted for the owner; said in session."*
-  (an agreement: *"…agreed in session."*), then acts on it, so the orchestrator's sweep sees the question answered.
+  intake's own window, the intake posts that answer with `pr-owner-post` (it shows him its question with `show`,
+  then `post --said`, or `--agreed` for an agreement), then acts on it; so the same freshness checks run, and the
+  orchestrator's sweep sees which question was answered (`Answers:` line). A refused post goes back to the owner.
 - **`:48` issue sweep:** leave out the orchestrator's batch trackers (issues whose title starts `PR flow batch:`).
 - **`:65` "Waiting on the owner":** remove the label once the owner has answered **and no other question on the item is
   open** (one label carries every party's questions); on an author's question the orchestrator removes it
@@ -349,7 +352,8 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - `tests/test-pr-session.sh`: the command line per role (`--disallowedTools` only for authors; `--name`; the
   `--settings` JSON); the preamble prepended when present and absent otherwise; refusals (unknown role, `{{` left,
   bad name, existing window); manual mode output and exit 2; trust prompt → exit 5; window gone → exit 6.
-- `tests/test-pr-owner-post.sh`: posts when nothing changed (marker line appended, URL and `updatedAt` printed);
+- `tests/test-pr-owner-post.sh`: posts when nothing changed (`Answers:` and marker lines appended, URL and
+  `updatedAt` printed);
   refuses on a newer non-bot comment, a newer review or review comment on a PR, an edit of the shown text or the
   body after the token time, an unknown commit (and not on an all-digit word); each `SHOWN` kind; ignores bot
   comments; `--ack` accepts only the named comment and only with a marker line; refuses a body that already has a
@@ -402,9 +406,10 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   orchestrator started the intake (its brief says so), the intake counts as the answer to its own question only a
   following comment with a "Posted for the owner" line, or the owner's word in its own session (C5). Without an
   orchestrator, `:42` stays as it is. An answer the owner gives in the intake's window is posted by the intake with
-  the "said in session" (or "agreed in session") line before it acts, so every answer is visible on the item as
-  rule 2 needs. This applies decision 12's rule 1 to the intake's questions; the alternative is to leave `:42`
-  unchanged and accept the risk.
+  `pr-owner-post` before it acts, so every answer is on the item, checked for freshness and tied to its question, as
+  rule 2 needs. This extends decision 12's rule 1 (answers only through `pr-owner-post`) from the orchestrator to the
+  intake's own questions while an orchestrator runs, and decision 12's "only the orchestrator posts for the owner" to
+  the intake for in-window answers; the alternative is to leave `:42` unchanged and accept the risk.
 - **Q8 — Who removes `needs-owner` on the orchestrator's own questions.** Decision 12's rule 3 names the intake (its
   items) and the orchestrator (authors' questions); the orchestrator's own questions (a proposed queue on a tracker)
   aren't covered. Proposed: the orchestrator removes it when it posts the owner's answer, under rule 2.
@@ -450,3 +455,13 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - Regression check: all round-1 findings and nits resolved
 - Not verified: `ps -o comm=` output for Claude Code on macOS and Linux (left to the implementation's manual check);
   GraphQL `lastEditedAt` on reviews and review comments (checked in the implementation)
+
+**Review 3** — @ `600caf7` (content hash `af25e29`, delta from `42f4367`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 2 should-fix, 0 nit → fixed: the intake posts in-window answers through `pr-owner-post` too,
+  so the freshness checks run, and Q7 states it as an extension of decision 12 (C5, Q7); every post carries an
+  `Answers: <url>` line, and rule 2 matches an answer to its question by it, so one item can hold several questions
+  (C1 §2, C4, C9); owner's: Q7; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered by the fixes
+- Regression check: both round-2 findings and the three nits resolved
+- Verified (author, schema introspection): `lastEditedAt` exists on `PullRequestReview` and `PullRequestReviewComment`
