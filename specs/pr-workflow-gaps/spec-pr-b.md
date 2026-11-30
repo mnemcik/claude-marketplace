@@ -70,7 +70,7 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 >   memory or decision logs. In the check before a ready report, when an unticked item's condition is met, tick it in the tracker's body and add a
 >   one-line note of the evidence on the item's own line (a link, a head SHA, a status), leaving the rest of the body
 >   as it is: read the body right before the edit and change only that item's line. The check on
->   "merge it" only reads; it never edits the tracker [Q6]. If the environment refuses the edit
+>   "merge it", and its rerun while a hold stops one [Q4], only reads; it never edits the tracker [Q6]. If the environment refuses the edit
 >   (see the plugin README, "Settings"), don't try another way: set `needs-owner` naming it; the check's result is
 >   the same either way. The intake never adds, removes or rewrites a hold, never unticks an item, and never closes
 >   or reopens the tracker. If the tracker can't be read (an API error, a link that doesn't resolve), the check
