@@ -97,10 +97,12 @@ this order (the most important first, since compaction keeps the start of a skil
      and send `QUESTION`; the intake, when an orchestrator started it, sends `QUESTION` for its own `needs-owner`
      items too. The orchestrator also sweeps `needs-owner` across `${user_config.intake_repos}` and the tracker repo on
      every wake, so a question nobody signalled still reaches the owner. **A question is marked on GitHub** [Q9]:
-     its first line, unquoted, starts with `Question for the owner:` (a comment, a review, a review comment, or the
-     item's body for a proposed queue). Authors and the orchestrator always mark their questions this way, and the
-     intake does when an orchestrator started it (C5, C6). A question is **open** until a post for the owner (C4)
-     names it in its `Answers:` line; so the open questions of any item are readable from GitHub alone, by the intake,
+     its first line, unquoted, starts with `Question for the owner:` (authors and the orchestrator) or `Question for
+     the owner (intake):` (the intake, when an orchestrator started it, C5, C6), and it is by the owner's account (as
+     C4's test; another account's comment is never a marked question) (a comment, a review, a review comment, or the
+     item's body for a proposed queue). A question is **open** until a post for the owner (C4)
+     names it in its `Answers:` line (a question edited after that answer is open again, since what was answered
+     changed); so the open questions of any item are readable from GitHub alone, by the intake,
      the orchestrator or a successor. The sweep lists the open marked questions on each item carrying `needs-owner`
      in `${user_config.intake_repos}` and the tracker repo (bot comments ignored); an item that carries the label but
      has no open marked question (an outside contributor's, or one from an intake no orchestrator started) is shown
@@ -112,12 +114,13 @@ this order (the most important first, since compaction keeps the start of a skil
      around it. When his answer comes long after the question, show the question's time again before posting.
    - The four `needs-owner` rules, as decision 12 states them: (1) a question is answered only when a
      post for the owner (C4: its last two lines are its `Answers:` line and the marker) follows it and names it in
-     its `Answers:` line; an unmarked comment after it is shown to the owner and counts only on his yes,
+     its `Answers:` line; any other comment after it (not a post for the owner) is shown to the owner and counts only on his yes,
      posted for him; (2) the label comes off only when no question on the item is open, whoever asked (no open marked
      question, above; the post that closes one may come from the orchestrator or, for an answer the owner gave in its
-     window, the intake, C5); (3) the intake removes the label on its
-     own items; the orchestrator removes it on an author's question (known from its `QUESTION` signal) and on its own
-     (a proposed queue; an addition to decision 12, Q8) when it posts the answer, if rule 2 allows; (4) an answer whose author has ended is picked up by the next
+     window, the intake, C5); (3) the intake removes the label after
+     the answer to one of its own questions (marked `(intake)`, or on an item of a stand-alone intake); for every other
+     marked question (an author's or its own, such as a proposed queue: an addition to decision 12, Q8) the orchestrator
+     removes it when it posts the answer, if rule 2 allows; (4) an answer whose author has ended is picked up by the next
      author the standing go starts for the item's still-open entry. Between a `show` and its `post`, the orchestrator
      doesn't edit the item (a tracker tick waits), since `post` refuses on any body edit.
    - **What the intake needs (#24)**: a triage approval, a deviation, a merge or a release go the owner gives here is
@@ -147,7 +150,10 @@ this order (the most important first, since compaction keeps the start of a skil
       power and the lid must stay open; on Linux `systemd-inhibit` where present; elsewhere tell the owner the run
       pauses when the machine sleeps.
    3. **Intake:** if none runs (no window named `intake` in the owner's tmux session, no live `pr-watch` holding the
-      lock), start one: `pr-session --role intake` with the `intake.md` brief (C2).
+      lock), start one: `pr-session --role intake` with the `intake.md` brief (C2). An intake already running that
+      the orchestrator didn't start (no `intake.md` brief) doesn't mark its questions and reads `:42` as today, so
+      the Q7 risk applies to it: tell the owner, and on his word send it a notice to rotate at its next boundary
+      (`pr-intake` "Rotating the session"), then start the fresh one this way.
    4. **State:** find the open batch tracker (below). If there is none, plan (below) and propose a queue: a new
       tracker issue whose body starts `Question for the owner: proposed queue` with `needs-owner`; the owner agrees it here and the
       orchestrator posts that with `pr-owner-post` ("agreed in session"). If he agrees on the issue himself, confirm
@@ -167,7 +173,8 @@ this order (the most important first, since compaction keeps the start of a skil
    point keeps the entry open. It posts one comment per state change a successor needs (item started: window,
    checkout; stop point reached; author ended early, and why), not every event. The intake never edits the tracker and
    leaves it out of its issue sweep (C5).
-5. **Planning** (before the first start, and when the owner adds items): rebuild state from GitHub (Priority field,
+5. **Planning** (before the first start, and when the owner adds items; a later change to the queue is proposed as
+   a marked question in a comment on the tracker and answered like any other): rebuild state from GitHub (Priority field,
    issue types, native links, claim and agreement comments, open PRs); build a dependency graph with a source for
    every edge; name where sources disagree and leave it to the owner; set waves with explicit triggers; check file
    overlap (items whose PRs touch the same files run one after another; in a repo whose version files every PR
@@ -212,7 +219,7 @@ this order (the most important first, since compaction keeps the start of a skil
       intake`. With no orchestrator, the owner starts it.
     - **Itself:** stop its own background checks; post the owner's words given only here (section 2); post on the
       tracker one comment headed `Orchestrator hand-over` with what only it knows (running windows and their items,
-      open `QUESTION`s, pending events, the machine-awake state); start the successor with `pr-session --role
+      pending events, the machine-awake state); start the successor with `pr-session --role
       orchestrator` and the `orchestrator-successor.md` brief, under the next free name [Q6]; run the workspace's end
       step if its preamble names one; signal `DONE orchestrator` (message to the successor, and last line). The
       successor starts no author and posts nothing until that signal; then it reads the hand-over comment, sends
@@ -294,7 +301,8 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   the answer to its question, so one item can hold several questions (C1 §2 rule 2). The URL is the one GitHub gives
   as `html_url`: the item's URL for `body`, `…#issuecomment-<id>` for a comment, `…#pullrequestreview-<id>` for a
   review, `…#discussion_r<id>` for a review comment; `show` prints the same URL. **A post for the owner** is a
-  comment whose last two lines, unquoted and exactly in this form, are that `Answers:` line and one of the two
+  comment **by the owner's account** (the login `gh api user` returns, which every agent posts under; a comment by any
+  other account, on a public repo anyone's, is never one) whose last two lines, unquoted and exactly in this form, are that `Answers:` line and one of the two
   marker lines; the lines quoted (`> `) or anywhere else in a comment (an author quoting an earlier answer) don't
   make it one, and a comment edited after it was posted (`lastEditedAt` set) isn't one either, since its text above
   the two lines may have changed. Before the test, line endings are normalised to LF and trailing whitespace and
@@ -327,9 +335,10 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   words given while no `needs-owner` question on that item was open (a go with nothing pending, for example), as
   today.
 - **`:48` issue sweep:** leave out the orchestrator's batch trackers (issues whose title starts `PR flow batch:`).
-- **`:65` "Waiting on the owner":** remove the label once the owner has answered **and no other question on the item is
-  open** (one label carries every party's questions); on an author's question the orchestrator removes it
-  (`pr-orchestrator`).
+- **`:65` "Waiting on the owner", when an orchestrator started this intake:** remove the label once the owner has
+  answered **and no other marked question on the item is open** (one label carries every party's questions; C1 §2);
+  on an author's question the orchestrator removes it (`pr-orchestrator`). Without an orchestrator, `:65` is
+  unchanged.
 - **`:84`:** "the coordinating side (the owner, or a session acting for them)" names `pr-workflow:pr-orchestrator`.
 - **`:97`:** a "merge it" posted for the owner may come from a session rotating or compacting ("Watching") **or from a
   coordinating session the owner gave it to** (`pr-orchestrator`), in the same quoted layout with its head. `:94`'s
@@ -339,7 +348,7 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   PR 2); `:130`: when an orchestrator started the intake, its last status block also signals `DONE intake`
   (`pr-orchestrator`, Signals), and the orchestrator starts the fresh session.
 - **`:65`, when an orchestrator started this intake:** the comment that sets `needs-owner` starts with `Question for
-  the owner:` (C1 §2) and the intake sends the `QUESTION` signal with its URL, so the question reaches the owner in
+  the owner (intake):` (C1 §2) and the intake sends the `QUESTION` signal with its URL, so the question reaches the owner in
   the orchestrator session; the label comes off only when no marked question on the item is open. The intake knows it was started
   by an orchestrator from its brief (`intake.md` says so and names the orchestrator).
 
@@ -386,7 +395,8 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   comments; `--ack` accepts only the named comment and only if it is a post for the owner (not one that merely quotes
   the two lines, nor one edited after posting; CRLF and trailing blank lines still pass); a question URL as `SHOWN`
   for each kind, `/issues/` and `/pull/` alike; refuses a body that already has a marker or an `Answers:` line; the `Answers:` URL for each `SHOWN`
-  kind; never calls a label command; a failed `gh` call exits 1.
+  kind; a comment with the two lines from an account other than the authenticated one is not a post for the owner
+  (`--ack` refuses it); never calls a label command; a failed `gh` call exits 1.
 
 ## Acceptance criteria
 
@@ -446,10 +456,13 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 - **Q9 — Marking questions on GitHub.** Rule 2 ("the label comes off only when no question on the item is open")
   needs every party to know which comments are questions, from GitHub alone; one label and one account carry all of
   them, so nothing else tells them apart. Proposed: every `needs-owner` question from an author or the orchestrator,
-  and from an intake an orchestrator started, opens with the line `Question for the owner:`; a question is open
-  until a post for the owner names it (`Answers:` line). Items labelled without a marked question (outside
-  contributors, an intake running without an orchestrator) are shown to the owner as they are. Without an
-  orchestrator, `pr-intake` is unchanged.
+  and from an intake an orchestrator started, opens with the line `Question for the owner:` (the intake's:
+  `Question for the owner (intake):`, so rule 3 knows who removes the label); a question is open until a post for the
+  owner names it (`Answers:` line), and again if it is edited after that. Both marked questions and posts for the
+  owner count only from the owner's account (the account every agent posts under; the repos are public, so another
+  account could write the same lines). Items labelled without a marked question (outside contributors, an intake
+  running without an orchestrator) are shown to the owner as they are. Without an orchestrator, `pr-intake` is
+  unchanged.
 
 ## Out of scope
 
@@ -545,3 +558,18 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   (posting order; bot comments) resolved by the same change; owner's: Q9; rejected: none; dropped in validation: none
 - Builder questions: 2 → answered by the same change
 - Regression check: the round-6 finding resolved (no label events; no in-session state)
+
+**Review 8** — @ `c9e936b` (content hash `7def10c`, delta from `a7e1146`, plus one pass over the whole question/answer
+model) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses)
+- Findings: 1 blocker, 3 should-fix, 4 nit → fixed: posts for the owner and marked questions count only from the
+  owner's account (`gh api user`), since on a public repo another account could write the same lines (C1 §2, C4, C9,
+  Q9); the intake marks its questions `(intake)` and rule 3 assigns the label by marker, not by a signal (C1 §2, C5,
+  Q9); an intake running without the orchestrator's brief is reported to the owner and rotated on his word (C1 §3);
+  C5's `:65` label bullet applies only under an orchestrator; nits: "unmarked" renamed, a question edited after its
+  answer is open again, later queue changes are marked questions on the tracker, the hand-over no longer lists
+  questions (they are on GitHub); owner's: Q9 (extended); rejected: none; dropped in validation: none
+- Builder questions: 3 → answered by the fixes
+- Regression check: the round-7 finding resolved; no leftovers of earlier models (reviewer's whole-document pass)
+- Not verified: `user.login` on reviews and review comments (REST gives `user` on both; checked in the
+  implementation)
