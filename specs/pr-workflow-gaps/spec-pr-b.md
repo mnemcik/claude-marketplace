@@ -15,10 +15,11 @@ Implements the owner's decisions on the [analysis](analysis.md) (@ `8b560e6`) fo
 | Decision | What was decided |
 |---|---|
 | 13 | Where holds live: **one tracking issue per release**, linked from the release PR, with native "blocked by" links plus a checklist whose items each state what clears them |
-| 14 | The intake checks **before every "ready" report and again before merging on "merge it"**; it judges each item from GitHub and ticks cleared items with the evidence; it **never adds or removes holds**; the coordinating side closes the tracker after the release; an open hold stops the merge and goes to the owner with `needs-owner` |
+| 14 | The intake checks **before every "ready" report and again before merging on "merge it"**; it judges each item from GitHub and ticks cleared items with the evidence (amended by Q6, below); it **never adds or removes holds**; the coordinating side closes the tracker after the release; an open hold stops the merge and goes to the owner with `needs-owner` |
 | 15 | A "merge it" **overrides an open hold only when it names the hold**; a plain repeat doesn't |
 | 16 | **No tracker**: the ready report says "no holds recorded"; not a blocker |
 | 18 | PR B on its own (after #25, which has merged) |
+| Q6 (2026-11-30) | Decision 14 amended: the intake **records each cleared item's evidence in a comment on the tracker**, never ticking or editing its body; the checklist is edited only by the coordinating side |
 
 Not in PR B: anything from PR A (#18, #20, #21, #5's rotation rule; merged in #26, 0.5.0); a line in a repo's
 `CONTRIBUTING.md` naming its release tracker (that repo's own change, see "Out of scope").
@@ -38,39 +39,35 @@ The analysis cites `main` at `5770da8` (0.3.0). Since then #25 (`15803d7`, 0.4.0
 | `pr-intake` release PRs | `:75` | `:83` | rewritten by #25 (gate status after the bot-PR check), moved by #26 |
 | `pr-intake` bot-PR rule and check | — | `:84–88` | added by #25 |
 | `pr-intake` "Rotating the session" (a release's "merge it" posted before ending) | — | `:115` | added by #26 |
+| `pr-intake` compaction (owner's words quoted verbatim) | — | `:117` | added by #26 |
 | README roles paragraph | `:11` | `:11` | yes (#26) |
-| README "Settings", auto mode | — | `:57`, `:62` | added by #26 |
 
-The text of #25's bot-PR clauses and of #26's bullets stays as it is, except the pointers C2 adds to `:115` and `:117` (Q5). Version: **0.6.0** (next free minor after
+The text of #25's bot-PR clauses and of #26's bullets stays as it is, except the pointers C2 adds to `:115` and
+`:117` (Q5). Version: **0.6.0** (next free minor after
 0.5.0; no open PR bumps `pr-workflow` at the time of writing; if one bumps it first, the next free minor).
 
 ## Changes
 
-The quoted text is the target wording; the implementation may fix grammar and line wrapping, not meaning. Text
-marked `[Qn]` is that question's proposed answer, written out in full; if the owner picks the alternative, that text
-becomes the alternative (except Q6, whose alternative means a rewritten spec, see Q6).
+The quoted text is the target wording; the implementation may fix grammar and line wrapping, not meaning. The
+owner answered Q1–Q6 on #19 (Q1–Q5 as proposed, Q6 the alternative); every answer is written out in C1–C3, and a
+`[Qn]` marker only labels the sentence that carries Qn's answer (the markers don't go into the skill).
 
 ### C1 — `pr-intake`: the release-hold check (decisions 13–16)
 
 In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is (apart from C2's edit) and add, right
-after it, a new bullet. Every proposed answer is written out here; a `[Qn]` marker only labels the sentence that
-carries Qn's answer.
+after it, a new bullet:
 
 > **A release's holds** are recorded in **one tracking issue per release** (the tracker): its native "blocked by"
 > links are holds that clear when the linked issue closes, and its checklist holds the rest, each item stating what
 > clears it (for example "reviewed and ready, not merged"). The coordinating side (the owner, or a session acting for
-> them) creates the tracker, decides every hold, and closes the tracker after the release; closing it isn't a way to
-> clear holds.
+> them) creates the tracker, decides every hold, edits its checklist, and closes the tracker after the release;
+> closing it isn't a way to clear holds.
 > - **The link** [Q1]: the tracker is linked by a comment on the release PR, posted under the owner's account, that
 >   links an issue in an intake repo as the release's tracker (for example "what this release is held for is tracked
 >   in #NNN"). Comments from other accounts don't count. If more than one tracker is linked that way, read all of
 >   them; every hold in each must clear. The tracker's state (open or closed) doesn't change the check, and a later
 >   comment doesn't withdraw a link: holds change in the tracker. The link is per PR: when release-please replaces the
 >   release PR, the coordinating side links the tracker again.
-> - **Comparing before "merge it"** [Q6]: before saying "merge it", the coordinating side compares the holds the
->   intake's latest report lists with the ones it decided; if one is missing (a body edit can be lost to a concurrent
->   one), it adds it again, then says "merge it" (the check sees the re-added hold) or asks the intake for a fresh
->   report.
 > - **When the intake checks:** before every report that the release PR is ready (a release proposal or a status
 >   block included; a status block may repeat the result of a check made in the same wake, with its time), and again
 >   on the owner's "merge it", before approving and merging.
@@ -80,29 +77,28 @@ carries Qn's answer.
 >
 >   Every linked issue must be closed; if `hasNextPage` is true, the check hasn't passed. Any close clears its hold,
 >   but the report names each one whose `stateReason` isn't `COMPLETED` (`NOT_PLANNED`, `DUPLICATE`) [Q3]. Every
->   checklist item's stated condition must be met: judge every item at every check, ticked or not; a tick is a
->   record, not a clearance, and a ticked item whose condition no longer holds is an open hold, reported with why
->   [Q2]. Judge from GitHub (the PRs, issues, statuses and releases an item names), never from session memory or
->   decision logs. If the tracker can't be read (an API error, a link that doesn't resolve), the check hasn't
->   passed: say so, as for an open hold.
-> - **Ticking:** only in the check before a ready report: when an unticked item's condition is met, tick it in the
->   tracker's body and add a one-line note of the evidence on the item's own line (a link, a head SHA, a status).
->   Read the body right before the edit and change only that item's line. The check on "merge it", and its rerun
->   below, only read; they never edit the tracker [Q6]. If the environment refuses the edit (see the plugin README,
->   "Settings"), don't try another way: set `needs-owner` naming it; the check's result is the same either way. The
->   intake never adds, removes or rewrites a hold, never unticks an item, and never closes or reopens the tracker.
-> - **The report:** when a tracker is linked, every report names it and lists each hold, cleared, overridden or open, as read
->   after the intake's own edits [Q6]; with every hold cleared, the ready report says "no open holds"; with no
->   tracker linked, it says "no holds recorded", which is not a blocker; with an open hold, it says "held for …"
->   naming each open hold, not "ready".
+>   checklist item's stated condition must be met: judge every item at every check, ticked or not; a tick is the
+>   coordinating side's record, not a clearance, and a ticked item whose condition no longer holds is an open hold,
+>   reported with why [Q2]. Judge from GitHub (the PRs, issues, statuses and releases an item names), never from
+>   session memory or decision logs. If the tracker can't be read (an API error, a link that doesn't resolve), the
+>   check hasn't passed: say so, as for an open hold.
+> - **Recording the evidence** [Q6]: the intake **never edits the tracker's body** (no ticks, no notes). When a
+>   check finds checklist items cleared that the intake hasn't yet recorded as cleared, it posts one comment on the
+>   tracker listing each of them, quoted, with its evidence (a link, a head SHA, a status); when an item it recorded
+>   as cleared no longer holds, the next such comment says so. These comments are records, not clearances: every
+>   check judges every item again. The intake never adds, removes or rewrites a hold, and never closes or reopens the
+>   tracker.
+> - **The report:** when a tracker is linked, every report names it and lists each hold, cleared, overridden or
+>   open; with every hold cleared, the ready report says "no open holds"; with no tracker linked, it says "no holds
+>   recorded", which is not a blocker; with an open hold, it says "held for …" naming each open hold, not "ready".
 > - **"merge it" with an open hold:** don't approve or merge. Comment on the release PR naming each open hold, set
 >   `needs-owner`, and wait. A "merge it" for that PR that **names an open hold** (the hold's issue, by number or
 >   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold
->   only; a plain "merge it", repeated or not, overrides none. An overridden hold stays unticked, and reports name it as
->   overridden by the owner, not as open. An override belongs to its "merge it": it holds at the head that "merge
->   it" was given at, overrides from several "merge it"s at the same head add up, and a new head ends them. **The
->   hold check passes** when the tracker was read in full (above) and every hold is cleared or overridden this way;
->   any other open hold keeps the merge back.
+>   only; a plain "merge it", repeated or not, overrides none. Reports name an overridden hold as overridden by the
+>   owner, not as open. An override belongs to its "merge it": it holds at the head that "merge it" was given at,
+>   overrides from several "merge it"s at the same head add up, and a new head ends them. **The hold check passes**
+>   when the tracker was read in full (above) and every hold is cleared or overridden this way; any other open hold
+>   keeps the merge back.
 > - **Rerun** [Q4]: while a release PR waits on a hold, run the check again on every wake and every exit-3 sweep
 >   (`pr-watch` sees no tracker edit or closing issue). The stopped "merge it" stands once the check passes (every
 >   hold cleared or overridden, holds added after the stop included), as long as the release PR's head is still the
@@ -113,8 +109,7 @@ carries Qn's answer.
 >   known. In such a post a hold counts as named only inside the quotation; the owner's own comments need no
 >   quotation marks. A posted "merge it" with no head named authorises no release merge, now or on a rerun: ask for a
 >   new one on the PR, with `needs-owner`.
-> - **The merge comment** on a release PR names each hold overridden by the owner, and each checklist item that was
->   cleared but isn't ticked (it cleared after the last ready-report check), with its evidence [Q6].
+> - **The merge comment** on a release PR names each hold the owner overrode.
 
 ### C2 — `pr-intake`: readiness, flow table and release bullet point to it (decisions 14, 16)
 
@@ -127,38 +122,32 @@ Consistency edits only, so the other rules don't read as if a release PR can be 
 - **Flow table, row 15** (`:36`): "owner says "merge it"; intake checks the release's holds, approves and merges".
 - **"Rotating the session"** (`:115`): after "(for example a release's "merge it")" add "(quoted as "Ready, approval
   and merge" says for release holds)". Nothing else in `:115` changes. [Q5]
-- **Compaction** (`:117`): after "on that item, as above" add the same pointer.
-  Nothing else in `:117` changes. [Q5]
+- **Compaction** (`:117`): after "on that item, as above" add the same pointer. Nothing else in `:117` changes. [Q5]
 - **Release-PR bullet** (`:83`): "Only on the owner's explicit **"merge it"** for that PR, **and once the hold check
-  (below) passes** (every hold cleared, or overridden by a "merge it" that names it), approve and merge it pinned to the checked head; …". The rest of the bullet (the gate status after
-  the bot-PR check, never under the standing merge) is unchanged.
+  (below) passes** (every hold cleared, or overridden by a "merge it" that names it), approve and merge it pinned to
+  the checked head; …". The rest of the bullet (the gate status after the bot-PR check, never under the standing
+  merge) is unchanged.
 
 ### C3 — README: the owner's side of the convention (decision 13)
 
 In the README roles paragraph (`:11`), extend "and says "merge it" for release PRs" to:
 
 > and says "merge it" for release PRs, recording what a release is held for in one tracking issue linked from the
-> release PR (the intake checks it before reporting the release ready and before merging and lists the holds it read; compare
-> that list with the holds you decided before saying "merge it"; see `pr-intake`)
+> release PR (the intake checks it before reporting the release ready and before merging, and records cleared items
+> in comments on it; see `pr-intake`)
 
-This restates C1 for the people who have to create the tracker; it adds no rule.
-
-In the README's "Settings" paragraph on auto mode (`:57`), "two of the intake's steps" becomes three, adding:
-editing a release tracker's body to tick a cleared hold (`gh issue edit <n> -R <owner/repo> --body-file <file>`, in
-the intake repo the tracker is in). The `autoMode.allow` choice (`:59`) is scoped to the intake repos and to CodeRabbit's
-reviews and threads **and the release trackers' bodies**; the `CLAUDE.md` choice (`:58`) names the tracker edit too.
-The refusal sentence (`:62`) covers it unchanged.
+This restates C1 for the people who create the tracker; it adds no rule. The README's "Settings" section needs no
+change: the intake writes only comments on the tracker, as it does on any issue.
 
 ### C4 — version 0.6.0 and changelog
 
 - `plugins/pr-workflow/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`: `0.5.0` → `0.6.0`.
 - `CHANGELOG.md`, `pr-workflow` section: `### 0.6.0 — <merge date> — release PR holds`, with an **Added to
-  `pr-intake`** bullet (the tracker convention, when the intake checks, ticking with evidence, "held for …" / "no open
-  holds" / "no holds recorded", the hold list in every report, comparing it before "merge it", the read-only check on "merge it", the merge comment naming cleared
-  unticked items, the named-hold override, the rerun
-  after a stopped "merge it", a posted "merge it"
-  quoted verbatim with its head) and a **Changed** bullet (readiness, flow row 15, the
-  release-PR bullet, the rotation and compaction rules' pointers for a posted "merge it", the README's roles and "Settings") (#19).
+  `pr-intake`** bullet (the tracker convention and its link, when the intake checks, every item judged at every
+  check, evidence recorded in comments on the tracker (never body edits), "held for …" / "no open holds" / "no holds
+  recorded" with the hold list, the named-hold override tied to its head, the rerun after a stopped "merge it", a
+  posted "merge it" quoted verbatim with its head) and a **Changed** bullet (readiness, flow row 15, the release-PR
+  bullet, the rotation and compaction rules' pointers, the README's roles paragraph) (#19).
 - Minor bump: a new behaviour, nothing removed. Commit message starts with `pr-workflow 0.6.0 — `.
 
 ## Docs kept in sync
@@ -166,117 +155,64 @@ The refusal sentence (`:62`) covers it unchanged.
 C2 and C3 are the doc-sync edits: each restates C1 where a reader would otherwise miss it. `pr-author` needs no
 change (the author never handles release PRs). No other file in this repo describes release PRs.
 
-## Questions for the owner (gaps, each with a proposed answer)
+## Owner's answers to the questions
 
-**Q1 — How the intake finds the tracker from the release PR.** The decision says "linked from the release PR"; it
-doesn't say which link counts. release-please rewrites the PR's body, and GitHub's native "blocked by" links are
-between issues, so a comment is the only stable link.
-*Proposed:* a comment on the release PR, **posted under the owner's account** (the account every agent of the owner
-posts under), that links an issue in the same repo or another intake repo as the release's tracker (the form of
-consigliere#320's link on #312: "what this release is held for is tracked in #NNN"). Comments from other accounts
-don't count. If more than one tracker is linked that way, the intake reads all of them, and every hold in each must
-clear. The tracker's state (open or closed) doesn't change the check, and a link isn't withdrawn by a later comment: holds
-change in the tracker, by the coordinating side. The link is per PR: if release-please replaces the release PR, the
-coordinating side links the tracker again; until then the report says "no holds recorded", which isn't a blocker
-(decision 16), so a replaced PR's holds go unchecked: an accepted risk of decision 16. It is C1's "The link" bullet.
-*Alternative:* any issue that says "Blocks #<release PR>" in its body; text in a body is easier to get wrong than
-one comment.
+Posted on #19 (https://github.com/mnemcik/claude-marketplace/issues/19#issuecomment-7275644175) on the proposal at
+`b09b01f`: **Q1–Q5 as proposed; Q6 the alternative**, which changes decision 14's "ticks cleared items with the
+evidence" to "records each cleared item's evidence in a comment on the tracker"; the checklist is edited only by the
+coordinating side.
 
-**Q2 — A ticked item whose condition no longer holds.** A tick can go stale (a "reviewed and ready" PR gets new
-commits after the tick), and anyone who can edit the tracker's body can tick an item.
-*Proposed:* the intake judges **every** item at every check, ticked or not; a tick is a record, not a clearance. A
-ticked item whose condition no longer holds is an open hold (the report names why); the intake doesn't untick it.
-It is in C1's "The check" bullet.
-*Alternative:* a ticked item counts as cleared and isn't rechecked (fewer reads, but the second check then can't catch
-drift on ticked items).
+**Q1 — How the intake finds the tracker.** release-please rewrites the PR's body and native "blocked by" links are
+between issues, so a comment is the only stable link. *Answer:* C1's "The link" bullet. A replaced release PR's holds
+go unchecked until the tracker is linked again (its report says "no holds recorded", decision 16).
 
-**Q3 — A "blocked by" issue closed as not planned.** GitHub treats any closed issue as no longer blocking; an issue
-closed as "not planned" means the held-for change was dropped, not delivered.
-*Proposed:* any closed "blocked by" issue clears its hold (closing it is the coordinating side's decision), but the
-report names each one whose `stateReason` isn't `COMPLETED` (`NOT_PLANNED`, `DUPLICATE`). It is in C1's "The check"
-bullet.
-*Alternative:* a "not planned" close is an open hold until the owner names it.
+**Q2 — A tick that goes stale.** *Answer:* every item is judged at every check, ticked or not; a tick (now only the
+coordinating side's) is a record, not a clearance (C1's "The check").
 
-**Q4 — What reruns the check after a stopped "merge it", and does that "merge it" still stand.** `pr-watch`
-watches PRs only, so a blocked-by issue closing (often in another repo) or a tracker edit wakes nothing; and the
-decisions don't say whether a "merge it" stopped by a hold authorises the merge once the hold clears.
-*Proposed:* while a release PR waits on a hold (`needs-owner` for it), the intake runs the check again on every wake
-and every exit-3 sweep. The stopped "merge it" **stands** once the check passes (every hold cleared or overridden,
-including holds added after the stop), as long as the release PR's head is still the one the "merge it" was given at
-(for a "merge it" posted for the owner, the head its comment names, Q5); the intake then merges as C2 says, names the
-cleared holds in its merge comment (with their evidence, C1's merge-comment bullet) and removes `needs-owner`. A new head (release-please added commits) needs a new
-"merge it". It is C1's "Rerun" bullet.
-*Alternative:* the stopped "merge it" lapses; once the holds clear, the intake reports the PR ready and the owner says
-"merge it" again.
+**Q3 — A "blocked by" issue closed as not planned or duplicate.** *Answer:* any close clears its hold; the report
+names each close whose `stateReason` isn't `COMPLETED` (C1's "The check").
 
-**Q5 — A "merge it" posted for the owner by another session.** A rotating intake posts an owner's in-session "merge
-it" (`:115`), but that rule doesn't require the owner's exact words, so a paraphrase could drop a hold's name (safe)
-or add one (an override the owner never gave).
-*Proposed:* the obligation is on the poster: a session that posts a release's "merge it" for the owner, when it
-rotates (`:115`) or after a compaction (`:117`), quotes the owner's words verbatim, in quotation marks, and names the
-release PR's head when they were said, where it is known. In such a post a hold counts as named only inside the
-quotation; the owner's own comments need no quotation marks. A posted "merge it" with no head named authorises no
-release merge (a new head needs a new "merge it", Q4, and an unknown head can't be checked); the intake asks for a new
-one with `needs-owner`. All of this is C1's "posted for the owner" bullet; `:115` and `:117` get a pointer to it (C2).
-It adds a duty for the posting session beyond decision 15, which is why it is a question.
-*Alternative:* treat a posted "merge it" like any other owner's statement (`:42`).
+**Q4 — What reruns the check after a stopped "merge it", and does it still stand.** `pr-watch` watches PRs only.
+*Answer:* C1's "Rerun" bullet.
 
-**Q6 — A hold lost to a concurrent edit.** GitHub has no conditional write for an issue body, so an edit someone
-makes in the seconds between the intake's read and its write is lost. The intake narrows the window (it reads right
-before the edit and changes only the item's line) but can't close it by itself; an edit-history check was tried and dropped,
-because the history GitHub returns doesn't reliably match `lastEditedAt` (checked on consigliere issues on
-2026-11-30). A lost tick is harmless (every item is judged at every check, Q2); a **checklist hold added in that
-window is lost, and the release can merge past it**, against decision 14's "an open hold stops the merge".
-*Proposed:* close the window instead of accepting it. (1) The check on "merge it" only reads: it never edits the
-tracker, so nothing can be lost between the last report and the merge. (2) The ready report lists every hold as read
-**after** the intake's own edits, so a hold its edit overwrote is missing from the list. (3) C1's "Comparing before
-"merge it"" bullet has the coordinating side compare that list with the holds it decided before saying "merge it", and on a
-missing one add it again, then say "merge it" (the read-only check sees the re-added hold) or ask the intake for a
-fresh report; C3's README sentence says so for the owner. Native "blocked
-by" links (decision 13's holds that clear when an issue closes) aren't in the body and can't be lost this way. What
-stays open: a coordinating side that says "merge it" without comparing. A narrowing of decision 14 to agree knowingly:
-an item that clears after the last ready-report check (including while a hold stops a "merge it") isn't ticked, since
-the check on "merge it" and its rerun only read; every release merge comment names such items with their evidence
-instead (C1's merge-comment bullet).
-*Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
-tracker instead (no lost edits, but the decision's "ticks" become comments). It reaches C1, C3, C4, Q4 and the acceptance criteria, so
-**if the owner picks it, this spec is rewritten for it and agreed again**; its text isn't swapped in place.
+**Q5 — A "merge it" posted for the owner.** *Answer:* C1's "posted for the owner" bullet, with pointers at `:115` and
+`:117` (C2). It adds a duty for the posting session beyond decision 15.
+
+**Q6 — A hold lost to a concurrent edit of the tracker's body.** GitHub has no conditional write for an issue body, so
+an intake that edited the body could overwrite a hold added at the same moment. *Answer (the alternative):* the intake
+never edits the body; evidence goes in comments on the tracker (C1's "Recording the evidence"). The race is gone, so
+the earlier proposal's read-only "merge it" check, its compare step and its merge-comment list of unticked items are
+not part of this spec.
 
 ## Calls within the agreement (listed again in the PR description)
 
-- An override belongs to its "merge it": it holds at that "merge it"'s head, overrides at the same head add up, and a
-  new head ends them (as Q4 ties a stopped "merge it" to its head).
-
-- A status block may repeat the result of a hold check made in the same wake, with its time, rather than run a new
-  check for every message (decision 14 says "before every ready report"; checks within one wake read the same state).
-
 - C1 goes in a new bullet after the release-PR bullet, not inside it, so #25's text stays untouched (the analysis
   placed it "beside the bot-PR check, in the same bullet"; a separate bullet keeps both readable).
-- The evidence goes in the tracker's body, on the ticked item, rather than in a separate comment: the tick and its
-  evidence are read together.
+- One evidence comment per check, listing only items not yet recorded as cleared (and items recorded as cleared that
+  no longer hold), rather than a comment per item or per check: the tracker's history stays short.
+- An override belongs to its "merge it": it holds at that "merge it"'s head, overrides at the same head add up, and a
+  new head ends them (as Q4 ties a stopped "merge it" to its head); the merge comment names the overridden holds.
+- A status block may repeat the result of a hold check made in the same wake, with its time, rather than run a new
+  check for every message (decision 14 says "before every ready report"; checks within one wake read the same state).
 - A tracker that can't be read, or whose blocked-by list has another page, fails the check (as an open hold),
   rather than counting as "no tracker" (as the bot-PR check never reads missing output as a pass).
-- An overridden hold stays unticked; the merge comment names it as overridden by the owner.
-- A refused tracker edit goes to the owner (`needs-owner`); the check's result doesn't depend on the tick being
-  written.
 
 ## Acceptance criteria
 
 1. `pr-intake` has the release-holds bullet (C1) with: the tracker convention (native links plus a checklist whose
-   items state what clears them), who creates, decides and closes it, when the intake checks (every ready report and
-   on "merge it"), the check (blocked-by closed, items judged from GitHub per the agreed Q2, cleared items ticked with
-   evidence on their line, only that line changed, read right before the edit, a refused edit to the owner), a
-   "merge it" posted for the owner (per the agreed Q5),
-   the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
-   the standing "merge it" (per the agreed Q4), the hold list in each report (read after the intake's edits), the coordinating side comparing it before
-   "merge it", the read-only check on "merge it" and the merge
-   comment naming cleared unticked items with evidence (per the agreed Q6), the three reports ("no open holds",
-   "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
-2. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left.
-3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's pointers
-   (per the agreed Q5); otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
-4. The README roles paragraph names the tracker for the owner, and "Settings" lists the tracker edit (C3).
-5. Version `0.6.0` in `plugin.json` and `marketplace.json`, and a `0.6.0` CHANGELOG heading (the repo's three places), CHANGELOG entry present (C4).
+   items state what clears them), who creates, decides, edits and closes it; the link (Q1); when the intake checks
+   (every ready report and on "merge it"); the check (blocked-by closed with non-`COMPLETED` closes named, every
+   item judged from GitHub at every check, an unreadable tracker failing it); evidence recorded in comments on the
+   tracker and never a body edit; the intake never adding, removing or rewriting a hold or closing the tracker; the
+   three reports with the hold list; the named-hold override tied to its head and the definition of a passing
+   check; the rerun and the standing "merge it" (Q4); a "merge it" posted for the owner (Q5); the merge comment naming
+   overridden holds.
+2. No `[Q…]` marker is in the skill or the README.
+3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's
+   pointers; otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
+4. The README roles paragraph names the tracker for the owner (C3); "Settings" is unchanged.
+5. Version `0.6.0` in `plugin.json` and `marketplace.json`, and a `0.6.0` CHANGELOG heading (the repo's three places)
+   with its entry (C4).
 6. `bash plugins/pr-workflow/tests/test-hooks.sh` and `test-pr-watch.sh` pass (no script changes; run to prove
    nothing broke).
 7. No private content (workspace names, people, private decision numbers) in the diff, the commits or the PR.
@@ -397,3 +333,8 @@ tracker instead (no lost edits, but the decision's "ticks" become comments). It 
 - Findings: 0 blocker, 0 should-fix, 1 nit → fixed ("cleared, overridden or open" in the report bullet; wording only,
   not re-reviewed)
 - Regression check: round-14 findings resolved; the head-tied override is consistent with Rerun and decision 15
+
+**Revision after the owner's answers** (2026-11-30, on `b09b01f`): Q1–Q5 as proposed, Q6 the alternative. C1
+rewritten for evidence comments (no body edits: the ticking bullet, the compare step, the read-only rule and the
+merge comment's unticked items are gone); C3's "Settings" addition dropped; C4, calls and acceptance criteria
+rewritten; the questions section now records the answers.
