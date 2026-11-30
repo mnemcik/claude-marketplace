@@ -288,7 +288,7 @@ agent comment to carry a marker first.
 release PRs; a pushed commit's push time isn't available (`PullRequestCommit.pushedDate` is empty, checked on
 consigliere#312), so timeline order can't place an ordinary push.
 *Proposed:* every hold report on a release PR (ready, "held for …", "no holds recorded") names the PR's head SHA,
-and the intake posts one on the PR whenever the head or the hold result changes from its last posted report (a
+and the intake posts one on the PR whenever the head or the hold result changes from its last posted report (or none has been posted yet) (a
 status block or a rerun with the same result posts nothing). A "merge it" on GitHub is given at the head named in the intake's
 latest such report posted before it (a posted "merge it" names its head, Q5); it counts only while the PR's head is
 still that head. With no such report before it, or with a new head since (release-please pushed), the intake posts a
@@ -434,4 +434,5 @@ rewritten; the questions section now records the answers.
 unusable tracker blocked for good; A4 couldn't place a push; changes not listed; Q5's quotation; any agent can post a
 go) → rewritten; round 2 @ `4229024` — 3 should-fix, 1 nit (in-session go dropped; A1 override couldn't pass; A4
 needed posted reports; evidence bullet unlisted) → fixed; round 3 @ `abb8265` — 2 should-fix, 1 nit (in-session go
-not tied to the head; a comment every hour; repost of an in-session go) → fixed.
+not tied to the head; a comment every hour; repost of an in-session go) → fixed; round 4 @ `5808791` — **clean** (1 nit: the first report; fixed, wording
+only).
