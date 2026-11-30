@@ -231,7 +231,7 @@ not part of this spec.
   Q5, how a posted one quotes the owner.
 - Holds as labels or milestones (the analysis's alternative, not chosen).
 
-## Amendment 1 (proposed 2026-11-30, from the maintainer's correctness review of #28; waiting on the owner)
+## Amendment 1 (2026-11-30, from the maintainer's correctness review of #28; agreed on #19 at `8dff7d4`)
 
 The maintainer's first correctness review of #28 (https://github.com/mnemcik/claude-marketplace/pull/28, head
 `9e3ec69`) found three gaps in the agreed text and one wording gap. Each is a question for the owner with a proposed
