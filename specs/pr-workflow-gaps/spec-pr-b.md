@@ -320,7 +320,7 @@ optionally ending in `.` or `!`). Each hold it overrides goes on a **line of its
 nothing else may be in the comment (a signature or quoted email footer makes it no go, which fails safe); any other wording (a question, a condition, a
 remark) counts as no go and gets the reply pointing to the form, with `needs-owner`. A posted "merge it" (Q5)
 quotes the owner's comment as a Markdown block quote (each line prefixed `> `), and the same layout applies inside
-it; the posted form's other lines (the head, *"Posted for the owner; said in session."*) stay outside the quote. So an
+it once the `> ` prefixes are removed (an empty `>` line is a blank line); the posted form's other lines (the head, *"Posted for the owner; said in session."*) stay outside the quote. So an
 in-session go with overrides must also be given in this layout, or the next session asks again. An
 `override:` line that matches no open hold overrides nothing; the go still stands.
 *Alternative:* any wording counts as a go, but only an explicit `override:` line overrides a hold.
@@ -331,7 +331,7 @@ two issues.
 checklist item names) in the release PR's own repo is named by `#N`, `owner/repo#N` or its URL; one anywhere else only
 by `owner/repo#N` or its URL. A checklist item may also be named by its words, quoted in full; the quote runs to the
 end of the line, so commas and "and" inside it don't matter. An issue line overrides the native "blocked by" hold on
-that issue and every checklist item that names only that issue; an item that names several issues is overridden only
+that issue, an unreadable-tracker hold on that issue, and every checklist item that names only that issue; an item that names several issues is overridden only
 by its quoted words.
 *Alternative:* always require `owner/repo#N` or a URL.
 
@@ -474,3 +474,9 @@ go) → rewritten; round 2 @ `4229024` — 3 should-fix, 1 nit (in-session go dr
 needed posted reports; evidence bullet unlisted) → fixed; round 3 @ `abb8265` — 2 should-fix, 1 nit (in-session go
 not tied to the head; a comment every hour; repost of an in-session go) → fixed; round 4 @ `5808791` — **clean** (1 nit: the first report; fixed, wording
 only).
+
+**Amendment 2 reviews** (2026-11-30): round 1 @ `5444d1a` — 5 should-fix, 1 nit (example broke the grammar; "merge it?"
+a go; quoted items not tokenised; change list incomplete; a naming route dropped) → rewritten as a line layout; round
+2 @ `845f2d5` — 1 should-fix, 1 nit (blank lines, whitespace, case; in-session overrides) → fixed; round 3 @
+`04c7ea2` — 1 should-fix, 1 nit (an issue line and an unreadable tracker; the `> ` prefix) → fixed (one clause each,
+not re-reviewed).
