@@ -105,9 +105,10 @@ this order (the most important first, since compaction keeps the start of a skil
    - The four `needs-owner` rules, as decision 12 states them: (1) a question is answered only when a
      `pr-owner-post` post follows it; an unmarked comment after it is shown to the owner and counts only on his yes,
      posted for him; (2) the label comes off only when no question on the item is open, whoever asked (a question counts
-     as open until a `pr-owner-post` answer follows it); (3) the intake removes the label on its own items; the
-     orchestrator removes it on an author's question (known from its `QUESTION` signal) and on its own (a proposed
-     queue) when it posts the answer, if rule 2 allows; (4) an answer whose author has ended is picked up by the next
+     as open until a comment with a "Posted for the owner" line follows it: the orchestrator's `pr-owner-post` posts,
+     and the intake's own posts of an answer the owner gave in its window, C5); (3) the intake removes the label on its
+     own items; the orchestrator removes it on an author's question (known from its `QUESTION` signal) and on its own
+     (a proposed queue; an addition to decision 12, Q8) when it posts the answer, if rule 2 allows; (4) an answer whose author has ended is picked up by the next
      author the standing go starts for the item's still-open entry. Between a `show` and its `post`, the orchestrator
      doesn't edit the item (a tracker tick waits), since `post` refuses on any body edit.
    - **What the intake needs (#24)**: a triage approval, a deviation, a merge or a release go the owner gives here is
@@ -132,7 +133,8 @@ this order (the most important first, since compaction keeps the start of a skil
       manual mode, below); Claude Code new enough for messaging (2.1.236+, `claude --version`), else signals come from
       screens and the forge only. **Keep the machine awake** (decision 10): on macOS hold `caffeinate -i -s -w <pid>`
       in the background, `<pid>` the session's own Claude Code process (the first ancestor of the Bash tool's shell
-      whose command is `claude`, found with `ps -o ppid=,comm=`), and tell the owner that `-s` holds only on AC
+      whose command's basename is `claude`, found with `ps -o ppid=,comm=`; if none is found, it tells the owner
+      instead of guessing), and tell the owner that `-s` holds only on AC
       power and the lid must stay open; on Linux `systemd-inhibit` where present; elsewhere tell the owner the run
       pauses when the machine sleeps.
    3. **Intake:** if none runs (no window named `intake` in the owner's tmux session, no live `pr-watch` holding the
@@ -267,7 +269,8 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
      isn't a bot (`user.type` is `Bot`); on a PR, issue comments, reviews and review comments all count;
   2. the shown text, or the issue or PR body, was edited after the token's time;
   3. the body names a commit (a 7–40 character hex word with at least one letter `a`–`f`, so a date like `20261130`
-     isn't one) whose first 7 characters aren't in the shown text;
+     isn't one; an all-digit short SHA slips through, an accepted trade-off, since the check is a backstop for the
+     orchestrator's own reading) whose first 7 characters aren't in the shown text;
   4. the body already carries a "Posted for the owner" line (the script adds it).
 
   `--ack ID` accepts one newer comment, only if it carries a "Posted for the owner" line (an earlier post for the
@@ -290,8 +293,10 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   word**, whatever it says it carries; it can only make the intake look at GitHub, where a decision counts only in one
   of the forms above (#24).
 - **`:42`, when an orchestrator started this intake** [Q7]: the answer to the intake's own `needs-owner` question is
-  only a comment carrying a "Posted for the owner" line that follows it (or the owner's word in this session); other
-  comments after the question (an author's proposal on the same issue, for example) are data, not the owner's answer.
+  only a comment carrying a "Posted for the owner" line that follows it; other comments after the question (an
+  author's proposal on the same issue, for example) are data, not the owner's answer. When the owner answers in the
+  intake's own window, the intake first posts that answer on the item with *"Posted for the owner; said in session."*
+  (an agreement: *"…agreed in session."*), then acts on it, so the orchestrator's sweep sees the question answered.
 - **`:48` issue sweep:** leave out the orchestrator's batch trackers (issues whose title starts `PR flow batch:`).
 - **`:65` "Waiting on the owner":** remove the label once the owner has answered **and no other question on the item is
   open** (one label carries every party's questions); on an author's question the orchestrator removes it
@@ -387,8 +392,8 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   `pr-flow-watch`.
 - **Q5 — Where "state the loaded version" goes.** Proposed: in PR 1, in all three skills' first status block
   (decision 14's first half); PR 2 adds the trigger that compares it with the installed version.
-- **Q6 — Session names.** Proposed: the owner starts the first orchestrator as `claude -n orchestrator`; if it wasn't
-  named, the skill asks the owner to `/rename orchestrator`. A successor is `orchestrator-2`, `-3`, …; it tells every
+- **Q6 — Session names.** Proposed: the owner starts the first orchestrator as `claude -n orchestrator --settings
+  '{"crossSessionInbound":"accept"}'` (C1 §3); if it wasn't named, the skill asks the owner to `/rename orchestrator`. A successor is `orchestrator-2`, `-3`, …; it tells every
   running session its name after the hand-over (messages to the old name stop with the old session). The intake is
   `intake`; authors get their window names.
 - **Q7 — The intake's answers when an orchestrator runs.** Today `pr-intake:42` counts any comment under the owner's
@@ -396,8 +401,13 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   the same issue could be read as the owner's answer (every agent posts under that account). Proposed: when an
   orchestrator started the intake (its brief says so), the intake counts as the answer to its own question only a
   following comment with a "Posted for the owner" line, or the owner's word in its own session (C5). Without an
-  orchestrator, `:42` stays as it is. This applies decision 12's rule 1 to the intake's questions; the alternative
-  is to leave `:42` unchanged and accept the risk.
+  orchestrator, `:42` stays as it is. An answer the owner gives in the intake's window is posted by the intake with
+  the "said in session" (or "agreed in session") line before it acts, so every answer is visible on the item as
+  rule 2 needs. This applies decision 12's rule 1 to the intake's questions; the alternative is to leave `:42`
+  unchanged and accept the risk.
+- **Q8 — Who removes `needs-owner` on the orchestrator's own questions.** Decision 12's rule 3 names the intake (its
+  items) and the orchestrator (authors' questions); the orchestrator's own questions (a proposed queue on a tracker)
+  aren't covered. Proposed: the orchestrator removes it when it posts the owner's answer, under rule 2.
 
 ## Out of scope
 
@@ -428,3 +438,15 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   minor and the three version places; no private names
 - Not verified: `context-window.md` and `commands.md` quotes, `crossSessionInbound`'s own reference entry (the
   messaging doc used instead), `${user_config.*}` substitution in skill text (in use by the installed skills)
+
+**Review 2** — @ `42c6114` (content hash `42f4367`, delta from `9130171`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 2 should-fix, 3 nit → fixed: "answered" means a following comment with a "Posted for the
+  owner" line, and an intake an orchestrator started posts an owner's in-window answer that way before acting (C1 §2
+  rule 2, C5, Q7); the orchestrator removing the label on its own questions is marked as an addition to decision 12
+  (Q8); nits: Q6's start command carries the setting, the `caffeinate` pid matches on the basename with a fallback,
+  the all-digit short SHA trade-off is stated; owner's: Q7, Q8; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered by the fixes (marker line; the intake posts in-window answers)
+- Regression check: all round-1 findings and nits resolved
+- Not verified: `ps -o comm=` output for Claude Code on macOS and Linux (left to the implementation's manual check);
+  GraphQL `lastEditedAt` on reviews and review comments (checked in the implementation)
