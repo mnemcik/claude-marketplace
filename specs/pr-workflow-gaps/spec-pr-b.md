@@ -60,7 +60,8 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 > them) creates the tracker, links it from the release PR with a comment, decides every hold, and closes the tracker
 > after the release; closing it isn't a way to clear holds. [Q1] Before saying "merge it", the coordinating side
 > compares the holds the intake's latest report lists with the ones it decided; if one is missing (a body edit can be
-> lost to a concurrent one), it adds it again and waits for the next report. [Q6]
+> lost to a concurrent one), it adds it again, then says "merge it" (the check sees the re-added hold) or asks
+> the intake for a fresh report. [Q6]
 > - **When the intake checks:** before every report that the release PR is ready (a release proposal or a status block
 >   included; a status block may repeat the result of a check made in the same wake, with its time), and again on the
 >   owner's "merge it", before approving and merging. [Q4]
@@ -204,9 +205,12 @@ window is lost, and the release can merge past it**, against decision 14's "an o
 tracker, so nothing can be lost between the last report and the merge. (2) The ready report lists every hold as read
 **after** the intake's own edits, so a hold its edit overwrote is missing from the list. (3) The convention (C1,
 `[Q6]`) has the coordinating side compare that list with the holds it decided before saying "merge it", and on a
-missing one add it again and wait for the next report; C3's README sentence says so for the owner. Native "blocked
+missing one add it again, then say "merge it" (the read-only check sees the re-added hold) or ask the intake for a
+fresh report; C3's README sentence says so for the owner. Native "blocked
 by" links (decision 13's holds that clear when an issue closes) aren't in the body and can't be lost this way. What
-stays open: a coordinating side that says "merge it" without comparing.
+stays open: a coordinating side that says "merge it" without comparing. A narrowing of decision 14 to agree knowingly:
+an item that clears while a hold stops a "merge it" isn't ticked (the rerun only reads); the merge comment names it
+with its evidence instead.
 *Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
 tracker instead (no lost edits, but the decision's "ticks" become comments). The report's hold list stays; the
 compare step and the read-only rule for "merge it" are dropped. Text that then changes besides the `[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
@@ -306,3 +310,9 @@ edit, a refused edit to the owner", and the call "the evidence goes in the track
   linked", C4 and AC1 list the hold list; rejected: none; dropped: none
 - Builder questions: 1 → answered (Q6's alternative keeps the hold list, drops the compare step)
 - Regression check: round-5 findings resolved
+
+**Review 7** — @ `013f472` (commit `77b51c6`, delta from `77e7e97`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: "wait for the next report" had no trigger (now: say "merge it",
+  which the read-only check covers, or ask for a fresh report); nit: Q6 names the untickable items during a stopped
+  wait as a narrowing of decision 14; rejected: none; dropped: none
+- Regression check: round-6 findings resolved; the lost-hold window confirmed closed
