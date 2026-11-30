@@ -261,8 +261,9 @@ its own preamble (its session-start steps), in a file in its repo.
      `pr-intake:130` already says.
   4. **State:** it reads the batch tracker (below); if there is none, it plans from the open issues and posts the
      proposed queue as a new tracker issue headed "Proposed queue (waiting on the owner)" with `needs-owner`; the owner
-     agrees it on the issue, or in the orchestrator session and the orchestrator posts that with `pr-owner-post`
-     ("Posted for the owner; agreed in session."), as for any agreement.
+     agrees it in the orchestrator session and the orchestrator posts that with `pr-owner-post` ("Posted for the
+     owner; agreed in session."), as for any agreement. If he agrees on the issue himself, the orchestrator confirms
+     with him in its session first (his comment is unmarked, Q4 rule 1).
   5. It starts authors as the standing go on the tracker allows, arms `pr-flow-watch`, and reports.
 
   A restart after a reboot or a crash is the same steps: nothing needed lives only in a dead session.
@@ -272,8 +273,11 @@ its own preamble (its session-start steps), in a file in its repo.
   without asking"), and native links to the items. The orchestrator edits its body (it is the coordinating side; the
   intake never does, as for release trackers, `pr-intake:84`), and posts one comment per state change worth keeping
   (item started in window X at branch Y; item done). This is the same shape as #19's release tracker, and it follows
-  the owner's direction that decisions live on GitHub (decision 11). The queue's **order and go are the owner's**, so the tracker's
-  checklist changes only on his word (posted as Q4 says).
+  the owner's direction that decisions live on GitHub (decision 11). The queue's **contents, order and go are the owner's**, so adding, removing or reordering entries changes only on
+  his word (posted as Q4 says). **Ticking an entry is the orchestrator's bookkeeping** under that go: an entry names its
+  stop point (for example "analysis to decisions", "implementation to merge"), and the orchestrator ticks it when the
+  item reaches that stop point on GitHub (the decisions comment posted, the PR merged), not on the author's `DONE`
+  alone. A question an author raised before its stop point keeps the entry open.
 - **Context levels, read by the session itself:** a plugin hook (`PostToolBatch` or `UserPromptSubmit`, and
   `SessionStart` on every source for the model) reads the last assistant message's usage from `transcript_path`,
   divides by the window size (from the model where `SessionStart` names it, else the `context_window_tokens` setting;
@@ -379,9 +383,10 @@ its own preamble (its session-start steps), in a file in its repo.
     3. **Otherwise the remover is whoever acts on the answer**: the intake for its own items (`pr-intake:65`); for an
        author's question (known from its `QUESTION` signal), the orchestrator, when it posts, since only the author acts
        on it and the author may have ended.
-    4. **An answer whose author has ended** (its window gone): the item's queue entry is still open (an entry is ticked
-       only on its author's `DONE`), so under the owner's standing go the orchestrator starts the next author for it,
-       which reads the answer on the issue or PR where it was posted; no tracker change is needed.
+    4. **An answer whose author has ended** (its window gone): the item's queue entry is still open (the question came
+       before its stop point, so it isn't ticked; see the batch tracker), so under the owner's standing go the
+       orchestrator starts the next author for it, which reads the answer on the issue or PR where it was posted; no
+       entry changes.
     The watch records the item's `updatedAt` after the orchestrator's own post and label change, so neither wakes it. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
     the question's time again before posting. *This is a structural check, replacing "re-read first", which failed
     twice in one run.*
@@ -586,6 +591,13 @@ its own preamble (its session-start steps), in a file in its repo.
 - Findings: 0 blocker, 2 should-fix, 1 nit → fixed: rule 1 counts only `pr-owner-post` posts as answers, and an unmarked comment is shown to the owner to confirm (one account: no check can tell his own comment from an agent's); rule 4 changes no tracker entry (an entry is ticked only on `DONE`, so the standing go restarts the item); nit: PR 1 adds the matching line at `pr-intake:65`; owner's: none; rejected: none; dropped in validation: none
 - Builder questions: none
 - Regression check: all round-5 findings resolved, apart from the two fixed here
+- Not verified: the watch's handling (not yet written)
+
+**Review 7** — @ `3f63088` (content hash `3d1bd61`, delta from `e2e7fef`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: the tick rule is now defined in the batch tracker paragraph (the owner's word governs contents, order and go; ticking is the orchestrator's bookkeeping when the item reaches its named stop point on GitHub, not on `DONE` alone; a question before the stop point keeps the entry open), and rule 4 points to it; nit: a queue the owner agrees on the issue himself is confirmed in the orchestrator session (Q2 step 4); owner's: none; rejected: none; dropped in validation: none
+- Builder questions: 1 → answered by the fix (`DONE` doesn't tick an entry; the stop point does)
+- Regression check: all round-6 findings resolved
 - Not verified: the watch's handling (not yet written)
 
 ## Verdict
