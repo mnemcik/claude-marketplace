@@ -41,7 +41,7 @@ The analysis cites `main` at `5770da8` (0.3.0). Since then #25 (`15803d7`, 0.4.0
 | README roles paragraph | `:11` | `:11` | yes (#26) |
 | README "Settings", auto mode | — | `:57`, `:62` | added by #26 |
 
-The text of #25's bot-PR clauses and of #26's bullets stays as it is, except the one pointer C2 adds to `:115` (Q5). Version: **0.6.0** (next free minor after
+The text of #25's bot-PR clauses and of #26's bullets stays as it is, except the pointers C2 adds to `:115` and `:117` (Q5). Version: **0.6.0** (next free minor after
 0.5.0; no open PR bumps `pr-workflow` at the time of writing; if one bumps it first, the next free minor).
 
 ## Changes
@@ -58,7 +58,7 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 > links are holds that clear when the linked issue closes, and its checklist holds the rest, each item stating what
 > clears it (for example "reviewed and ready, not merged"). The coordinating side (the owner, or a session acting for
 > them) creates the tracker, links it from the release PR with a comment, decides every hold, and closes the tracker
-> after the release; closing it isn't a way to clear holds. [Q1]
+> after the release; closing it isn't a way to clear holds. [Q1] [Q6]
 > - **When the intake checks:** before every report that the release PR is ready (a release proposal or a status block
 >   included; a status block may repeat the result of a check made in the same wake, with its time), and again on the
 >   owner's "merge it", before approving and merging. [Q4]
@@ -75,9 +75,11 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 > - **The report:** with every hold cleared, the ready report names the tracker and says "no open holds"; with no
 >   tracker linked, it says "no holds recorded", which is not a blocker; with an open hold, it says "held for …"
 >   naming each open hold (issue or checklist item), not "ready".
-> - **A "merge it" posted for the owner** (when a session rotates, "Watching") quotes the owner's words verbatim, in
->   quotation marks, and names the release PR's head when they were said; a hold counts as named only inside such a
->   quotation. [Q5]
+> - **A "merge it" posted for the owner** (when a session rotates or after a compaction, "Watching") quotes the
+>   owner's words verbatim, in quotation marks, and names the release PR's head when they were said, where it is
+>   known; in such a post, a hold counts as named only inside the quotation. A posted "merge it" with no head named
+>   doesn't stand under the rerun below; a new "merge it" is needed. The owner's own comments need no quotation
+>   marks. [Q5]
 > - **"merge it" with an open hold:** don't approve or merge. Comment on the release PR naming each open hold, set
 >   `needs-owner`, and wait [Q4]. A "merge it" for that PR that **names an open hold** (the hold's issue, by number or
 >   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold only; a plain "merge it", repeated or not, overrides none. Any hold still open and not named
@@ -94,6 +96,8 @@ Consistency edits only, so the other rules don't read as if a release PR can be 
 - **Flow table, row 15** (`:36`): "owner says "merge it"; intake checks the release's holds, approves and merges".
 - **"Rotating the session"** (`:115`): after "(for example a release's "merge it")" add "(quoted as "Ready, approval
   and merge" says for release holds)". Nothing else in `:115` changes. [Q5]
+- **Compaction** (`:117`): after "post the owner's words that the summary quotes verbatim" add the same pointer.
+  Nothing else in `:117` changes. [Q5]
 - **Release-PR bullet** (`:83`): "Only on the owner's explicit **"merge it"** for that PR, **and once the hold check
   (below) passes**, approve and merge it pinned to the checked head; …". The rest of the bullet (the gate status after
   the bot-PR check, never under the standing merge) is unchanged.
@@ -118,8 +122,9 @@ The refusal sentence (`:62`) covers it unchanged.
 - `plugins/pr-workflow/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`: `0.5.0` → `0.6.0`.
 - `CHANGELOG.md`, `pr-workflow` section: `### 0.6.0 — <merge date> — release PR holds`, with an **Added to
   `pr-intake`** bullet (the tracker convention, when the intake checks, ticking with evidence, "held for …" / "no open
-  holds" / "no holds recorded", the named-hold override) and a **Changed** bullet (readiness, flow row 15, the
-  release-PR bullet, the rotation rule's pointer for a posted "merge it", the README's roles and "Settings") (#19).
+  holds" / "no holds recorded", the named-hold override, the rerun after a stopped "merge it", a posted "merge it"
+  quoted verbatim with its head) and a **Changed** bullet (readiness, flow row 15, the
+  release-PR bullet, the rotation and compaction rules' pointers for a posted "merge it", the README's roles and "Settings") (#19).
 - Minor bump: a new behaviour, nothing removed. Commit message starts with `pr-workflow 0.6.0 — `.
 
 ## Docs kept in sync
@@ -179,6 +184,18 @@ The reading intake counts a hold as named only inside such a quotation. Both go 
 adds a duty for the posting session beyond decision 15, which is why it is a question.
 *Alternative:* treat a posted "merge it" like any other owner's statement (`:42`).
 
+**Q6 — A hold lost to a concurrent edit.** GitHub has no conditional write for an issue body, so an edit someone
+makes in the seconds between the intake's read and its write is lost. The intake narrows the window (it reads right
+before the edit and changes only the item's line) but can't close it; an edit-history check was tried and dropped,
+because the history GitHub returns doesn't reliably match `lastEditedAt` (checked on consigliere issues on
+2026-11-30). A lost tick is harmless (every item is judged at every check, Q2); a **checklist hold added in that
+window is lost, and the release can merge past it**, against decision 14's "an open hold stops the merge".
+*Proposed:* accept the risk, and state in C1's convention (at `[Q6]`) that the coordinating side reads the tracker
+back after adding a hold. Holds that map to an issue go in as native "blocked by" links, which aren't in the body and can't be
+overwritten.
+*Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
+tracker instead (no lost edits, but the decision's "ticks" become comments).
+
 ## Calls within the agreement (listed again in the PR description)
 
 - C1 goes in a new bullet after the release-PR bullet, not inside it, so #25's text stays untouched (the analysis
@@ -190,13 +207,6 @@ adds a duty for the posting session beyond decision 15, which is why it is a que
 - An overridden hold stays unticked; the merge comment names it as overridden by the owner.
 - A refused tracker edit goes to the owner (`needs-owner`); the check's result doesn't depend on the tick being
   written.
-- **Accepted risk:** GitHub has no conditional write for an issue body, so an edit someone makes in the seconds between
-  the intake's read and its write is lost. The intake narrows the window (it reads right before the edit and changes
-  only the item's line) but can't close it; an edit-history check was tried and dropped, because the history GitHub
-  returns doesn't reliably match `lastEditedAt` (checked on consigliere issues on 2026-11-30). A lost tick is harmless
-  (every item is judged at every check, Q2); a lost new hold is the risk, and the coordinating side sees its edit gone.
-- The exact GraphQL query for "blocked by" links (checked on consigliere#320 on 2026-11-30: `issue.blockedBy` returns
-  the three closed issues).
 
 ## Acceptance criteria
 
@@ -208,9 +218,9 @@ adds a duty for the posting session beyond decision 15, which is why it is a que
    the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
    the standing "merge it" (per the agreed Q4), the three reports ("no open holds",
    "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
-2. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left.
-3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` gets only C2's pointer (per
-   the agreed Q5); otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
+2. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left.
+3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's pointers
+   (per the agreed Q5); otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
 4. The README roles paragraph names the tracker for the owner, and "Settings" lists the tracker edit (C3).
 5. Version `0.6.0` in all three places, CHANGELOG entry present (C4).
 6. `bash plugins/pr-workflow/tests/test-hooks.sh` and `test-pr-watch.sh` pass (no script changes; run to prove
@@ -256,3 +266,10 @@ adds a duty for the posting session beyond decision 15, which is why it is a que
   rejected: none; dropped: none
 - Builder questions: 1 (timestamp precision) → moot, the check is dropped
 - Regression check: round-2 findings resolved; finding 1 replaced by the accepted-risk call
+
+**Review 4** — @ `91a8c81` (commit `4df7049`, delta from `7ef7dd5`) · 2026-11-30
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: a "merge it" posted after a compaction covered too (pointer at
+  `:117`; no head named → no standing "merge it"); the accepted race moved from the calls to Q6 for the owner; nit: C4
+  lists the posted-"merge it" rule; rejected: none; dropped: none
+- Builder questions: 2 → answered (quotation marks only in posted "merge it"s; compaction posts covered)
+- Regression check: round-3 findings resolved
