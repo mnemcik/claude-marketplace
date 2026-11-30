@@ -41,7 +41,7 @@ The analysis cites `main` at `5770da8` (0.3.0). Since then #25 (`15803d7`, 0.4.0
 | README roles paragraph | `:11` | `:11` | yes (#26) |
 | README "Settings", auto mode | — | `:57`, `:62` | added by #26 |
 
-The text of #25's bot-PR clauses and of #26's bullets stays as it is. Version: **0.6.0** (next free minor after
+The text of #25's bot-PR clauses and of #26's bullets stays as it is, except the one pointer C2 adds to `:115` (Q5). Version: **0.6.0** (next free minor after
 0.5.0; no open PR bumps `pr-workflow` at the time of writing; if one bumps it first, the next free minor).
 
 ## Changes
@@ -67,10 +67,7 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 >   condition at every check [Q2], from GitHub (the PRs, issues, statuses and releases it names), never from session
 >   memory or decision logs. When an unticked item's condition is met, tick it in the tracker's body and add a
 >   one-line note of the evidence on the item's own line (a link, a head SHA, a status), leaving the rest of the body
->   as it is. Read the body and its `lastEditedAt` just before the edit; after it, read the issue's
->   `userContentEdits(last:2)`: the edit before the intake's own must carry that `lastEditedAt` (with none read, the
->   intake's edit must be the only one). Otherwise someone else's edit may have been overwritten: set `needs-owner`
->   on the release PR naming the tracker. If the environment refuses the edit
+>   as it is: read the body right before the edit and change only that item's line. If the environment refuses the edit
 >   (see the plugin README, "Settings"), don't try another way: set `needs-owner` naming it; the check's result is
 >   the same either way. The intake never adds, removes or rewrites a hold, never unticks an item, and never closes
 >   or reopens the tracker. If the tracker can't be read (an API error, a link that doesn't resolve), the check
@@ -78,10 +75,12 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 > - **The report:** with every hold cleared, the ready report names the tracker and says "no open holds"; with no
 >   tracker linked, it says "no holds recorded", which is not a blocker; with an open hold, it says "held for …"
 >   naming each open hold (issue or checklist item), not "ready".
+> - **A "merge it" posted for the owner** (when a session rotates, "Watching") quotes the owner's words verbatim, in
+>   quotation marks, and names the release PR's head when they were said; a hold counts as named only inside such a
+>   quotation. [Q5]
 > - **"merge it" with an open hold:** don't approve or merge. Comment on the release PR naming each open hold, set
 >   `needs-owner`, and wait [Q4]. A "merge it" for that PR that **names an open hold** (the hold's issue, by number or
->   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold only
->   [Q5]; a plain "merge it", repeated or not, overrides none. Any hold still open and not named
+>   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold only; a plain "merge it", repeated or not, overrides none. Any hold still open and not named
 >   keeps the merge back, as above. An overridden hold stays unticked; the merge comment names it as overridden by the
 >   owner.
 
@@ -93,6 +92,8 @@ Consistency edits only, so the other rules don't read as if a release PR can be 
   > For a release PR, the hold check (below) has passed at the last check, or the owner overrode every open hold.
   The bot-PR clause #25 added stays word for word.
 - **Flow table, row 15** (`:36`): "owner says "merge it"; intake checks the release's holds, approves and merges".
+- **"Rotating the session"** (`:115`): after "(for example a release's "merge it")" add "(quoted as "Ready, approval
+  and merge" says for release holds)". Nothing else in `:115` changes. [Q5]
 - **Release-PR bullet** (`:83`): "Only on the owner's explicit **"merge it"** for that PR, **and once the hold check
   (below) passes**, approve and merge it pinned to the checked head; …". The rest of the bullet (the gate status after
   the bot-PR check, never under the standing merge) is unchanged.
@@ -118,7 +119,7 @@ The refusal sentence (`:62`) covers it unchanged.
 - `CHANGELOG.md`, `pr-workflow` section: `### 0.6.0 — <merge date> — release PR holds`, with an **Added to
   `pr-intake`** bullet (the tracker convention, when the intake checks, ticking with evidence, "held for …" / "no open
   holds" / "no holds recorded", the named-hold override) and a **Changed** bullet (readiness, flow row 15, the
-  release-PR bullet, the README) (#19).
+  release-PR bullet, the rotation rule's pointer for a posted "merge it", the README's roles and "Settings") (#19).
 - Minor bump: a new behaviour, nothing removed. Commit message starts with `pr-workflow 0.6.0 — `.
 
 ## Docs kept in sync
@@ -174,8 +175,8 @@ it" (`:115`), but that rule doesn't require the owner's exact words, so a paraph
 or add one (an override the owner never gave).
 *Proposed:* the obligation is on the poster: a session that posts a release's "merge it" for the owner (`:115`)
 quotes the owner's words verbatim, in quotation marks, and names the release PR's head at the time they were said.
-The reading intake counts a hold as named only inside such a quotation. Both go in C1 at `[Q5]`, and `:115` gets a
-pointer to it.
+The reading intake counts a hold as named only inside such a quotation. Both go in C1's "posted for the owner" bullet, and `:115` gets a pointer to it (C2). This
+adds a duty for the posting session beyond decision 15, which is why it is a question.
 *Alternative:* treat a posted "merge it" like any other owner's statement (`:42`).
 
 ## Calls within the agreement (listed again in the PR description)
@@ -187,8 +188,13 @@ pointer to it.
 - A tracker that can't be read, or whose blocked-by list has another page, fails the check (as an open hold),
   rather than counting as "no tracker" (as the bot-PR check never reads missing output as a pass).
 - An overridden hold stays unticked; the merge comment names it as overridden by the owner.
-- A tracker body changed by someone else around the intake's edit, or a refused edit, goes to the owner
-  (`needs-owner`); the check's result doesn't depend on the tick being written.
+- A refused tracker edit goes to the owner (`needs-owner`); the check's result doesn't depend on the tick being
+  written.
+- **Accepted risk:** GitHub has no conditional write for an issue body, so an edit someone makes in the seconds between
+  the intake's read and its write is lost. The intake narrows the window (it reads right before the edit and changes
+  only the item's line) but can't close it; an edit-history check was tried and dropped, because the history GitHub
+  returns doesn't reliably match `lastEditedAt` (checked on consigliere issues on 2026-11-30). A lost tick is harmless
+  (every item is judged at every check, Q2); a lost new hold is the risk, and the coordinating side sees its edit gone.
 - The exact GraphQL query for "blocked by" links (checked on consigliere#320 on 2026-11-30: `issue.blockedBy` returns
   the three closed issues).
 
@@ -197,13 +203,14 @@ pointer to it.
 1. `pr-intake` has the release-holds bullet (C1) with: the tracker convention (native links plus a checklist whose
    items state what clears them), who creates, decides and closes it, when the intake checks (every ready report and
    on "merge it"), the check (blocked-by closed, items judged from GitHub per the agreed Q2, cleared items ticked with
-   evidence on their line, the body re-read after the edit, a refused edit to the owner),
+   evidence on their line, only that line changed, read right before the edit, a refused edit to the owner), a
+   "merge it" posted for the owner (per the agreed Q5),
    the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
    the standing "merge it" (per the agreed Q4), the three reports ("no open holds",
    "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
 2. Answers to Q1–Q5 are in the text as agreed, and no `[Q…]` marker is left.
-3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); #25's bot-PR clauses and #26's
-   bullets are unchanged word for word.
+3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` gets only C2's pointer (per
+   the agreed Q5); otherwise #25's bot-PR clauses and #26's bullets are unchanged word for word.
 4. The README roles paragraph names the tracker for the owner, and "Settings" lists the tracker edit (C3).
 5. Version `0.6.0` in all three places, CHANGELOG entry present (C4).
 6. `bash plugins/pr-workflow/tests/test-hooks.sh` and `test-pr-watch.sh` pass (no script changes; run to prove
@@ -241,3 +248,11 @@ pointer to it.
   the posted head, Q1's replaced PR stated as an accepted risk of decision 16; rejected: none; dropped: none
 - Builder questions: 1 → answered (Q4 removes `needs-owner` on the merge)
 - Regression check: round-1 findings 1, 2, 5–8 resolved; 3, 4 and 9 completed in this round
+
+**Review 3** — @ `7ef7dd5` (commit `e2cc298`, delta from `e9cc9b1`) · 2026-11-30
+- Findings: 0 blocker, 2 should-fix, 1 nit → fixed: the edit-history check would fail on a first edit (creation entry;
+  confirmed live) and `lastEditedAt` doesn't match the returned edits on three issues, so the check is dropped and the
+  race stated as an accepted risk; Q5's `:115` pointer is now a C2 bullet with AC3 and C4 updated; nit: AC1 wording;
+  rejected: none; dropped: none
+- Builder questions: 1 (timestamp precision) → moot, the check is dropped
+- Regression check: round-2 findings resolved; finding 1 replaced by the accepted-risk call
