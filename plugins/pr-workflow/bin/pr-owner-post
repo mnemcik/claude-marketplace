@@ -13,9 +13,11 @@
 #
 # `show` prints the shown text with its times and a token line. `post` refuses
 # (exit 2, naming each cause) when, since the show: a newer comment, review or
-# review comment exists from a non-bot account (newer than the shown comment; for
-# a shown body, than the token's time); the shown text or the item's body was
-# edited; the body names a commit (7-40 hex characters, at least one a-f) that
+# review comment exists from a non-bot account (created in or after the shown
+# comment's second; for a shown body, the token's second; a shown review comment's
+# own review counts only if submitted in or after the show's second and it is not
+# an empty-bodied COMMENTED review); the shown text or the item's body was edited
+# in or after the show's second; the token's time is in the future; the body names a commit (7-40 hex characters, at least one a-f) that
 # the shown text doesn't; or the body already has an `Answers:` or "Posted for
 # the owner" line. --ack accepts one newer comment that is itself a post for the
 # owner (by the owner's account, last two lines `Answers: <url>` and the marker,
@@ -122,6 +124,12 @@ case "$cmd" in
     printf '%s' "$item" | jq -r '"\(.title)\n\(.html_url)"'
     printf '%s' "$shown" | jq -r --arg ed "$ed" '"shown: \(.kind) \(.html_url)\nby \(.user), created \(.created_at) (\(((now - (.created_at|fromdateiso8601))/3600*10|floor)/10) h ago), last edited \($ed)\n----\n\(.body)\n----"' \
       || die "can't show it (a review still pending has no submitted time)"
+    # A review comment's own review was written with it: show its state and body too.
+    prr=$(printf '%s' "$shown" | jq -r '.review // empty')
+    if [ -n "$prr" ]; then
+      gh api "repos/$repo/pulls/$num/reviews/$prr" --jq '"its review: \(.state)\(if .submitted_at then ", submitted " + .submitted_at else "" end)\n\(.body // "")\n----"' \
+        || die "can't read the review $prr this comment belongs to"
+    fi
     echo "token: $repo#$num:$sk@$now"
     ;;
   post)

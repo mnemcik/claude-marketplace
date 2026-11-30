@@ -151,8 +151,12 @@ echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.g
 echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"","state":"COMMENTED","submitted_at":"2026-11-30T10:05:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
 check "shown review-comment kind (its own review, submitted later, isn't newer)" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/pull/5#discussion_r30"
+echo '{"id":21,"state":"COMMENTED","submitted_at":"2026-11-30T10:05:00Z","body":"the review summary"}' > "$FIX/repos_o_r_pulls_5_reviews_21.json"
 out=$("$BASH" "$op" show o/r 5 "$U/pull/5#discussion_r30" 2>&1); rc=$?
 check "show takes a review-comment question URL" 0 $rc "$out" "token: o/r#5:review-comment:30@"
+out=$("$BASH" "$op" show o/r 5 review-comment:30 2>&1); rc=$?
+check "show prints the review comment's own review" 0 $rc "$out" "its review: COMMENTED, submitted 2026-11-30T10:05:00Z"
+check "show prints that review's body" 0 $rc "$out" "the review summary"
 sed -i.bak -e 's/"state":"COMMENTED"/"state":"APPROVED"/' -e 's/10:05:00Z/11:30:00Z/' "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
 check "its own review with an approval, submitted after the show, counts as newer even with an empty body" 2 $rc "$out" "newer review by owner"
