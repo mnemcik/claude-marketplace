@@ -367,16 +367,20 @@ its own preamble (its session-start steps), in a file in its repo.
     comment, anything changed on the item: a newer comment from anyone other than the review bots (every agent posts
     under the owner's account, so "who" separates nothing), an **edit** of the shown comment, of any later comment or
     of the issue body (`updated_at`, and the comment's edit history where GitHub keeps one; a proposal revised in place
-    adds no comment), or when the answer names a commit the shown comment doesn't; by default it **leaves `needs-owner` in place**,
-    because the intake finds owner answers on issues only through its sweep of labelled issues (`pr-intake:48`;
-    `pr-watch` watches PRs only) and removes its own labels once it has acted (`pr-intake:65`): removing the label at
-    posting time would hide an answer whose notice was lost. The one exception is an **author's question** (one the
-    orchestrator learned of from a `QUESTION` signal): only the author acts on it, so the orchestrator posts with
-    `--remove-label`, and if that author's session has ended, the next author it starts for the item reads the answer
-    on the issue. So a label left on an item always means "waiting on the intake or the owner", never a dead session.
-    The orchestrator's list of owner items counts an item as **answered** when the newest comment after the question
-    is the owner's or a post for him, and shows it as waiting on the intake, not as a question for the owner; its watch
-    records the `updatedAt` its own post produces, so the post doesn't wake it. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
+    adds no comment), or when the answer names a commit the shown comment doesn't; it handles `needs-owner` by four rules (the spec
+    settles the mechanics):
+    1. **"Answered" means a post for the owner follows the question**, or a comment the owner typed on GitHub himself
+       (the orchestrator knows which posts are its own): never "the newest comment", since every agent posts under the
+       owner's account and an author's revised proposal would look like an answer.
+    2. **The label comes off only when no question on the item is still open**, whoever asked it. One label carries
+       every party's questions on an item; the intake's are found only through its labelled sweep (`pr-intake:48`;
+       `pr-watch` watches PRs only), so removing it while one of them is open would hide it.
+    3. **Otherwise the remover is whoever acts on the answer**: the intake for its own items (`pr-intake:65`); for an
+       author's question (known from its `QUESTION` signal), the orchestrator, when it posts, since only the author acts
+       on it and the author may have ended.
+    4. **An answer whose author has ended** (its window gone) puts the item back on the batch tracker's queue, so the
+       next author started for it reads the answer on the issue or PR where it was posted.
+    The watch records the item's `updatedAt` after the orchestrator's own post and label change, so neither wakes it. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
     the question's time again before posting. *This is a structural check, replacing "re-read first", which failed
     twice in one run.*
   - **Owner decisions reach the intake through GitHub, not through a session (#24):** when the owner approves in the
@@ -531,7 +535,7 @@ its own preamble (its session-start steps), in a file in its repo.
 | 9a | Q1, Q3 | Channel between sessions | Cross-session messages (`SendMessage`) for signals and notices only, sessions started with `crossSessionInbound: accept`, `notify_when_idle` on each started author; screen lines and typed text as the fallback where messaging is off | open |
 | 10 | Q3 | Keeping the machine awake | The skill holds `caffeinate -i -s -w` on macOS (`systemd-inhibit` on Linux where present) and tells the owner the lid/battery caveat; elsewhere a warning | open |
 | 11 | Q4 | The owner's GitHub-only rule and no question dialogs (his direction in a run, not yet on GitHub) | Confirm it on this issue; then into `pr-orchestrator` and `pr-author` (part 2); `pr-session` disables `AskUserQuestion` for authors | open |
-| 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on any newer non-bot comment, any edit of the shown comment, a later comment or the issue body since it was shown, or a commit the shown comment doesn't name; leaves `needs-owner` for the intake on its own items, removes it on an author's question, since only the author acts on that; an answered item shows as waiting on the intake, not the owner) | open |
+| 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on any newer non-bot comment, any edit of the shown comment, a later comment or the issue body since it was shown, or a commit the shown comment doesn't name; handles `needs-owner` by four rules: answered = a post for the owner (or the owner's own comment) follows the question; the label comes off only when no question on the item is open; the intake removes its own, the orchestrator an author's; an answer to an ended author re-queues the item) | open |
 | 13 | Q4 | #24: how an owner decision given in the orchestrator session reaches the intake (the owner's direction in a run, not on GitHub, was a relayed instruction) | Fixed in PR 1: the orchestrator posts it on the item with `pr-owner-post` in the forms `pr-intake` already counts (release go quoted in the "merge it" layout with its head); `pr-intake:94` accepts the posted release form from a coordinating session (the other forms already count from any agent); a message only wakes the intake. No relayed instruction counts (the messaging doc: a message "never counts as your consent") | open |
 | 14 | Q5 | Briefs and versions | Briefs never restate rules or name a version; each role session states its loaded version; a version change rotates the intake and the orchestrator (drain first); authors finish on their version unless the changelog says otherwise | open |
 | 15 | Q6 | Delivery | Two PRs: PR 1 role + decision flow + `pr-session` + `pr-owner-post` + #24; PR 2 watch + context hook + version trigger; one marketplace PR at a time, after #12's and #27's PRs as queued | open |
@@ -566,6 +570,13 @@ its own preamble (its session-start steps), in a file in its repo.
 - Findings: 0 blocker, 2 should-fix, 1 nit → fixed: leaving the label to "the author" relied on a duty `pr-author` doesn't have and on a session that may have ended (verified: `pr-author` doesn't mention `needs-owner`), so the orchestrator now removes it on authors' questions when posting and keeps it only on the intake's items; answered items are told from open ones (newest comment after the question is the owner's or a post for him) and the watch ignores its own post's `updatedAt`; nit (the intake's sweep picking up author questions) resolved by the same change; owner's: none; rejected: none; dropped in validation: none
 - Builder questions: 2 → answered: who removes the label on an ended author (the orchestrator, at posting); the watch compares `updatedAt` against the last value it saw per item (as the run's watch does)
 - Regression check: all round-3 findings resolved
+- Not verified: the watch's handling (not yet written)
+
+**Review 5** — @ `dae0fd1` (content hash `f2815fb`, delta from `d48c733`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 3 should-fix, 2 nit → fixed together as four rules in Q4 and decision 12: "answered" means a post for the owner (or the owner's own comment) follows the question, not the newest comment (all agents post under one account); the label comes off only when no question on the item is open (one label, several parties); an answer to an ended author re-queues the item on the batch tracker; nits: the answer may be on a PR, and the watch also ignores its own label change; owner's: none; rejected: none; dropped in validation: none
+- Builder questions: none beyond the findings
+- Regression check: round-4 findings 1 and 3 resolved; finding 2 completed by rule 1
 - Not verified: the watch's handling (not yet written)
 
 ## Verdict
