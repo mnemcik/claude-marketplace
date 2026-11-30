@@ -149,13 +149,15 @@ this order (the most important first, since compaction keeps the start of a skil
       instead of guessing), and tell the owner that `-s` holds only on AC
       power and the lid must stay open; on Linux `systemd-inhibit` where present; elsewhere tell the owner the run
       pauses when the machine sleeps.
-   3. **Intake:** if none runs (no window named `intake` in the owner's tmux session, no live `pr-watch` holding the
-      lock), start one: `pr-session --role intake` with the `intake.md` brief (C2). An intake already running that
+   3. **Intake:** if none runs, start one. A `pr-watch` lock can't prove either way (a watching intake releases it on
+      every wake), so: a window named `intake` in the owner's tmux session, or a live `pr-watch`, means one runs;
+      with neither, ask the owner whether an intake runs anywhere before starting one. Start it with `pr-session --role intake` and the `intake.md` brief (C2). An intake already running that
       the orchestrator didn't start (no `intake.md` brief) doesn't mark its questions and reads `:42` as today, so
       the Q7 risk applies to it. It may have no known name and may not accept messages, so the orchestrator doesn't
       drive it: it tells the owner, who rotates it in its own window (telling it to rotate as at the 70% level,
-      `pr-intake` "Rotating the session"). The orchestrator counts it as ended once its window is gone or the
-      `pr-watch` lock is released (checked on every wake), then starts the fresh one this way. No author starts until
+      `pr-intake` "Rotating the session"). The orchestrator counts it as ended only when the owner confirms
+      its session has ended (its last status block says it is safe to restart, and its window, if any, is closed, so
+      the window name `intake` is free), then starts the fresh one this way. No author starts until
       then, unless the owner says to run alongside that intake; that choice is posted for him (`pr-owner-post --said`)
       on the tracker as soon as step 4 has one (showing him its body), so a successor knows the risk was accepted.
    4. **State:** find the open batch tracker (below). If there is none, plan (below) and propose a queue: a new
@@ -598,3 +600,12 @@ model) · 2026-11-30
   queue question comment quotes the queue (step 4); owner's: none new; rejected: none; dropped in validation: none
 - Builder questions: 2 → answered by the fixes
 - Regression check: both round-9 findings resolved
+
+**Review 11** — @ `9ee4c43` (content hash `915c42f`, delta from `9615b9d`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta)
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: a released `pr-watch` lock doesn't prove an intake ended or isn't
+  running (the watcher releases it on every wake), so an intake the orchestrator didn't start counts as ended only on
+  the owner's confirmation, and a cold start with no `intake` window and no live `pr-watch` asks the owner before
+  starting one (C1 §3 step 3); nit: the window name is free only once the old window is closed (same change);
+  owner's: none new; rejected: none; dropped in validation: none
+- Regression check: both round-10 findings resolved
