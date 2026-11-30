@@ -367,33 +367,40 @@ its own preamble (its session-start steps), in a file in its repo.
     comment, anything changed on the item: a newer comment from anyone other than the review bots (every agent posts
     under the owner's account, so "who" separates nothing), an **edit** of the shown comment, of any later comment or
     of the issue body (`updated_at`, and the comment's edit history where GitHub keeps one; a proposal revised in place
-    adds no comment), or when the answer names a commit the shown comment doesn't; on success it removes
-    `needs-owner`. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
+    adds no comment), or when the answer names a commit the shown comment doesn't; it **leaves `needs-owner` in place**: whoever
+    set the label removes it once they have acted on the answer (the intake for its own items, `pr-intake:65`; the
+    author for its questions), because the intake finds owner answers on issues only through its sweep of labelled
+    issues (`pr-intake:48`; `pr-watch` watches PRs only), so removing the label at posting time would hide an answer
+    whose notice was lost. The run's script checked new comments only. When the owner's answer arrives long after the question, the orchestrator shows
     the question's time again before posting. *This is a structural check, replacing "re-read first", which failed
     twice in one run.*
   - **Owner decisions reach the intake through GitHub, not through a session (#24):** when the owner approves in the
     orchestrator session something the intake needs (a triage, a deviation, a merge, a release "merge it"), the
     orchestrator posts it on the item with `pr-owner-post`, in the forms `pr-intake` already counts: "Posted for the
     owner; agreed in session." for agreements, "Posted for the owner; said in session." for his other words, and for a
-    release go the quoted "merge it" layout with the head it was given at (`pr-intake:97`). `pr-intake`'s "What counts as
-    the owner's word" gains one sentence: these posted forms count from a coordinating session too, not only from a
-    rotating intake. The orchestrator then sends the intake a **notice** (a message: "posted the owner's go on X"), which
+    release go the quoted "merge it" layout with its head (`pr-intake:97`). Most of these already count from any agent
+    (`pr-intake:42`: anything posted under the owner's account; agreements "when an agent posted" them). Only the
+    release form is limited to a rotating or compacted intake (`pr-intake:94` "No session posts a comment in this form
+    except as the posted form", `:97`), so `pr-intake` gains one sentence there: a coordinating session may post it
+    too. For a release go the orchestrator shows the owner the head named in the intake's latest hold report on the
+    release PR (the head `:94` counts a go at), and collects the go in the layout itself (`merge it`, then one
+    `override: <hold>` line per hold), since a free-form "merge it, ignore the hold" overrides nothing. The orchestrator then sends the intake a **notice** (a message: "posted the owner's go on X"), which
     only wakes it; the intake acts on what is on GitHub, after its usual checks. *Why not a relayed instruction:*
     Claude Code's messaging doc says of an incoming message "It can't approve anything: a message from another session
     never counts as your consent"; a rule making such a message the owner's word would contradict what the platform
     tells the receiving model. Typed text is worse: it can't be told from the owner's own input. A post on GitHub is
     what the flow already trusts (`pr-intake:42`, `:97`), it is visible, and `pr-owner-post` refuses a stale one.
   - **Agents coordinate directly** for everything that isn't a decision: notices (a restart, a missed merge, "posted
-    the owner's answer on X"), signals, and the go for a purely local step (one that changes nothing on GitHub, such
-    as starting a worktree), as messages. Typed text only where messaging is off, marked "[Sent by the orchestrator at
+    the owner's answer on X", "start your next local step"), and signals, as messages. A message carries no approval,
+    so anything that needs the owner's go goes through GitHub as above. Typed text only where messaging is off, marked "[Sent by the orchestrator at
     the owner's request, <date> …]", after checking the input box (dimmed text is a suggested prompt, not the
     owner's); never clear it without looking.
   - **Against the earlier run's evidence:** the run before kept every decision in the deciding session or on GitHub,
     and #17 lists that under "What held up". This keeps it: every decision the intake acts on is on GitHub; the change
     is only that the owner types it in one place.
-- **Trade-off:** fixes #24 with a smaller rule than the run's local one (no relayed instruction counts; only posts);
-  one more GitHub comment per owner go, which is also the record the run's rule required anyway ("On the owner's go,
-  relayed from the orchestrator session.").
+- **Trade-off:** fixes #24 with a smaller rule than the run's local one (no relayed instruction counts; only posts).
+  It costs no extra comment: the run's rule also ended in one ("On the owner's go, relayed from the orchestrator
+  session."), only after the act instead of before it.
 - **Wrong choice when:** the owner doesn't want his merge and release gos as comments on GitHub (in an earlier run he
   said posting merge approvals on GitHub himself made no sense to him; here the orchestrator posts them, he doesn't).
 - **Rabbit holes:** a signed channel between sessions (all agents post under one account; the rule rests on the
@@ -519,8 +526,8 @@ its own preamble (its session-start steps), in a file in its repo.
 | 9a | Q1, Q3 | Channel between sessions | Cross-session messages (`SendMessage`) for signals and notices only, sessions started with `crossSessionInbound: accept`, `notify_when_idle` on each started author; screen lines and typed text as the fallback where messaging is off | open |
 | 10 | Q3 | Keeping the machine awake | The skill holds `caffeinate -i -s -w` on macOS (`systemd-inhibit` on Linux where present) and tells the owner the lid/battery caveat; elsewhere a warning | open |
 | 11 | Q4 | The owner's GitHub-only rule and no question dialogs (his direction in a run, not yet on GitHub) | Confirm it on this issue; then into `pr-orchestrator` and `pr-author` (part 2); `pr-session` disables `AskUserQuestion` for authors | open |
-| 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on any newer non-bot comment, any edit of the shown comment, a later comment or the issue body since it was shown, or a commit the shown comment doesn't name; removes `needs-owner`) | open |
-| 13 | Q4 | #24: how an owner decision given in the orchestrator session reaches the intake (the owner's direction in a run, not on GitHub, was a relayed instruction) | Fixed in PR 1: the orchestrator posts it on the item with `pr-owner-post` in the forms `pr-intake` already counts (release go quoted in the "merge it" layout with its head); `pr-intake` accepts those forms from a coordinating session; a message only wakes the intake. No relayed instruction counts (the messaging doc: a message "never counts as your consent") | open |
+| 12 | Q4 | Posting for the owner | Only through `bin/pr-owner-post` (refuses on any newer non-bot comment, any edit of the shown comment, a later comment or the issue body since it was shown, or a commit the shown comment doesn't name; leaves `needs-owner` for whoever set it to remove once acted on) | open |
+| 13 | Q4 | #24: how an owner decision given in the orchestrator session reaches the intake (the owner's direction in a run, not on GitHub, was a relayed instruction) | Fixed in PR 1: the orchestrator posts it on the item with `pr-owner-post` in the forms `pr-intake` already counts (release go quoted in the "merge it" layout with its head); `pr-intake:94` accepts the posted release form from a coordinating session (the other forms already count from any agent); a message only wakes the intake. No relayed instruction counts (the messaging doc: a message "never counts as your consent") | open |
 | 14 | Q5 | Briefs and versions | Briefs never restate rules or name a version; each role session states its loaded version; a version change rotates the intake and the orchestrator (drain first); authors finish on their version unless the changelog says otherwise | open |
 | 15 | Q6 | Delivery | Two PRs: PR 1 role + decision flow + `pr-session` + `pr-owner-post` + #24; PR 2 watch + context hook + version trigger; one marketplace PR at a time, after #12's and #27's PRs as queued | open |
 | 16 | Q6 | Relation to #5 | Independent; PR 2's context files are #5's measurement, so PR 2 comes before #5's worker | open |
@@ -541,6 +548,13 @@ its own preamble (its session-start steps), in a file in its repo.
 - Builder questions: 2 → answered: the old orchestrator stops its watch before the hand-over (Q2); the permission mode no longer matters for decisions, and `pr-session` fixes the inbound setting
 - Regression check: all round-1 findings resolved (reviewer confirmed each, and the table matches the text)
 - Not verified: the run's notes on `SendMessage` (testimony); `claude plugin list` output (checked locally by the author, not by the reviewer)
+
+**Review 3** — @ `78c57dc` (content hash `ded1cff`, delta from `4571526`) · 2026-11-30
+- Reviewers: doc-reviewer (same lenses, delta; checked each decision kind against `pr-intake`)
+- Findings: 0 blocker, 1 should-fix, 3 nit → fixed: `pr-owner-post` no longer removes `needs-owner` (the intake finds issue answers only through its labelled sweep, `pr-intake:48`, and removes labels itself, `:65`; verified); nits: the new `pr-intake` sentence scoped to the release form (`:94`/`:97`; the other forms already count from any agent, `:42`), the "local step go" is a notice, the trade-off's comment count made consistent; owner's: none; rejected: none; dropped in validation: none
+- Builder questions: 2 → answered: a posted release go uses the head from the intake's latest hold report, and the orchestrator collects the go in the `merge it` / `override:` layout
+- Regression check: all round-2 findings resolved; every decision kind (triage, deviation, merge with and without `standing_merge`, agreements, release go) fits a posted form, and nothing needs a relayed instruction
+- Not verified: docs not re-fetched this round (quotes verified in round 2); whether a message wakes a session waiting on a background `pr-watch`
 
 ## Verdict
 
