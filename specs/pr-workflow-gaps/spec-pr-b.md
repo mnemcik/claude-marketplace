@@ -91,7 +91,7 @@ In "Ready, approval and merge", keep the release-PR bullet (`:83`) as it is and 
 >   link; for a checklist item, the issue or PR the item names, or the item's words quoted) overrides that hold only; a plain "merge it", repeated or not, overrides none. Any hold still open and not named
 >   keeps the merge back, as above. An overridden hold stays unticked; the merge comment names it as overridden by the
 >   owner.
-> - **The merge comment** on a release PR names every hold that was cleared but isn't ticked (it cleared after the
+> - **The merge comment** on a release PR names every checklist item that was cleared but isn't ticked (it cleared after the
 >   last ready-report check, since the check on "merge it" only reads), each with its evidence. [Q6]
 
 ### C2 — `pr-intake`: readiness, flow table and release bullet point to it (decisions 14, 16)
@@ -131,7 +131,8 @@ The refusal sentence (`:62`) covers it unchanged.
 - `plugins/pr-workflow/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`: `0.5.0` → `0.6.0`.
 - `CHANGELOG.md`, `pr-workflow` section: `### 0.6.0 — <merge date> — release PR holds`, with an **Added to
   `pr-intake`** bullet (the tracker convention, when the intake checks, ticking with evidence, "held for …" / "no open
-  holds" / "no holds recorded", the hold list in every report, the read-only check on "merge it", the named-hold override, the rerun
+  holds" / "no holds recorded", the hold list in every report, the read-only check on "merge it", the merge comment naming cleared
+  unticked items, the named-hold override, the rerun
   after a stopped "merge it", a posted "merge it"
   quoted verbatim with its head) and a **Changed** bullet (readiness, flow row 15, the
   release-PR bullet, the rotation and compaction rules' pointers for a posted "merge it", the README's roles and "Settings") (#19).
@@ -218,7 +219,8 @@ instead (C1's merge-comment bullet).
 tracker instead (no lost edits, but the decision's "ticks" become comments). The report's hold list stays; the
 compare step and the read-only rule for "merge it" are dropped. Text that then changes besides the `[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
 (dropped), AC1's "cleared items ticked with evidence on their line, only that line changed, read right before the
-edit, a refused edit to the owner", and the call "the evidence goes in the tracker's body" (dropped).
+edit, a refused edit to the owner", the call "the evidence goes in the tracker's body" (dropped), and C1's merge-comment bullet (dropped: cleared items are
+then recorded in tracker comments).
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -240,8 +242,8 @@ edit, a refused edit to the owner", and the call "the evidence goes in the track
    evidence on their line, only that line changed, read right before the edit, a refused edit to the owner), a
    "merge it" posted for the owner (per the agreed Q5),
    the intake never adding, removing or rewriting a hold, unticking an item or closing the tracker, the rerun and
-   the standing "merge it" (per the agreed Q4), the hold list in each report (read after the intake's edits), the read-only check on "merge it" (per
-   the agreed Q6), the three reports ("no open holds",
+   the standing "merge it" (per the agreed Q4), the hold list in each report (read after the intake's edits), the read-only check on "merge it" and the merge
+   comment naming cleared unticked items with evidence (per the agreed Q6), the three reports ("no open holds",
    "no holds recorded", "held for …"), an unreadable tracker failing the check, and the named-hold override.
 2. Answers to Q1–Q6 are in the text as agreed, and no `[Q…]` marker is left.
 3. Readiness, flow row 15 and the release-PR bullet point to the hold check (C2); `:115` and `:117` get only C2's pointers
@@ -325,3 +327,8 @@ edit, a refused edit to the owner", and the call "the evidence goes in the track
   ready-report check, and every release merge comment names them with evidence (new C1 bullet); nit: Q4's merge
   comment carries the evidence; rejected: none; dropped: none
 - Regression check: round-7 findings resolved
+
+**Review 9** — @ `9105aa8` (commit `4dfde31`, delta from `58fb635`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 2 nit → fixed: Q6's alternative says the merge-comment bullet is dropped; nits:
+  "checklist item" scope, AC1 and C4 list the bullet; rejected: none; dropped: none
+- Regression check: round-8 findings resolved
