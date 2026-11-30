@@ -48,7 +48,7 @@ The text of #25's bot-PR clauses and of #26's bullets stays as it is, except the
 
 The quoted text is the target wording; the implementation may fix grammar and line wrapping, not meaning. Text
 marked `[Qn]` carries that question's proposed answer; if the owner picks the alternative, that text becomes the
-alternative.
+alternative (except Q6, whose alternative means a rewritten spec, see Q6).
 
 ### C1 — `pr-intake`: the release-hold check (decisions 13–16)
 
@@ -216,12 +216,8 @@ an item that clears after the last ready-report check (including while a hold st
 the check on "merge it" and its rerun only read; every release merge comment names such items with their evidence
 instead (C1's merge-comment bullet).
 *Alternative:* the intake never edits the body; it records cleared items with their evidence in a comment on the
-tracker instead (no lost edits, but the decision's "ticks" become comments). The report's hold list stays; the
-compare step and the read-only rule for "merge it" are dropped. Text that then changes besides the `[Q6]` markers: C1's tick-and-evidence and refused-edit sentences (a comment instead), C3's "Settings" addition
-(dropped), AC1's "cleared items ticked with evidence on their line, only that line changed, read right before the
-edit, a refused edit to the owner", the call "the evidence goes in the tracker's body" (dropped), and C1's merge-comment bullet (dropped: cleared items are
-then recorded in tracker comments). Every other text in this spec that refers to the dropped parts (the read-only
-rule, the compare step, the merge-comment bullet: in C1, C3, C4, Q4 and AC1) drops that reference with them.
+tracker instead (no lost edits, but the decision's "ticks" become comments). It reaches C1, C3, C4, Q4 and the acceptance criteria, so
+**if the owner picks it, this spec is rewritten for it and agreed again**; its text isn't swapped in place.
 
 ## Calls within the agreement (listed again in the PR description)
 
@@ -338,3 +334,9 @@ rule, the compare step, the merge-comment bullet: in C1, C3, C4, Q4 and AC1) dro
 - Findings: 0 blocker, 1 should-fix → fixed: Q6's alternative now drops every reference to its dropped parts by one
   rule (Q4, AC1, C4 included) instead of a list; rejected: none; dropped: none
 - Regression check: round-9 findings resolved
+
+**Review 11** — @ `149729f` (commit `9f89e38`, delta from `82e487f`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix, 1 nit → fixed: Q6's alternative reaches too much text for an in-place swap, so
+  choosing it now means a rewritten spec and a new agreement (the enumerations are gone); the nit (Q4's clause under
+  the alternative) is covered by the same rule; rejected: none; dropped: none
+- Regression check: round-10 finding resolved
