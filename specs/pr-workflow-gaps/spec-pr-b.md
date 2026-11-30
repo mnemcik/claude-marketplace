@@ -307,24 +307,32 @@ entry gains A1–A4; AC1 gains A1–A4; the second "Out of scope" bullet says th
 ## Amendment 2 (proposed 2026-11-30, from the maintainer's second correctness review of #28; waiting on the owner)
 
 The maintainer's second correctness review of #28 (head `5abeedc`) found two more gaps in the agreed text. **What
-changes with the owner's agreement:** C1's "Which "merge it" counts" and "merge it with an open hold" bullets, the
-CHANGELOG entry and AC1.
+changes with the owner's agreement:** C1's "Which "merge it" counts", "merge it with an open hold" and "A "merge it"
+posted for the owner" bullets; the README roles paragraph (C3); the CHANGELOG entry; AC1.
 
 **A5 — A conditional go overrides the hold it names.** A comment that starts with `merge it` and names an open hold
 overrides it, so "merge it once #5 is closed" overrides #5 and the release merges before #5 closes; "merge it? not
 yet" counts as a go.
-*Proposed:* a release "merge it" on GitHub counts only when nothing follows the words `merge it` except, optionally,
-the holds it overrides, each named as A6 says, separated by commas, spaces or "and", with optional final punctuation
-(for example `merge it`, `merge it, overriding mnemcik/x#5`). Any other wording counts as no go and gets the reply
-pointing to the form, with `needs-owner` (as A3). The same applies inside a posted form's quotation.
-*Alternative:* any wording counts as a go, but only an explicit "overriding <hold>" overrides a hold.
+*Proposed:* replace A3's "starts with `merge it`" with a fixed layout. A release "merge it" on GitHub is a comment
+under the owner's account whose **first line** is `merge it` alone (any case, surrounding whitespace ignored,
+optionally ending in `.` or `!`). Each hold it overrides goes on a **line of its own** below, as `override: <hold>`
+(the hold named as A6 says). Nothing else may be in the comment; any other wording (a question, a condition, a
+remark) counts as no go and gets the reply pointing to the form, with `needs-owner`. A posted "merge it" (Q5)
+quotes the owner's comment as a Markdown block quote (each line prefixed `> `), and the same layout applies inside
+it; the posted form's other lines (the head, *"Posted for the owner; said in session."*) stay outside the quote. An
+`override:` line that matches no open hold overrides nothing; the go still stands.
+*Alternative:* any wording counts as a go, but only an explicit `override:` line overrides a hold.
 
 **A6 — A bare number is ambiguous across repos.** Since A1, trackers and blockers can be in any repo, so "#5" can mean
 two issues.
-*Proposed:* a hold in the release PR's own repo is named by `#N`, `owner/repo#N` or its URL; a hold anywhere else
-only by `owner/repo#N` or its URL; a checklist item by its words quoted (as now); an unreadable tracker by its link
-(as A1). A name that matches no open hold overrides nothing.
+*Proposed:* in an `override:` line, an issue (a native "blocked by" hold, an unreadable tracker, or the issue or PR a
+checklist item names) in the release PR's own repo is named by `#N`, `owner/repo#N` or its URL; one anywhere else only
+by `owner/repo#N` or its URL. A checklist item may also be named by its words, quoted in full; the quote runs to the
+end of the line, so commas and "and" inside it don't matter.
 *Alternative:* always require `owner/repo#N` or a URL.
+
+**Doc sync:** the README roles paragraph says a release go is a comment whose first line is `merge it`, with one
+`override:` line per overridden hold.
 
 ## Review
 
