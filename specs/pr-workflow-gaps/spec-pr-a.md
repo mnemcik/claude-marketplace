@@ -294,6 +294,9 @@ and Q2 replaced.** Where this section and C5, C6 or Q2 above differ, this sectio
 - Amendment 1 (A1) on bot PRs: the intake answers CodeRabbit's review-body findings as well as its threads. A4's drain:
   a reported change that would start new PR work counts as acted on once it is left for the next session (it is
   reported again, since the rotation comes before `--handled`).
+- From the maintainer's second review: the judging step reads every CodeRabbit review (an unfiltered listing; the
+  CHANGES_REQUESTED filter stays for the dismissal); A3's "naming the item exactly" reads as "quotes verbatim and ties
+  to one named item (repo and number)", posted on that item.
 - C2's report comes once, when the PR is open and the review is clean; later heads go to the maintainer side through
   the PR's *"head `<sha>` ready"* line as before.
 
