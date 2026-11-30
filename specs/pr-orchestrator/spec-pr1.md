@@ -16,7 +16,7 @@ decision 15 as two PRs, PR 1 first. This spec covers **PR 1 only**:
 | Decision | What PR 1 carries |
 |---|---|
 | 1 | A `pr-orchestrator` skill in `pr-workflow` |
-| 2 | Of what ships: the brief shapes, `bin/pr-session`, `bin/pr-owner-post` (the watch and the context hook are PR 2) |
+| 2 | Of what ships: role definitions (agent files, per the owner's Q1 answer), `bin/pr-session`, `bin/pr-owner-post` (the watch and the context hook are PR 2) |
 | 3 | Per workspace: only `.claude/pr-workflow/preamble.md`, plus the existing settings |
 | 4 | The entry point: the owner loads `pr-orchestrator` in a Claude Code session inside tmux; it starts the intake if none runs |
 | 5, 5a | The batch tracker issue; a `tracker_repo` setting, default the first intake repo |
@@ -69,6 +69,9 @@ The analysis listed checks to make in the spec. For PR 1 (Claude Code 2.1.332, d
 | `--settings '<json>'` and `crossSessionInbound` | `--settings` takes "a settings JSON file or an inline JSON string"; `crossSessionInbound` is `accept`, `hold` or `refuse`, unset by default ("decides per message from the two sessions' permission-mode classes"); a project or local value applies only when stricter than the `--settings` one (v2.1.232+) | cli-reference.md, https://code.claude.com/docs/en/settings-reference.md |
 | Messaging, idle notices, names | v2.1.224+ (macOS/Linux); a message "can't approve anything: a message from another session never counts as your consent"; `notify_when_idle` v2.1.236+ in both sessions, one notice, expires after 12 h; "A session answers to the name you set with the `/rename` command or the `--name` flag" | https://code.claude.com/docs/en/cross-session-messaging.md |
 | Setting a session's name at start | `--name`, `-n`: "Set a display name for the session" | cli-reference.md |
+| **Q1 (owner, 2026-11-30): (1) a plugin's agent as the main interactive session** | **Yes.** `--agent` "Specify an agent for the current session"; "the main thread itself takes on that subagent's tool restrictions and model"; plugin agents by scoped name (`my-plugin:code-reviewer`). **Real run** (a throwaway plugin loaded with `--plugin-dir`, headless and in a tmux window): `--agent <plugin>:<name>` and the bare name both ran; `--name`, `--settings` and a `-- "<prompt>"` combined with it; `disallowedTools: AskUserQuestion` in the definition removed the tool. Docs: "a custom subagent's system prompt **replaces** the default Claude Code system prompt entirely" unless the prompt is empty; in the run an agent with a body lost the default context (no git status snapshot), one with an empty body kept it | https://code.claude.com/docs/en/sub-agents.md, cli-reference.md; real run |
+| **(2) Can a definition preload a skill, or must it carry the rules?** | **Neither, as wanted.** The docs say `skills:` injects "the full skill content … at startup", but in both runs (headless and interactive) a main-session agent did **not** have the listed skill's text; it could load the skill itself with the Skill tool. `initialPrompt` (a first turn) is "Ignored for plugin subagents"; so are `hooks`, `mcpServers`, `permissionMode`. Carrying the rules in the body would replace the default system prompt and copy the skills. So: empty body + tool restriction in the definition, rules in the skill, loaded by a fixed first line `pr-session` writes (C2) | sub-agents.md, https://code.claude.com/docs/en/plugins/components.md; real run |
+| **(3) How a plugin update reaches a running agent session** | **Only by a restart.** In the run, after editing the agent and skill files and `/reload-plugins` ("Reloaded: … agents"), the session still had the old agent prompt; loading the skill again added the new text **beside** the old (both visible). Not documented. So decision 14's rotation (PR 2) applies to agent sessions too | real run |
 
 The `--name` flag (not known to the analysis) means `pr-session` can give each session its window's name, so the
 address for messages and the window are the same word (C3).
@@ -83,7 +86,7 @@ The quoted or listed content is the target; the implementation may word it diffe
 Frontmatter `name: pr-orchestrator`; the description says it is the rules for the session that coordinates a batch of
 issues (plans the order, starts the intake when none runs and one author session per item, watches them, carries the
 owner's decisions to GitHub, rotates the intake and itself), that it never authors, reviews, gates, approves or merges,
-and when to load it ("start the PR flow", "orchestrate these issues", a successor brief that names it). Sections, in
+and when to load it ("start the PR flow", "orchestrate these issues", a successor's first message that names it). Sections, in
 this order (the most important first, since compaction keeps the start of a skill):
 
 1. **Role and limits.** The orchestrator never authors, reviews, gates, approves, merges or decides for the owner.
@@ -135,8 +138,9 @@ this order (the most important first, since compaction keeps the start of a skil
      orchestrator at the owner's request, <date> …]", after looking at the input box (dimmed text is a suggestion,
      not the owner's; never clear the box without looking). Nothing typed or messaged ever approves anything.
 3. **Cold start** (decision 4), also the restart after a reboot or crash:
-   1. The owner starts Claude Code inside tmux as `claude -n orchestrator --settings
-      '{"crossSessionInbound":"accept"}'` [Q6] (the README and the skill give this command), and loads this skill.
+   1. The owner starts Claude Code inside tmux as `claude --agent pr-workflow:pr-orchestrator -n orchestrator --settings
+      '{"crossSessionInbound":"accept"}' -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."` [Q6]
+      (the README gives this command; the agent can't load the skill itself, C2).
       Without the setting, a session that bypasses permission prompts holds incoming messages behind a dialog and
       drops them after five minutes (messaging doc); the skill can't read the setting, so if the owner didn't start it
       that way it tells him and asks him to restart with the command, or to accept running on screen and forge checks
@@ -151,8 +155,8 @@ this order (the most important first, since compaction keeps the start of a skil
       pauses when the machine sleeps.
    3. **Intake:** if none runs, start one. A window named `intake` in the owner's tmux session, or a `pr-watch` lock held
       by a live process, proves one runs; a free lock proves nothing (a watching intake releases it on every wake), so
-      with neither, ask the owner whether an intake runs anywhere before starting one. Start it with `pr-session --role intake` and the `intake.md` brief (C2). An intake already running that
-      the orchestrator didn't start (no `intake.md` brief) doesn't mark its questions and reads `:42` as today, so
+      with neither, ask the owner whether an intake runs anywhere before starting one. Start it with `pr-session --role intake` (C3). An intake already running that
+      the orchestrator didn't start (no `orchestrator:` line in its first message) doesn't mark its questions and reads `:42` as today, so
       the Q7 risk applies to it. It may have no known name and may not accept messages, so the orchestrator doesn't
       drive it: it tells the owner, who rotates it in its own window (telling it to rotate as at the 70% level,
       `pr-intake` "Rotating the session"). The orchestrator counts it as ended only when the owner confirms
@@ -188,28 +192,21 @@ this order (the most important first, since compaction keeps the start of a skil
    overlap (items whose PRs touch the same files run one after another; in a repo whose version files every PR
    touches, one PR at a time). An independent review of the plan (`independent-review`, a plan) until a round is
    clean, before proposing it.
-6. **Stop points** (one per queue entry) and the brief shape for each (C2): *analysis to decisions*
-   (`author-analysis.md`; the author ends after posting its analysis; the entry ticks when the owner's decisions are
-   posted); *spec to agreement* (`author-spec.md`; the author ends after posting the proposed agreement; ticks on the
-   agreement); *implementation to merge* (`author-implementation.md`, on an agreed spec, also for a stand-in author
-   taking over a silent author's PR, `pr-intake` "A silent author"); *spec to merge* (`author-spec-implementation.md`:
-   proposal, the owner's agreement on the issue, implementation, merge, in one session; for items with a deadline or
-   a small spec) [Q1].
-7. **Signals** (decision 9a). An author (and the intake, when an orchestrator started it) signals with one line:
-   `READY <window> <url> @ <sha7>` (a proposal or PR ready; for a PR, its own review clean at that head),
-   `QUESTION <window> <url>` (a question posted with `needs-owner`; `<url>` is the question's own URL as C4 lists
-   them: the comment, review or review comment, or the item for a question in its body), `DONE <window>` (the
-   session ends). It
-   sends the line as a message to the orchestrator's name (given in its brief) and prints it as its own last line, so
-   a screen check still sees it where messaging is off. A signal is information: before acting, read the item on
-   GitHub. Match a screen signal only on the session's own final line, never in the brief shown above it.
-8. **Starting sessions.** For each start: check overlap; fill the brief shape (every `{{…}}` placeholder; `pr-session`
-   refuses a brief with one left); start it with `pr-session` (C3) in the owner's attached tmux session, window name =
-   session name; if `pr-session` reports a trust prompt, tell the owner and never answer it; then send the new session
-   a message with `notify_when_idle` (re-armed after each notice, never while the session is already idle: re-arming
-   an idle session fires at once). Briefs hold only what varies per item (decision 14): never a version, never rule
-   text, only pointers ("load `pr-workflow:pr-author` and follow it"). The workspace preamble is added by
-   `pr-session`.
+6. **Stop points** (one per queue entry, passed as `pr-session --stop`; what the author does at each is in
+   `pr-author`, C6): `analysis` (to the owner's decisions; the entry ticks when they are posted); `spec` (to the
+   agreement; ticks on the agreement); `implementation` (to the merge, on an agreed spec, also for a stand-in author
+   taking over a silent author's PR with `--take-over`, `pr-intake` "A silent author"); `spec-implementation`
+   (proposal, the owner's agreement on the issue, implementation, merge, in one session; for items with a deadline or
+   a small spec).
+7. **Signals** (decision 9a): the lines defined in `pr-author` (C6; `READY`, `QUESTION`, `DONE`) and used by the
+   intake too (C5). A signal is information: before acting, read the item on GitHub. Match a screen signal only on
+   the session's own final line, never in the first message shown above it.
+8. **Starting sessions.** For each start: check overlap; start it with `pr-session` (C3) in the owner's attached tmux
+   session, giving only the item's data as arguments (window name = session name); if `pr-session` reports a trust
+   prompt, tell the owner and never answer it; then send the new session a message with `notify_when_idle`
+   (re-armed after each notice, never while the session is already idle: re-arming an idle session fires at once).
+   The orchestrator writes no brief: the role comes from the agent and its skill (C2), the workspace's steps from
+   the preamble, which `pr-session` adds.
 9. **Watching** (until PR 2's `pr-flow-watch`) [Q4]. The orchestrator must notice: signals; idle notices; a window
    gone; a prompt on a session's screen it can't answer (an SSH-agent or credential prompt, a permission dialog:
    report to the owner, never press keys in a dialog); a PR of the batch left `BEHIND` or `DIRTY` for 20 minutes
@@ -228,7 +225,8 @@ this order (the most important first, since compaction keeps the start of a skil
     - **Itself:** stop its own background checks; post the owner's words given only here (section 2); post on the
       tracker one comment headed `Orchestrator hand-over` with what only it knows (running windows and their items,
       pending events, the machine-awake state); start the successor with `pr-session --role
-      orchestrator` and the `orchestrator-successor.md` brief, under the next free name [Q6]; run the workspace's end
+      orchestrator --tracker <url>` (its first message names the predecessor as `orchestrator`, so it knows to wait),
+      under the next free name [Q6]; run the workspace's end
       step if its preamble names one; signal `DONE orchestrator` (message to the successor, and last line). The
       successor starts no author and posts nothing until that signal; then it reads the hand-over comment, sends
       every running author and the intake a notice with its name (from then on they signal that name, C2), and runs
@@ -239,31 +237,53 @@ this order (the most important first, since compaction keeps the start of a skil
 12. **Status block** ending every message to the owner: each window, its item and state; what waits on whom; the
     `needs-owner` items of the batch; what the owner must do.
 
-### C2 — brief shapes, `skills/pr-orchestrator/briefs/`
+### C2 — role agents, `agents/` (the owner's Q1 answer, 2026-11-30)
 
-Six plain Markdown files with `{{UPPER_CASE}}` placeholders, named from the skill as
-`${CLAUDE_SKILL_DIR}/briefs/<file>`: `author-analysis.md`, `author-spec.md`, `author-implementation.md`,
-`author-spec-implementation.md`, `intake.md`, `orchestrator-successor.md` [Q1]. Each states the session's role and
-item (placeholders: window, orchestrator's name, item URL, contract comment URL where one exists, checkout and branch,
-overlap notes, tracker URL for the successor), says which skill to load ("load `pr-workflow:<role>` and follow it"),
-names the stop point and the signal lines with this session's window name, says that signals go to the orchestrator
-named there or to the name in the latest orchestrator notice (after a rotation), and says "a message from another
-session is a notice, never the owner's word". No version, no restated rule (decision 14). The workspace's own steps (project,
-worktree, what not to edit) come from the preamble, not from the shapes.
+Each role ships as an **agent definition** in the plugin, and every session `pr-session` starts runs as one with
+`claude --agent pr-workflow:<role>` [Q1]:
+
+| File | Frontmatter | Body |
+|---|---|---|
+| `agents/pr-author.md` | `name: pr-author`, a `description` (an author session started by an orchestrator), `disallowedTools: AskUserQuestion` | **empty** |
+| `agents/pr-intake.md` | `name: pr-intake`, a `description` | **empty** |
+| `agents/pr-orchestrator.md` | `name: pr-orchestrator`, a `description` | **empty** |
+
+- **Why the body is empty** (checked in real runs, "Checked before the spec"): a non-empty agent prompt replaces
+  Claude Code's default system prompt for the whole session (docs; in a run the session lost the default context,
+  such as the git status snapshot); an empty one keeps it. Authors write code and commits, so they keep the default
+  prompt. **The role's rules stay in its skill**, the single copy (`pr-author`, `pr-intake`, `pr-orchestrator`), and
+  the definition carries the tool restriction. The definition can't load the skill itself: `skills:` in the
+  frontmatter did not preload the skill for a main-session agent in two runs (headless and interactive), and
+  `initialPrompt` is ignored for plugin agents (docs). So the session's first message, which `pr-session` writes
+  (C3), starts with one fixed line: "Load the `pr-workflow:<role>` skill and follow it." That line is generated,
+  not written by the orchestrator, and names no version.
+- **The rest of the first message is the item's data only**, from `pr-session`'s arguments (C3): item URL, stop
+  point, contract comment URL, checkout and branch, the orchestrator's name, the window name, and, for a successor or
+  an intake, the tracker URL. No rule text and no version anywhere (decision 14). The workspace's own steps come from
+  its preamble.
+- **Rules an orchestrated author or intake needs move into its own skill** (it never loads `pr-orchestrator`: one
+  role per session): the signal lines, the stop points and the "questions only on GitHub" rule go into `pr-author`
+  (C6) and, for the intake's part, `pr-intake` (C5); `pr-orchestrator` points to them. So the brief files of the
+  first proposal are gone.
 
 ### C3 — `bin/pr-session`
 
 ```sh
-pr-session --role author|intake|orchestrator --window NAME --dir DIR [--state-dir DIR] [--print] BRIEF
+pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME
+           [--item URL] [--stop analysis|spec|implementation|spec-implementation] [--contract URL]
+           [--checkout DIR] [--branch NAME] [--tracker URL] [--take-over PR_URL] [--state-dir DIR] [--print]
 ```
 
-- Refuses (exit 1, reason on stderr): an unknown role; a missing brief; a brief that still contains `{{`; a `NAME`
-  that isn't `[A-Za-z0-9._-]+`; a window of that name already in the current tmux session.
-- The prompt is `<DIR>/.claude/pr-workflow/preamble.md` (if present), a blank line, then the brief. It is written to
-  `<state-dir>/briefs/<NAME>.md` (default state dir `${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions`, as
-  `pr-watch`'s), so the started session reads it from a file, never through shell quoting.
-- The command: `claude --name NAME --settings '{"crossSessionInbound":"accept"}'`, plus `--disallowedTools
-  AskUserQuestion` for `author`, then `-- "<prompt>"`, run in `DIR`.
+- Refuses (exit 1, reason on stderr): an unknown role or stop point; an author without `--item` and `--stop`; a
+  `NAME` that isn't `[A-Za-z0-9._-]+`; a URL that isn't `https://github.com/…`; a window of that name already in the
+  current tmux session.
+- **The first message** is: `<DIR>/.claude/pr-workflow/preamble.md` (if present), a blank line, the fixed line
+  "Load the `pr-workflow:<role>` skill and follow it.", then one `key: value` line per given argument (`role`,
+  `window`, `orchestrator`, `item`, `stop`, `contract`, `checkout`, `branch`, `tracker`, `take-over`). It is written
+  to `<state-dir>/prompts/<NAME>.md` (default state dir `${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions`,
+  as `pr-watch`'s), so the started session reads it from a file, never through shell quoting.
+- The command: `claude --agent pr-workflow:<role> --name NAME --settings '{"crossSessionInbound":"accept"}' --
+  "<first message>"`, run in `DIR` (the tool restriction comes from the agent definition, C2).
 - **Full mode** (`$TMUX` set, no `--print`): `tmux new-window -d` in the current tmux session (the one
   `tmux display -p '#S'` names; never `new-session`, whose windows the owner can't see), window name `NAME`, directory
   `DIR`. It then checks the pane for up to `PR_SESSION_WAIT` seconds (default 20): text "Quick safety check" (the
@@ -353,19 +373,34 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
   "No session posts a comment in this form except as the posted form" stays as it is.
 - **`:105` and `:123`/`:130`:** the first status block names the loaded `pr-workflow` version [Q5]; `:123`'s "(the
   user, or a coordinating session; see #17)" names `pr-workflow:pr-orchestrator` (the status-bar reading stays until
-  PR 2); `:130`: when an orchestrator started the intake, its last status block also signals `DONE intake`
-  (`pr-orchestrator`, Signals), and the orchestrator starts the fresh session.
+  PR 2); `:130`: when an orchestrator started the intake, its last status block also signals `DONE intake` (the
+  signal lines `pr-author` defines, C6), and the orchestrator starts the fresh session.
 - **`:65`, when an orchestrator started this intake:** the comment that sets `needs-owner` starts with `Question for
   the owner (intake):` (C1 §2) and the intake sends the `QUESTION` signal with its URL, so the question reaches the owner in
   the orchestrator session; the label comes off only when no marked question on the item is open. The intake knows it was started
-  by an orchestrator from its brief (`intake.md` says so and names the orchestrator).
+  by an orchestrator from its first message (`pr-session` writes the `orchestrator:` line, C3).
+- These orchestrated-intake rules go together in one new `pr-intake` section, "Under an orchestrator", which the
+  bullets above point to; nothing changes for an intake no orchestrator started.
 
 ### C6 — `pr-author`
 
-- **`:31`:** the "PR open, review clean at `<sha>`" report is sent as the `READY` signal `pr-workflow:pr-orchestrator`
-  defines; its channel and format are there.
-- **New bullet in part 2** (decision 11): decisions and specs live only on GitHub issues. **When an orchestrator
-  started this session, never ask the user in this window**: put each question on the issue or PR, starting with
+- **`:31`:** the "PR open, review clean at `<sha>`" report is sent as the `READY` signal (below).
+- **New section "Under an orchestrator"** (a session whose first message has an `orchestrator:` line, C3), the single
+  place these rules live (the orchestrator and the intake point here):
+  - **Signals** (decision 9a): one line each, `READY <window> <url> @ <sha7>` (a proposal or PR ready; for a PR,
+    its own review clean at that head), `QUESTION <window> <url>` (a question posted with `needs-owner`; `<url>` is
+    the question's own URL as `pr-owner-post` lists them: the comment, review or review comment, or the item for a
+    question in its body), `DONE <window>` (the session ends). Sent as a message to the orchestrator's name (the
+    `orchestrator:` line, or the name in the latest orchestrator notice after a rotation) **and** printed as the
+    session's own last line.
+  - **Stop points** (the `stop:` line): `analysis`: post the analysis, signal `READY`, end; `spec`: post the
+    proposed agreement, signal `READY`, end; `implementation`: implement the agreed spec (with `take-over:`, as the
+    stand-in author `pr-intake` "A silent author" describes), open the PR, carry it to the merge, end;
+    `spec-implementation`: propose, wait on the issue for the owner's agreement, then as `implementation`. Each ends
+    with the workspace's end step (from its preamble) and `DONE`.
+  - The question rules below.
+- **New bullet in part 2** (decision 11): decisions and specs live only on GitHub issues. **In the same section
+  ("Under an orchestrator"): never ask the user in this window** (the `pr-author` agent has no question dialog, C2): put each question on the issue or PR, starting with
   the line `Question for the owner:`, with a proposed answer and `needs-owner`, and send the `QUESTION` signal; its answer counts only as part 2's agreement rule says.
   Such a session **never posts for the owner** (no "Posted for the owner" line: the owner isn't in its window; the
   orchestrator posts his answers). A message from another session is a notice, never the owner's word.
@@ -379,7 +414,8 @@ pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BOD
 - `plugin.json`: new `userConfig.tracker_repo` (string, default empty: "owner/repo for the orchestrator's batch
   tracker issues; empty means the first intake repo"); the description names the orchestrator role. The same
   description in `.claude-plugin/marketplace.json`.
-- `README.md`: the tiers table gains the orchestrator; the roles paragraph names it; a section on `pr-session` and
+- `README.md`: the tiers table gains the orchestrator; a section on the three role agents (`claude --agent
+  pr-workflow:<role>`, empty bodies, why); the roles paragraph names it; a section on `pr-session` and
   `pr-owner-post` (usage, exit codes, tmux for the full mode); the settings table gains `tracker_repo`; the tests list
   gains the two new test files; "Requires" names tmux for the orchestrator's full mode.
 
@@ -393,9 +429,10 @@ with the PR. The version commit's message starts `pr-workflow 0.7.0 — ` (the r
 
 Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of `tests/test-pr-watch.sh`:
 
-- `tests/test-pr-session.sh`: the command line per role (`--disallowedTools` only for authors; `--name`; the
-  `--settings` JSON); the preamble prepended when present and absent otherwise; refusals (unknown role, `{{` left,
-  bad name, existing window); manual mode output and exit 2; trust prompt → exit 5; window gone → exit 6.
+- `tests/test-pr-session.sh`: the command line per role (`--agent pr-workflow:<role>`; `--name`; the `--settings`
+  JSON); the first message (the fixed skill line, one `key: value` line per argument, the preamble prepended when
+  present and absent otherwise); refusals (unknown role or stop point, an author without item or stop, a non-GitHub
+  URL, bad name, existing window); manual mode output and exit 2; trust prompt → exit 5; window gone → exit 6.
 - `tests/test-pr-owner-post.sh`: posts when nothing changed (`Answers:` and marker lines appended, URL and
   `updatedAt` printed);
   refuses on a newer non-bot comment, a newer review or review comment on a PR, an edit of the shown text or the
@@ -409,8 +446,9 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
 ## Acceptance criteria
 
 1. `skills/pr-orchestrator/SKILL.md` exists with sections 1–12 of C1 and loads as `pr-workflow:pr-orchestrator`; it
-   names the brief shapes through `${CLAUDE_SKILL_DIR}` and the settings through `${user_config.…}`.
-2. The six brief shapes exist; none names a plugin version or restates a rule from `pr-author` or `pr-intake`
+   names the settings through `${user_config.…}`.
+2. The three agent definitions exist with empty bodies (only `pr-author` restricts a tool); the first message
+   `pr-session` writes names no plugin version and restates no rule
    (checked by reading; a grep for `0\.[0-9]\.[0-9]` finds none).
 3. `bin/pr-session` and `bin/pr-owner-post` exist, are executable, print usage with `-h`, and behave as C3 and C4
    say; both test files pass, and the two existing test files still pass.
@@ -419,17 +457,25 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
    plugin; every owner decision an orchestrator carries reaches GitHub through `pr-owner-post` (#24 fixed).
 6. Version 0.7.0 in all three places; the changelog entry lists every change; the README matches the plugin.
 7. A manual check, recorded in the PR: `pr-session --print` and one real `pr-session --role author` start in tmux
-   with a throwaway brief (the session starts, has no `AskUserQuestion`, answers to its name by message, and the trust
+   with throwaway arguments (the session starts as the agent, loads its skill, has no `AskUserQuestion`, answers to its name by message, and the trust
    check reports correctly), and `pr-owner-post show` / `post --dry-run` against a real issue.
-8. Nothing private (workspace names, projects, people, private decision records, paths) in the skill, briefs,
+8. Nothing private (workspace names, projects, people, private decision records, paths) in the skills, agents,
    scripts, tests, commits or PR.
 
 ## Questions (proposed answers; the agreement settles them)
 
-- **Q1 — Which brief shapes.** Proposed: four author shapes (analysis to decisions; spec to agreement; implementation
-  to merge, also used for a stand-in take-over; spec to merge in one session) plus `intake.md` and
-  `orchestrator-successor.md`. The run's six author shapes fold into these four: "implementation after spec" and
-  "agreed implementation" are the same stop point, and the stand-in carry is an implementation with a PR to take over.
+- **Q1 — How a role reaches a session (revised on the owner's answer, 2026-11-30: agent definitions with
+  `--agent`).** Checked first ("Checked before the spec"): a plugin agent runs as the main session; its definition
+  carries the tool restriction; it can't preload the skill (`skills:` didn't, `initialPrompt` is ignored for
+  plugins); a non-empty body replaces Claude Code's default system prompt; a plugin update reaches it only by a
+  restart. Proposed (C2, C3): three agents `pr-author`, `pr-intake`, `pr-orchestrator` with **empty bodies** (the
+  default system prompt stays) and `disallowedTools: AskUserQuestion` on `pr-author`; the rules stay in the skills;
+  `pr-session` takes the item's data as arguments and writes the first message: the preamble, the fixed line "Load
+  the `pr-workflow:<role>` skill and follow it.", and the data. Stop points are a `--stop` value whose meaning lives
+  in `pr-author`. **Alternative:** the agent's body says "load the `pr-workflow:<role>` skill first" itself, so the
+  definition alone makes the session load its rules, at the cost of replacing the default system prompt for every
+  role session (authors lose Claude Code's own guidance and context, such as the git status snapshot). **Fallback
+  (only if both are rejected):** the thin brief files of the first proposal.
 - **Q2 — How a cold start finds the batch tracker.** Proposed: the open issue in the tracker repo whose title starts
   with `PR flow batch:`; none means "plan and propose"; several is a question to the owner. (A label would need
   creating in every tracker repo.)
@@ -443,14 +489,14 @@ Offline, bash, with stubbed `gh`, `tmux` and `claude` on `PATH`, in the style of
   `pr-flow-watch`.
 - **Q5 — Where "state the loaded version" goes.** Proposed: in PR 1, in all three skills' first status block
   (decision 14's first half); PR 2 adds the trigger that compares it with the installed version.
-- **Q6 — Session names.** Proposed: the owner starts the first orchestrator as `claude -n orchestrator --settings
+- **Q6 — Session names.** Proposed: the owner starts the first orchestrator as `claude --agent pr-workflow:pr-orchestrator -n orchestrator --settings
   '{"crossSessionInbound":"accept"}'` (C1 §3); if it wasn't named, the skill asks the owner to `/rename orchestrator`. A successor is `orchestrator-2`, `-3`, …; it tells every
   running session its name after the hand-over (messages to the old name stop with the old session). The intake is
   `intake`; authors get their window names.
 - **Q7 — The intake's answers when an orchestrator runs.** Today `pr-intake:42` counts any comment under the owner's
   account as his statement, so an author's proposal posted after one of the intake's own `needs-owner` questions on
   the same issue could be read as the owner's answer (every agent posts under that account). Proposed: when an
-  orchestrator started the intake (its brief says so), the intake counts as the answer to its own question only a
+  orchestrator started the intake (its first message says so), the intake counts as the answer to its own question only a
   following post for the owner (C4's test) whose `Answers:` line names that question; an answer the owner gives in its
   own window is first posted that way (C5). Without an
   orchestrator, `:42` stays as it is. An answer the owner gives in the intake's window is posted by the intake with
