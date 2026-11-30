@@ -83,11 +83,12 @@ after it, a new bullet:
 >   session memory or decision logs. If the tracker can't be read (an API error, a link that doesn't resolve), the
 >   check hasn't passed: say so, as for an open hold.
 > - **Recording the evidence** [Q6]: the intake **never edits the tracker's body** (no ticks, no notes). When a
->   check finds checklist items cleared that the intake hasn't yet recorded as cleared, it posts one comment on the
->   tracker listing each of them, quoted, with its evidence (a link, a head SHA, a status); when an item it recorded
->   as cleared no longer holds, the next such comment says so. These comments are records, not clearances: every
->   check judges every item again. The intake never adds, removes or rewrites a hold, and never closes or reopens the
->   tracker.
+>   check finds checklist items cleared that aren't yet recorded as cleared, or items recorded as cleared that no
+>   longer hold, it posts one comment on the tracker that starts with the line `Hold evidence (intake):` and lists
+>   each of them, quoted, with its evidence (a link, a head SHA, a status) or why it no longer holds. An item's
+>   recorded state is what the latest comment in that form says about it. Native "blocked by" links get no such
+>   comment: their closed state is the evidence. These comments are records, not clearances: every check judges every
+>   item again. The intake never adds, removes or rewrites a hold, and never closes or reopens the tracker.
 > - **The report:** when a tracker is linked, every report names it and lists each hold, cleared, overridden or
 >   open; with every hold cleared, the ready report says "no open holds"; with no tracker linked, it says "no holds
 >   recorded", which is not a blocker; with an open hold, it says "held for …" naming each open hold, not "ready".
@@ -188,8 +189,11 @@ not part of this spec.
 
 - C1 goes in a new bullet after the release-PR bullet, not inside it, so #25's text stays untouched (the analysis
   placed it "beside the bot-PR check, in the same bullet"; a separate bullet keeps both readable).
-- One evidence comment per check, listing only items not yet recorded as cleared (and items recorded as cleared that
-  no longer hold), rather than a comment per item or per check: the tracker's history stays short.
+- At most one evidence comment per check, listing only changes (items newly cleared, or recorded as cleared and no
+  longer holding), rather than a comment per item or a full list every check: the tracker's history stays short.
+- The comment's fixed first line `Hold evidence (intake):` marks it as the intake's record, so a fresh session can
+  rebuild what is recorded from GitHub (every agent posts under the owner's account); native links get no evidence
+  comment.
 - An override belongs to its "merge it": it holds at that "merge it"'s head, overrides at the same head add up, and a
   new head ends them (as Q4 ties a stopped "merge it" to its head); the merge comment names the overridden holds.
 - A status block may repeat the result of a hold check made in the same wake, with its time, rather than run a new
@@ -338,3 +342,11 @@ not part of this spec.
 rewritten for evidence comments (no body edits: the ticking bullet, the compare step, the read-only rule and the
 merge comment's unticked items are gone); C3's "Settings" addition dropped; C4, calls and acceptance criteria
 rewritten; the questions section now records the answers.
+
+**Review 16** — full read @ `b466ac1` (commit `5d42f52`) · 2026-11-30
+- Findings: 0 blocker, 1 should-fix → fixed: a reversal alone triggers an evidence comment (C1 and the call agree);
+  rejected: none; dropped: none
+- Builder questions: 2 → my calls within the answer: a fixed first line marks the intake's evidence comments and
+  "recorded" is the latest such comment's word on an item; native links get none
+- Verified true: Q1–Q5 match the proposals the owner agreed; Q6's alternative implemented with nothing of the dropped
+  proposal left; line refs; no private content
