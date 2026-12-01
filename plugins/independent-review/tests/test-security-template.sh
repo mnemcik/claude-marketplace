@@ -46,6 +46,9 @@ grep -qF 'never a reproduction or an exploit' "$tpl" && ok || no "security brief
 grep -qF 'review by reading only, and run nothing from the checkout' "$tpl" && ok || no "security brief lacks the no-container line"
 
 grep -qF 'keep single quotes out of it' "$tpl" && ok || no "security brief lacks the single-quote rule"
+grep -qF 'GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C {{CHECKOUT_PATH}} -c core.hooksPath=/dev/null' "$tpl" && ok || no "security brief lacks hardened git"
+grep -qF 'run every `git` command on the checkout hardened' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks hardened git rule"
+grep -qF 'dependencies not available' "$tpl" && ok || no "security brief lacks the missing-dependencies wording"
 grep -qF -- '- [security lens: behaviour not confirmed by running: <why>]' "$here/skills/independent-review/SKILL.md" && ok || no "SKILL.md coverage-block line differs from pr-intake's key string"
 grep -qF 'security lens: behaviour not confirmed by running' "$here/../pr-workflow/skills/pr-intake/SKILL.md" && ok || no "pr-intake doesn't key on the coverage line"
 
