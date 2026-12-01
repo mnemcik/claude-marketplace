@@ -1,6 +1,6 @@
 {
   "name": "mnemcik",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Personal Claude Code plugin marketplace — custom skills and MCP plugins.",
   "owner": {
     "name": "Matus Nemcik"
@@ -21,14 +21,26 @@
     {
       "name": "analysis",
       "source": "./plugins/analysis",
-      "description": "Pick up one backlog item with a decision-ready analysis: validated problem, cited evidence, one recommendation with alternatives, an independent review, every open decision listed. Never implements.",
-      "version": "0.3.1"
+      "description": "The unreviewed part of an analysis: one backlog item turned into a draft (validated problem, cited evidence, one recommendation with alternatives, every open decision listed), ending at ready for review. For a reviewed analysis, use verified-analysis. Never implements.",
+      "version": "0.4.0"
+    },
+    {
+      "name": "verified-analysis",
+      "source": "./plugins/verified-analysis",
+      "description": "Pick up one backlog item with a reviewed, decision-ready analysis: the analysis skill's draft, an independent review until a round is clean, every open decision listed for the owner. Never implements.",
+      "version": "0.1.0"
     },
     {
       "name": "pr-workflow",
       "source": "./plugins/pr-workflow",
       "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
       "version": "0.7.0"
+    },
+    {
+      "name": "assignment-workflow",
+      "source": "./plugins/assignment-workflow",
+      "description": "Bundle for workspaces that install the pr-workflow cg extension: installs and enables verified-analysis (with analysis), independent-review and triage. No skills of its own.",
+      "version": "0.1.0"
     }
   ]
 }

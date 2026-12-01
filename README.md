@@ -7,9 +7,11 @@ Personal plugin marketplace for custom Claude Code skills and MCP plugins.
 | Plugin | Skill | Description |
 |---|---|---|
 | `triage` | `/triage` | Iteratively process a list of items one by one — PR review comments, code review findings, analysis results, or any batch of decisions |
-| `analysis` | `/analysis` | Pick up one backlog item with a decision-ready analysis: validated problem, cited evidence, a recommendation with alternatives, an independent review and every open decision listed. Never implements |
+| `verified-analysis` | `/verified-analysis` | Pick up one backlog item with a **reviewed**, decision-ready analysis: runs `analysis`, then `independent-review` until a round is clean, and lists every open decision. Never implements |
+| `analysis` | `/analysis` | The unreviewed part: a draft analysis (validated problem, cited evidence, a recommendation with alternatives, every open decision listed), ending at ready for review. Use `/verified-analysis` for a reviewed one |
 | `pr-workflow` | `pr-workflow:pr-author`, `pr-workflow:pr-intake`, `pr-workflow:pr-orchestrator` | Rules for agents working on issues and pull requests (author role, maintainer intake, an orchestrator that starts and watches their sessions, one actor per step), configured per repo, with a reminder hook |
 | `independent-review` | `/independent-review` | Independent, fresh-context review of a PR, branch, design or document, with a pinned version, validated findings, a coverage record and delta re-review |
+| `assignment-workflow` | — (a bundle) | For workspaces with the `pr-workflow` cg extension: installs and enables `verified-analysis`, `analysis`, `independent-review` and `triage` through plugin dependencies |
 
 `wrap` was removed on 2026-10-02: it ships with [consigliere](https://github.com/mnemcik/consigliere) (`cg init` installs it, `cg sync` keeps it current).
 
@@ -49,7 +51,9 @@ After adding the marketplace, enable plugins in settings:
   "enabledPlugins": {
     "triage@mnemcik": true,
     "independent-review@mnemcik": true,
-    "analysis@mnemcik": true
+    "analysis@mnemcik": true,
+    "verified-analysis@mnemcik": true,
+    "assignment-workflow@mnemcik": true
   }
 }
 ```

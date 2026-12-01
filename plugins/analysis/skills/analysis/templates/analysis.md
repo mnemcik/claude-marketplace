@@ -2,7 +2,7 @@
 title: "Analysis — {{TITLE}}"
 created: {{YYYY-MM-DD}}
 item: "{{ITEM}}"  # idea path, issue URL or key, or "pasted"
-size: full
+depth: full
 verdict: pending review  # proceed | needs clarification | don't proceed
 {{CG_FIELDS}}
 ---

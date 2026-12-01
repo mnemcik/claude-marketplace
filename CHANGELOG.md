@@ -10,6 +10,10 @@ All notable changes to plugins in this marketplace are documented here, per plug
 
 ## marketplace (manifest-level housekeeping)
 
+### 2.2.0 — 2026-12-01 — verified-analysis and assignment-workflow added
+
+- **Added:** the `verified-analysis` and `assignment-workflow` plugins to `plugins[]`. Top-level `version` bumped `2.1.0 → 2.2.0` for the manifest shape change. ([#12](https://github.com/mnemcik/claude-marketplace/issues/12))
+
 ### 2.1.0 — 2026-11-17 — pr-workflow added
 
 - **Added:** the `pr-workflow` plugin to `plugins[]`. Top-level `version` bumped `2.0.0 → 2.1.0` for the manifest shape change.
@@ -46,6 +50,14 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## analysis
 
+### 0.4.0 — 2026-12-01 — the unreviewed part (breaking)
+
+- **Migration:** install `verified-analysis` for a reviewed analysis. Update `analysis` to 0.4.0 first (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins` in the session), then `/plugin install verified-analysis@mnemcik`: installing doesn't upgrade a dependency that is already installed, and `verified-analysis` doesn't load next to `analysis` 0.3.x. Updating `analysis` alone leaves you with the unreviewed draft.
+- **Changed (breaking):** `analysis` is now a part. It ends at a new step 5, *Ready for review*: the draft with `verdict: pending review`, its path and content hash, the draft verdict, the open decisions and "not reviewed". The review, present, record and hand-off steps (old steps 5–8) moved to the new `verified-analysis` plugin.
+- **Changed (breaking):** only the explicit `/analysis` command reaches it; the natural-language triggers ("analyse this issue", "pick up <item>", …) moved to `verified-analysis`, the reviewed one (`/verified-analysis`).
+- **Changed (breaking):** "Sizes" (Short / Full) is renamed "Depth", and the template's frontmatter field `size:` is now `depth:`.
+- **Removed:** the dependency on `independent-review`. ([#12](https://github.com/mnemcik/claude-marketplace/issues/12))
+
 ### 0.3.1 — 2026-11-21 — public-release clean-up
 
 - **Changed:** `authority:` check only where records carry it; install commands use `plugin@marketplace`.
@@ -68,6 +80,25 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
   - **Review:** runs `independent-review` in caller mode, with delta rounds until clean, stopping after round 3.
   - **Consigliere-aware:** detects a cg workspace by `.cg.json` from the item's location and writes to the project's files; elsewhere asks once per repo where to save.
 - **Requires:** the `independent-review` plugin.
+
+---
+
+## verified-analysis
+
+### 0.1.0 — 2026-12-01 — first release
+
+- **Added:** a reviewed, decision-ready analysis as a composition: runs `analysis` to a draft, reviews it with `independent-review` in caller mode until a round is clean, presents the verdict and every open decision, records the owner's answers and proposes the hand-off. Takes the natural-language triggers `analysis` had.
+- **Requires:** `analysis` 0.4.0 or newer and `independent-review`, declared as plugin `dependencies` (installed and enabled with it). ([#12](https://github.com/mnemcik/claude-marketplace/issues/12))
+
+---
+
+## assignment-workflow
+
+### 0.1.0 — 2026-12-01 — first release
+
+- **Added:** a bundle with no skills of its own, for workspaces that install the `pr-workflow` cg extension: its `dependencies` install and enable `verified-analysis` (with `analysis`), `independent-review` and `triage`. ([#12](https://github.com/mnemcik/claude-marketplace/issues/12))
+
+---
 
 ## independent-review
 
