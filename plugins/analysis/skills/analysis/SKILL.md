@@ -1,6 +1,6 @@
 ---
 name: analysis
-description: The unreviewed part of an analysis. It turns one backlog item (an idea file, a GitHub or Jira issue, a pasted problem) into a draft analysis (validated problem, cited evidence, one recommendation with credible alternatives, every open decision listed) and stops at "ready for review" without reviewing, presenting or implementing anything. Use only on the explicit "/analysis" command or when another skill calls it. For a reviewed analysis ("analyse this idea", "analyse this issue", "prepare an analysis of …", "pick up <backlog item>") use `verified-analysis` instead.
+description: The unreviewed part of an analysis. It turns one backlog item (an idea file, a GitHub or Jira issue, a pasted problem) into a draft analysis (validated problem, cited evidence, one recommendation with credible alternatives, its acceptance criteria and change size, every open decision listed; for an item that changes a repo, written into the item's folder in that repo) and stops at "ready for review" without reviewing, presenting or implementing anything. Use only on the explicit "/analysis" command or when another skill calls it. For a reviewed analysis ("analyse this idea", "analyse this issue", "prepare an analysis of …", "pick up <backlog item>") use `verified-analysis` instead.
 user-invocable: true
 ---
 
@@ -10,6 +10,7 @@ Turns one backlog item into a **draft analysis, ready for review**:
 - the problem restated;
 - what's true today, with evidence;
 - a recommended solution plus any credible alternatives;
+- the recommended option's acceptance criteria and its change size (S / M / L);
 - every decision left for the owner.
 
 **It is the unreviewed part.** It runs no review, presents no recommendation as reviewed, and never starts implementing: no code edits, no issue comments, no tickets. It ends at step 5, *Ready for review*. The `verified-analysis` skill (plugin `verified-analysis` from the same marketplace) runs this skill, has the draft independently reviewed, presents it and records the owner's decisions; use it for a reviewed analysis.
@@ -35,7 +36,7 @@ Propose a depth in step 0. The owner can override it.
 | When | One decision and no load-bearing assumption | Anything else |
 | Steps | 0–5, inline | All, with an analysis document |
 | Evidence (step 3) | Citations for load-bearing claims | Same |
-| Draft (step 5) | The analysis text saved to a scratch file (`<scratchpad>/analysis/<slug>.md`), so a review can pin it | The analysis document ([template](templates/analysis.md)) |
+| Draft (step 5) | The analysis text saved to a scratch file (`<scratchpad>/analysis/<slug>.md`), so a review can pin it. **A repo item:** its `analysis.md` in the item's folder instead, in the short form (the template's sections that apply, one decision) | The analysis document ([template](templates/analysis.md)) |
 | **Move up to full** | As soon as a second open decision or a load-bearing assumption appears | — |
 
 ## Where the output goes
@@ -46,12 +47,31 @@ These are the analysis's homes. This skill writes only the draft (the document, 
   - **Full:** use the matching project, or propose one and create it through the workspace's project-creation workflow once the owner agrees. The document goes in `projects/<slug>/analysis.md` (`analysis-<topic>.md` when the project has several), decisions in `decisions.md`, and a line in `log.md`.
   - **Short analysis of an idea** while the idea is `exploring`: in the idea file's Notes. No project needed.
 - **Outside cg:** ask once per repo where to save a full analysis (default `docs/analysis/YYYY-MM-DD-<slug>.md`), and remember the answer for the rest of the conversation only. A short analysis stays in the conversation; its decisions are listed in the final message when they are recorded.
+- **A repo item** (below): its `analysis.md` in the item's folder in that repo, at either depth, in a cg workspace too. This replaces the locations above for that item.
 - **On the source** (an issue or Jira comment): never by this skill. `verified-analysis` posts there only when the owner asks: it is outward-facing, and an issue thread is a poor home for a long, revised analysis.
+
+## A repo item
+
+**An item that changes a repo** is an issue in that repo's tracker, or any item the owner says changes a given repo. Ideas and workspace projects keep the locations above.
+
+- **The folder:** `specs/<tracker>-<id>-<slug>/analysis.md`, on the item's branch, which has the same name as the folder. Tracker prefixes: `gh` (GitHub), `fj` (Forgejo), and for a Jira key the lower-cased key itself (`proj-123-<slug>`). If the branch exists, use it and its slug; otherwise create it from the default branch, with a short slug from the item's title.
+- **The checkout:** a checkout of that repo, never the workspace the session runs in. If there is none, ask.
+- **Everything the analysis records lives in `analysis.md`:** the open decisions, the Q→A log, the review's coverage blocks and the owner's answers. In a cg workspace the workspace keeps only a link to it and whatever log line its own rules ask for.
+- **Written for that repo's readers:** the evidence is the repo's files, its issues and PRs, and public sources. Private context (another workspace's records, unpublished decisions, people, employers, internal systems) is never cited. Where it matters to the recommendation, it becomes a question to the owner in **Open decisions**, phrased without the private detail.
+- **Private-context check:** re-read the whole document against this checklist and fix what it finds:
+  - names of private workspaces, projects and people;
+  - paths outside the repo;
+  - links that need a login the repo's readers don't have;
+  - identifiers from private records, such as decision numbers;
+  - anything quoted from a source that isn't public.
+
+  It runs in step 5 on the draft's current content, and again after any change to the document, before it is first published (pushed, posted or shared). The result is reported, never written into the document (writing it would change the hash it names): `Private-context check: passed at <content hash>`. Publishing needs a passed check on the document's current content hash. The same check applies to any other draft before it is published.
+- **This skill writes the file and never commits or pushes it.** Publishing is `verified-analysis`'s, on the owner's go.
 
 ## Step 0 — Intake
 
 1. Read the item in full: the idea file, the issue with its comments, or the pasted text.
-2. Resolve the workspace (above). In cg, settle the project and worktree as the workspace's rules require before writing anything.
+2. Resolve the workspace (above). In cg, settle the project and worktree as the workspace's rules require before writing anything. For a repo item, also find the repo's checkout and the item's branch (above).
 3. **Restate the problem** in two or three sentences: the observable behaviour or gap, and who it affects.
 4. **State whether it's a "whether" or a "how" item.** A hunch or "should we …" settles *whether* before any *how*. State the classification; don't ask for it.
 5. **Propose the depth** (Short or Full) with one line of why.
@@ -75,7 +95,7 @@ These are the analysis's homes. This skill writes only the draft (the document, 
 **Validity verdict:**
 - **valid** → continue;
 - **partly valid** → restate the real problem and continue with that;
-- **not valid** → skip step 4 and go to step 5 with the draft verdict "don't proceed" and the evidence. Propose a closing reply for the source in the draft; never post it.
+- **not valid** → skip step 4 (so there are no acceptance criteria, and the change size line reads `none: not valid`) and go to step 5 with the draft verdict "don't proceed" and the evidence. Propose a closing reply for the source in the draft; never post it.
 
 Effort is proportional. A clear-cut case takes a few lines, but the verdict is always stated.
 
@@ -100,17 +120,27 @@ Effort is proportional. A clear-cut case takes a few lines, but the verdict is a
 - An option that adopts a third-party tool also carries its **durability facts**, each with a source: who owns it, licence, hosted or self-hosted, cost on the owner's plan, and the exit path if the vendor changes terms.
 - The runner-up gets **"wins instead if …"**.
 - Then the **hidden-constraints check**: reversibility, failure mid-operation, data and compliance, security, performance, dependencies, operations, and who else is affected.
+- **Acceptance criteria** for the recommended option: WHEN / THEN scenarios, one per behaviour, each checkable by a test or a stated manual check. For a bug, also the **current**, **expected** and **unchanged** behaviour (what must keep working). These are the proposed criteria: a spec written later takes them over and is authoritative from then on, and the analysis isn't kept in sync after that.
+- **Change size** of the recommended option, with one line of why:
+  - **S:** a few lines, no new behaviour beyond the criteria, easy to undo;
+  - **M:** one milestone, one review can cover it;
+  - **L:** several milestones, or new behaviour across components.
 
-For a full analysis, write the document now from [templates/analysis.md](templates/analysis.md), so a review has a file to pin. Leave `verdict` as `pending review`.
+  When the item already carries an estimate (from triage), the line says "confirmed" or "proposed change from <estimate>". Never edit the tracker's size field.
+
+For a full analysis, or any analysis of a repo item, write the document now from [templates/analysis.md](templates/analysis.md), so a review has a file to pin. Leave `verdict` as `pending review`.
 
 ## Step 5 — Ready for review
 
 The last step. Nothing is reviewed, presented as reviewed, or recorded as decided here.
 
-1. **Write the draft:** the analysis document (full), or the scratch file (short), with `verdict: pending review`. Leave the `Review` and `Verdict` sections as the template has them: the review's coverage and the final verdict are written by whoever reviews and presents the draft.
+1. **Write the draft:** the analysis document (full, or a repo item at either depth), or the scratch file (short, other items), with `verdict: pending review`. Leave the `Review` and `Verdict` sections as the template has them: the review's coverage and the final verdict are written by whoever reviews and presents the draft.
 2. **Report**, then end:
    - the draft's path and its content hash (`git hash-object <path>`);
    - the draft verdict (proceed / needs clarification / don't proceed) and its validity verdict;
+   - the change size line;
+   - Short depth: the acceptance criteria, inline (a repo item also has them in its `analysis.md`);
+   - for a repo item: `Private-context check: passed at <content hash>`, run on the draft's current content (fix what it finds first, then hash);
    - the open decisions, in a table (decision, recommended answer, status);
    - the line *"Not reviewed: for a reviewed analysis use `verified-analysis` (install it if it's missing)."*
 
@@ -119,7 +149,9 @@ When `verified-analysis` called this skill, it takes over from here. Run alone, 
 ## Never
 
 - Implement, edit code, or open a PR during the analysis.
-- Post to the source issue or ticket.
+- Post to the source issue or ticket, or commit or push the analysis.
+- Cite private context in a repo item's analysis.
+- Edit the tracker's size field.
 - Present a draft as reviewed.
 - Turn an assumption into a decision stated as fact.
 - Ask what the sources already answer.

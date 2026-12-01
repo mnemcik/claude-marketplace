@@ -1,5 +1,5 @@
 {
   "name": "analysis",
-  "version": "0.4.0",
-  "description": "The unreviewed part of an analysis: one backlog item turned into a draft with a validated problem, cited evidence, one recommendation with credible alternatives and every open decision listed, ending at ready for review. For a reviewed analysis, use verified-analysis. Never implements."
+  "version": "0.5.0",
+  "description": "The unreviewed part of an analysis: one backlog item turned into a draft with a validated problem, cited evidence, one recommendation with credible alternatives, acceptance criteria, a change size and every open decision listed (a repo item's analysis goes in its folder in that repo), ending at ready for review. For a reviewed analysis, use verified-analysis. Never implements."
 }

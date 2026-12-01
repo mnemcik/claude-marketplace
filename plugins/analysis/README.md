@@ -12,13 +12,15 @@ The unreviewed part of an analysis: one backlog item turned into a draft, ready 
 - **Validates the item** before anything else: does the problem exist, is the expected behaviour right, is it still current, is it the right problem. A report is a claim, not evidence.
 - **Gathers evidence:** every load-bearing claim cited or tagged as an assumption with a confidence; time-sensitive external claims checked at the source.
 - **Recommends one option**, with 0–3 credible alternatives, each with its trade-off, when it's the wrong choice and its rabbit holes, plus a hidden-constraints check.
-- **Stops at ready for review:** reports the draft's path and content hash, the draft verdict and the open decisions, marked "not reviewed". It reviews nothing, presents nothing as reviewed and never implements.
+- **Proposes acceptance criteria** for the recommended option (WHEN / THEN scenarios; for a bug also current, expected and unchanged behaviour) and a **change size** (S / M / L) with one line of why.
+- **Stops at ready for review:** reports the draft's path and content hash, the draft verdict, the change size and the open decisions (and, for a repo item, the private-context check's result), marked "not reviewed". It reviews nothing, presents nothing as reviewed and never implements.
 
 **Depth:** short (one decision, inline, with a scratch file a review can pin) or full (an analysis document from `templates/analysis.md`).
 
 **Where the output goes:**
+- **An item that changes a repo** (an issue in its tracker, or an item the owner says changes it), since 0.5.0: `specs/<tracker>-<id>-<slug>/analysis.md` on the item's branch in a checkout of that repo, at either depth, written for that repo's readers (no private context cited), with a private-context check before it is first published. This skill only writes the file; `verified-analysis` commits and pushes it on the owner's go.
 - In a [Consigliere](https://github.com/mnemcik/consigliere) workspace (detected by `.cg.json`): the project's `analysis.md` (full). The decisions, log line and a short analysis's place in the idea file's Notes are written when the decisions are recorded (`verified-analysis`).
-- Elsewhere: asks once per repo (default `docs/analysis/YYYY-MM-DD-<slug>.md`).
+- Elsewhere: for a full analysis, asks once per repo (default `docs/analysis/YYYY-MM-DD-<slug>.md`).
 - Never on the source issue.
 
 **Requires:** nothing.
