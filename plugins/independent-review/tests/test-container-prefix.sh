@@ -65,8 +65,8 @@ cat > "$t/bin2-podman" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$*" >> "$STUB_LOG"
 if [ "$1" = run ]; then
-  # find the snapshot from the -v <work>:/src mount and remove it, as the skill's cleanup does
-  prev=""; for a in "$@"; do if [ "$prev" = -v ] && [ "${a%:/src}" != "$a" ]; then rm -rf "${a%:/src}"; fi; prev=$a; done
+  # find the snapshot from the --mount type=bind,source=<work>,target=/src option and remove it, as the skill's cleanup does
+  prev=""; for a in "$@"; do if [ "$prev" = --mount ]; then src=${a#*source=}; rm -rf "${src%%,*}"; fi; prev=$a; done
 fi
 exit 0
 STUB
@@ -75,6 +75,16 @@ mkdir -p "$t/bin2"; mv "$t/bin2-podman" "$t/bin2/podman"; chmod +x "$t/bin2/podm
 env PATH="$t/bin2:$PATH" STUB_LOG="$t/log4" TMPDIR="$t/tmp" bash "$script" "$t/src" img true true >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok || no "removed snapshot: exit $rc, want 2"
 [ "$(grep -c '^run ' "$t/log4")" = 1 ] && ok || no "test phase started after the snapshot was removed"
+
+# The snapshot is mounted with --mount type=bind (refused for a missing source), never -v.
+grep -Eq -- '--mount type=bind,source=[^ ,]+,target=/src' "$t/log1" && ok || no "snapshot not mounted with --mount type=bind"
+grep -Eq -- ' -v [^ ]+:/src' "$t/log1" && no "snapshot mounted with -v" || ok
+# A TMPDIR with a comma would break the --mount option: refused before any container.
+mkdir -p "$t/a,b"; : > "$t/log5"
+env PATH="$t/bin:$PATH" STUB_LOG="$t/log5" TMPDIR="$t/a,b" bash "$script" "$t/src" img true true >/dev/null 2>&1; rc=$?
+[ "$rc" = 2 ] && ok || no "comma in TMPDIR: exit $rc, want 2"
+grep -q '^run ' "$t/log5" && no "comma in TMPDIR still ran a container" || ok
+[ -z "$(ls -A "$t/a,b")" ] && ok || no "comma in TMPDIR left files"
 
 echo "container-prefix tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
