@@ -63,7 +63,7 @@ In this order:
 - the review's **owner's findings** and **open owner's builder questions** (returned even on a clean round; list them in the decision table);
 - a last review round that isn't `clean`.
 
-A not-valid item ("don't proceed") is presented with its evidence and the closing reply the analysis proposed; it is posted only when the owner asks.
+A not-valid item (validity verdict "not valid") is presented with its evidence and the closing reply the analysis proposed; it is posted only when the owner asks.
 
 For a full analysis, give a short summary and the document's path; don't paste the whole document.
 
