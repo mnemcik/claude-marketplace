@@ -15,8 +15,7 @@
 # (exit 2, naming each cause) when, since the show: a newer comment, review or
 # review comment exists from a non-bot account (created in or after the shown
 # comment's second; for a shown body, the token's second; a shown review comment's
-# own review counts only if submitted in or after the show's second and it is not
-# an empty-bodied COMMENTED review); the shown text or the item's body was edited
+# own review counts unless it is an empty-bodied COMMENTED review); the shown text or the item's body was edited
 # in or after the show's second; the token's time is in the future; the body names a commit (7-40 hex characters, at least one a-f) that
 # the shown text doesn't; or the body already has an `Answers:` or "Posted for
 # the owner" line. --ack accepts one newer comment that is itself a post for the
@@ -169,12 +168,11 @@ case "$cmd" in
     # 1: newer comments from non-bot accounts.
     since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
     # Same-second times count as newer (timestamps are whole seconds). A shown review comment's own review is always
-    # submitted after the comment was written, so it is judged against the show instead: newer only if it was
-    # submitted at or after the show and is not a plain COMMENTED review with an empty body (which only published the
-    # comment); a body or an approval or change request submitted since is new to the owner.
+    # submitted after the comment was written; it isn't newer only when it is a COMMENTED review with an empty body
+    # (it only published the comment). In any other state, or with a body, it counts (the owner's decision on #32, W4).
     newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg t0 "$t0" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
       '.[] | select(.type != "Bot" and .created_at >= $s and .node_id != $sid)
-           | select(.kind != "review" or .id != $prr or (.created_at >= $t0 and (.state != "COMMENTED" or (.body | test("\\S")))))')
+           | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))')
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
     eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$(printf '%s' "$shown" | jq -r .node_id)" "${ids[@]+"${ids[@]}"}") || exit 1

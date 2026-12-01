@@ -157,9 +157,9 @@ check "show takes a review-comment question URL" 0 $rc "$out" "token: o/r#5:revi
 out=$("$BASH" "$op" show o/r 5 review-comment:30 2>&1); rc=$?
 check "show prints the review comment's own review" 0 $rc "$out" "its review: COMMENTED, submitted 2026-11-30T10:05:00Z"
 check "show prints that review's body" 0 $rc "$out" "the review summary"
-sed -i.bak -e 's/"state":"COMMENTED"/"state":"APPROVED"/' -e 's/10:05:00Z/11:30:00Z/' "$FIX/repos_o_r_pulls_5_reviews.json"
+sed -i.bak 's/"state":"COMMENTED"/"state":"APPROVED"/' "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
-check "its own review with an approval, submitted after the show, counts as newer even with an empty body" 2 $rc "$out" "newer review by owner"
+check "its own review with an approval counts as newer, even with an empty body and before the show (W4)" 2 $rc "$out" "newer review by owner"
 setup false; add_comment 11 owner User 2026-11-30T10:30:00Z "x"
 out=$(post --token "o/r#5:body@2026-11-30T11:00:00Z" --said "$tmp/date.md"); rc=$?
 check "shown body: comments before the show don't count" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/issues/5"
@@ -182,7 +182,7 @@ setup true
 echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","pull_request_review_id":21,"body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
 echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"summary written with the question","state":"COMMENTED","submitted_at":"2026-11-30T10:05:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
-check "its own review with a body, submitted before the show, isn't newer" 0 $rc "$out" "posted:"
+check "its own review with a body counts as newer, even if submitted before the show (W4)" 2 $rc "$out" "newer review by owner"
 
 # Token and show checks.
 setup false
