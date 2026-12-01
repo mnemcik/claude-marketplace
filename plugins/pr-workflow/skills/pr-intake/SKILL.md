@@ -143,7 +143,7 @@ These apply when this session's first message has an `orchestrator:` line (an in
 <!-- signals -->
 **Signals** (one line each, sent as a message to the orchestrator's session name and printed as the session's own last line):
 - `READY <window> <url> @ <sha7>`: a proposal or PR is ready (for a PR, the session's own review is clean at that head).
-- `QUESTION <window> <url>`: a question was posted with `needs-owner` (or, from the intake, in a comment on a draft security advisory, which carries no label); `<url>` is the question's own URL (the comment, review or review comment, or the item for a question in its body).
+- `QUESTION <window> <url>`: a question was posted with `needs-owner`; `<url>` is the question's own URL (the comment, review or review comment, or the item for a question in its body).
 - `DONE <window>`: the session ends.
 <!-- /signals -->
 
