@@ -102,7 +102,7 @@ Read the template from this skill's directory: `templates/code.md`, `templates/d
 8. **Remove the checkouts, the containers and the scratch areas, always**, even if a reviewer failed or stalled:
    - `git -C <repo> worktree remove --force <path>` for each checkout, then `git -C <repo> worktree prune`;
    - every container whose name starts with `ir-ct-<runid>-` (the trailing `-` matches both reviewers' containers and no other run's): list the names with `<runtime> ps -a --format '{{.Names}}'` (`podman` if installed, else `docker`, as the script picks), match the prefix in the shell (the runtimes' name filters differ), and run `<runtime> rm -f` on each. A command a reviewer started can outlive the reviewer's run (a Bash command that reaches its timeout moves to the background, and a background subagent's commands keep running after its final response), so the script's own cleanup isn't enough. Record any container removed here in the coverage block;
-   - then `rm -rf` the run's scratch areas, and sweep the `ir-ct-<runid>-` prefix once more: a reviewer's command still in its prepare phase can start its test container after the first sweep.
+   - then `rm -rf` the run's scratch areas, and sweep the `ir-ct-<runid>-` prefix once more: a reviewer's command still in its prepare phase could have started its test container after the first sweep (`container-test.sh` starts no test phase once its snapshot, in the removed scratch area, is gone).
 
 **File:** start the Agent tool with `subagent_type: "independent-review:doc-reviewer"` and the brief, in the background, and wait for it. With `--split-lenses`, start one reviewer per lens, each with the same brief narrowed to its lens.
 
@@ -147,6 +147,7 @@ Write one coverage block per round:
 - Reviewers: <code-reviewer | doc-reviewer> (<lenses>)[; code-reviewer (security, container)][; /code-review <level> | /code-review not run: <why>]
 - Tests (<host | container | ci>): <command → result> | not run: <why>
 - [security lens: behaviour not confirmed by running: <why>]
+- [security lens: not applicable to a file target]
 - [Cleanup: reviewer wrote in its checkout: <paths>; containers removed: <names>]
 - Findings: <b> blocker, <s> should-fix, <n> nit → fixed: <…> (in <sha>); owner's: <…>; rejected: <…> (<reason>); dropped in validation: <…> (<reason>)
 - Builder questions: <a> answered, <m> minor (my call: <…>), <o> owner's: <…>

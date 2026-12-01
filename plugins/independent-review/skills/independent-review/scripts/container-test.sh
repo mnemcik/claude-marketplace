@@ -119,6 +119,9 @@ phase() {
 echo "== prepare (network on, project code must not run): $prepare"
 phase "${common[@]}" -v "$vol:$cache" "$image" sh -c "$prepare"
 
+# The caller may have removed this run's scratch area (and with it the snapshot)
+# while the prepare phase ran: start no further container then.
+[ -d "$work" ] || { echo "container-test: snapshot gone (run cleaned up); not starting the test phase" >&2; exit 2; }
 echo "== test (network off, cache read-only): $test"
 set +e
 phase "${common[@]}" --network=none -v "$vol:$cache:ro" "$image" sh -c "$test"

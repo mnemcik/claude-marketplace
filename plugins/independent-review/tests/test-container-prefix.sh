@@ -60,5 +60,21 @@ for loc in $(locale -a 2>/dev/null | grep -Ei '^(en_US|C)\.utf-?8$'); do
   done
 done
 
+# A scratch area removed during the prepare phase: the test phase never starts.
+cat > "$t/bin2-podman" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB_LOG"
+if [ "$1" = run ]; then
+  # find the snapshot from the -v <work>:/src mount and remove it, as the skill's cleanup does
+  prev=""; for a in "$@"; do if [ "$prev" = -v ] && [ "${a%:/src}" != "$a" ]; then rm -rf "${a%:/src}"; fi; prev=$a; done
+fi
+exit 0
+STUB
+mkdir -p "$t/bin2"; mv "$t/bin2-podman" "$t/bin2/podman"; chmod +x "$t/bin2/podman"
+: > "$t/log4"
+env PATH="$t/bin2:$PATH" STUB_LOG="$t/log4" TMPDIR="$t/tmp" bash "$script" "$t/src" img true true >/dev/null 2>&1; rc=$?
+[ "$rc" = 2 ] && ok || no "removed snapshot: exit $rc, want 2"
+[ "$(grep -c '^run ' "$t/log4")" = 1 ] && ok || no "test phase started after the snapshot was removed"
+
 echo "container-prefix tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
