@@ -1,0 +1,261 @@
+#!/bin/bash
+# pr-owner-post — post the owner's answer on an issue or PR, only if nothing on the
+# item changed since the owner was shown the question. Part of the pr-workflow
+# plugin (skills pr-workflow:pr-orchestrator and pr-workflow:pr-intake).
+#
+# Usage:
+#   pr-owner-post show OWNER/REPO NUMBER SHOWN
+#   pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE
+#
+# SHOWN is `body`, `comment:<id>`, `review:<id>`, `review-comment:<id>`, a bare
+# comment id, or the question's GitHub URL (#issuecomment-…, #pullrequestreview-…,
+# #discussion_r…, or no anchor for the body).
+#
+# `show` prints the shown text with its times and a token line. `post` refuses
+# (exit 2, naming each cause) when, since the show: a newer comment, review or
+# review comment exists from a non-bot account (created in or after the shown
+# comment's second; for a shown body, the token's second; a shown review comment's
+# own review counts unless it is an empty-bodied COMMENTED review; the other
+# inline comments of the shown review, or of the shown comment's review, which
+# `show` prints, don't count if they existed at the show, but an edit of one in or
+# after the show's second does); the shown text or the item's body was edited
+# in or after the show's second; the token's time is in the future; the body names a commit (7-40 hex characters, at least one a-f) that
+# the shown text doesn't; or the body already has an `Answers:` or "Posted for
+# the owner" line. --ack accepts one newer comment that is itself a post for the
+# owner (by the owner's account, last two lines `Answers: <url>` and the marker,
+# unquoted and never edited). On success it appends `Answers: <shown url>` and the
+# marker line, posts, and prints the comment URL and the item's updatedAt. It
+# never adds or removes labels.
+#
+# Exit codes: 0 posted (or checked, with --dry-run) / shown; 1 usage or API error;
+# 2 refused.
+
+set -u
+export LC_ALL=C
+die() { echo "pr-owner-post: $*" >&2; exit 1; }
+M_AGREED='Posted for the owner; agreed in session.'
+M_SAID='Posted for the owner; said in session.'
+command -v jq >/dev/null || die "needs jq"
+
+# kind:id from a SHOWN argument; sets repo/num too when given a URL.
+parse_shown() {
+  local s=$1
+  case "$s" in
+    body|comment:*|review:*|review-comment:*) echo "$s" ;;
+    *[!0-9]*)
+      local u=${s#https://github.com/}
+      [ "$u" != "$s" ] || die "SHOWN must be body, comment:<id>, review:<id>, review-comment:<id> or a GitHub URL"
+      local anchor=""; case "$u" in *'#'*) anchor=${u#*#}; u=${u%%#*} ;; esac
+      local r n; r=$(printf '%s' "$u" | cut -d/ -f1-2); n=$(printf '%s' "$u" | cut -d/ -f4)
+      [ -z "${repo:-}" ] || [ "$(lower "$repo")" = "$(lower "$r")" ] || die "URL is on $r, not $repo"
+      [ -z "${num:-}" ] || [ "$num" = "$n" ] || die "URL is on #$n, not #$num"
+      case "$anchor" in
+        '') echo body ;;
+        issuecomment-*) echo "comment:${anchor#issuecomment-}" ;;
+        pullrequestreview-*) echo "review:${anchor#pullrequestreview-}" ;;
+        discussion_r*) echo "review-comment:${anchor#discussion_r}" ;;
+        *) die "unknown anchor #$anchor" ;;
+      esac ;;
+    *) echo "comment:$s" ;;
+  esac
+}
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# The item as JSON: {title, html_url, body, created_at, updated_at, node_id, user, pr}.
+get_item() {
+  gh api "repos/$repo/issues/$num" --jq '{title, html_url, body: (.body // ""), created_at, updated_at, node_id, user: .user.login, pr: (.pull_request != null)}' \
+    || die "can't read $repo#$num"
+}
+# The shown thing as JSON: {kind, html_url, body, created_at, node_id, user}.
+get_shown() { # $1 = kind:id, $2 = item json
+  local k=${1%%:*} id=${1#*:}
+  case "$k" in
+    body) printf '%s' "$2" | jq --arg n "$num" '{kind:"body", html_url, body, created_at, node_id, user, on:$n}' ;;
+    comment) gh api "repos/$repo/issues/comments/$id" --jq '{kind:"comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login, on: (.issue_url | split("/") | last)}' ;;
+    review) gh api "repos/$repo/pulls/$num/reviews/$id" --jq '{kind:"review", html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, on: (.pull_request_url | split("/") | last)}' ;;
+    review-comment) gh api "repos/$repo/pulls/comments/$id" --jq '{kind:"review-comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login, on: (.pull_request_url | split("/") | last), review: .pull_request_review_id}' ;;
+  esac || die "can't read $1 on $repo#$num"
+}
+# The review a shown review or review comment belongs to (its inline comments are its siblings), or empty.
+group_of() { # $1 = kind:id, $2 = shown json
+  case "$1" in review:*) echo "${1#*:}" ;; *) printf '%s' "$2" | jq -r '.review // empty' ;; esac
+}
+# The shown thing must be on this item (a comment id names any comment in the repo).
+on_item() { # $1 = shown json
+  [ "$(printf '%s' "$1" | jq -r .on)" = "$num" ] || die "the shown $(printf '%s' "$1" | jq -r .kind) is on #$(printf '%s' "$1" | jq -r .on), not on #$num"
+}
+check_target() { # repo, number and SHOWN id are well formed
+  case "$repo$num$1" in *[[:cntrl:]]*) die "an argument contains a control character" ;; esac
+  printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "bad OWNER/REPO $repo"
+  case "$num" in ''|*[!0-9]*) die "bad NUMBER $num" ;; esac
+  case "$1" in body) ;; *:*) case "${1#*:}" in ''|*[!0-9]*) die "bad id in $1" ;; esac ;; *) die "bad SHOWN $1" ;; esac
+}
+# lastEditedAt for node ids (one per line in, "id edited-or-null" out).
+edited() {
+  local q='query($ids:[ID!]!){nodes(ids:$ids){... on Issue{id lastEditedAt} ... on PullRequest{id lastEditedAt} ... on IssueComment{id lastEditedAt} ... on PullRequestReview{id lastEditedAt} ... on PullRequestReviewComment{id lastEditedAt}}}'
+  local a=() i n=0
+  for i in "$@"; do   # GitHub takes at most 100 ids per call
+    a+=(-f "ids[]=$i"); n=$((n+1))
+    if [ "$n" -eq 100 ]; then
+      gh api graphql -f query="$q" "${a[@]}" --jq '.data.nodes[] | "\(.id) \(.lastEditedAt // "null")"' || die "can't read edit times"
+      a=(); n=0
+    fi
+  done
+  if [ "$n" -gt 0 ]; then
+    gh api graphql -f query="$q" "${a[@]}" --jq '.data.nodes[] | "\(.id) \(.lastEditedAt // "null")"' || die "can't read edit times"
+  fi
+}
+# Every comment, review and review comment on the item, as a JSON array.
+get_all() { # $1 = item json
+  local ic rv rc
+  ic=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {kind:"comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type}') || die "can't list comments"
+  if [ "$(printf '%s' "$1" | jq -r .pr)" = true ]; then
+    rv=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | {kind:"review", id, html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, type: .user.type, state}') || die "can't list reviews"
+    rc=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {kind:"review-comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type, review: .pull_request_review_id}') || die "can't list review comments"
+  else rv="" rc=""; fi
+  printf '%s\n%s\n%s\n' "$ic" "$rv" "$rc" | jq -s '[.[] | select(. != null)]'
+}
+# Normalised last two lines of a text (CRLF to LF, trailing spaces and blank lines dropped).
+last2() { printf '%s' "$1" | tr -d '\r' | sed 's/[[:space:]]*$//' | awk 'NF{last=NR} {l[NR]=$0} END{if(last>=2)print l[last-1]; if(last>=1)print l[last]}'; }
+is_owner_post() { # $1 body, $2 author, $3 owner login, $4 lastEditedAt
+  [ "$2" = "$3" ] && [ "$4" = null ] || return 1
+  local t a m; t=$(last2 "$1"); a=$(printf '%s\n' "$t" | sed -n 1p); m=$(printf '%s\n' "$t" | sed -n 2p)
+  printf '%s' "$a" | grep -Eq '^Answers: https://github\.com/[^[:space:]]+$' && { [ "$m" = "$M_AGREED" ] || [ "$m" = "$M_SAID" ]; }
+}
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case "$cmd" in
+  show)
+    [ $# = 3 ] || die "usage: pr-owner-post show OWNER/REPO NUMBER SHOWN"
+    repo=$1 num=$2
+    sk=$(parse_shown "$3") || exit 1
+    check_target "$sk"
+    item=$(get_item) || exit 1
+    shown=$(get_shown "$sk" "$item") || exit 1
+    on_item "$shown"
+    ed=$(edited "$(printf '%s' "$shown" | jq -r .node_id)") || exit 1
+    ed=$(printf '%s\n' "$ed" | awk '{print $2}')
+    now=$(jq -nr 'now | todate')
+    printf '%s' "$item" | jq -r '"\(.title)\n\(.html_url)"'
+    printf '%s' "$shown" | jq -r --arg ed "$ed" '"shown: \(.kind) \(.html_url)\nby \(.user), created \(.created_at) (\(((now - (.created_at|fromdateiso8601))/3600*10|floor)/10) h ago), last edited \($ed)\n----\n\(.body)\n----"' \
+      || die "can't show it (a review still pending has no submitted time)"
+    # A review comment's own review was written with it: show its state and body too.
+    prr=$(printf '%s' "$shown" | jq -r '.review // empty')
+    if [ -n "$prr" ]; then
+      gh api "repos/$repo/pulls/$num/reviews/$prr" --jq '"its review: \(.state)\(if .submitted_at then ", submitted " + .submitted_at else "" end)\n\(.body // "")\n----"' \
+        || die "can't read the review $prr this comment belongs to"
+    fi
+    # The other inline comments of the same review were written with it: show them too (post exempts exactly these).
+    grp=$(group_of "$sk" "$shown")
+    if [ -n "$grp" ]; then
+      sibs=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {html_url, body: (.body // ""), created_at, node_id, user: .user.login, review: .pull_request_review_id}') \
+        || die "can't list the other comments of review $grp"
+      printf '%s\n' "$sibs" | jq -rs --argjson g "$grp" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" \
+        '.[] | select(.review == $g and .node_id != $sid) | "same review: \(.html_url) by \(.user), \(.created_at)\n\(.body)\n----"' \
+        || die "can't show the other comments of review $grp"
+    fi
+    echo "token: $repo#$num:$sk@$now"
+    ;;
+  post)
+    token="" marker="" dry=0 acks=() body=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --token) [ $# -ge 2 ] || die "--token needs a value"; token=$2; shift 2 ;;
+        --agreed) marker=$M_AGREED; shift ;;
+        --said) marker=$M_SAID; shift ;;
+        --ack) [ $# -ge 2 ] || die "--ack needs a value"; acks+=("$2"); shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        -*) die "unknown option $1" ;;
+        *) [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift ;;
+      esac
+    done
+    [ -n "$token" ] && [ -n "$marker" ] && [ -n "$body" ] || die "usage: pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE"
+    [ -f "$body" ] || die "no body file $body"
+    case "$token" in *[[:cntrl:]]*) die "bad token" ;; esac
+    # token = OWNER/REPO#N:KIND[:ID]@TIME
+    repo=${token%%#*}; rest=${token#*#}; num=${rest%%:*}; rest=${rest#*:}; sk=${rest%@*}; t0=${rest##*@}
+    case "$num" in ''|*[!0-9]*) die "bad token" ;; esac
+    printf '%s' "$t0" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$' || die "bad token time"
+    [[ "$t0" > "$(jq -nr 'now | todate')" ]] && die "token time $t0 is in the future"
+    sk=$(parse_shown "$sk") || exit 1
+    check_target "$sk"
+    text=$(cat "$body")
+    owner=$(gh api user --jq .login) || die "can't read the authenticated login"
+    item=$(get_item) || exit 1
+    shown=$(get_shown "$sk" "$item") || exit 1
+    on_item "$shown"
+    all=$(get_all "$item") || exit 1
+    causes=()
+    # 4: the script adds these lines itself.
+    if printf '%s\n' "$text" | grep -Eq '^[[:space:]]*Answers:' || printf '%s' "$text" | grep -q 'Posted for the owner'; then
+      causes+=("the body already has an Answers: or \"Posted for the owner\" line (the script adds them)")
+    fi
+    # 1: newer comments from non-bot accounts.
+    since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
+    # Same-second times count as newer (timestamps are whole seconds). A shown review comment's own review is always
+    # submitted after the comment was written; it isn't newer only when it is a COMMENTED review with an empty body
+    # (it only published the comment). In any other state, or with a body, it counts (the owner's decision on #32, W4).
+    # The shown review's (or review comment's) siblings, the other inline comments of the same review, are shown by
+    # `show`; those that existed at the show aren't newer, but an edit of one at or after the show counts (below).
+    grp=$(group_of "$sk" "$shown"); gj=${grp:-null}
+    sid=$(printf '%s' "$shown" | jq -r .node_id)
+    sibs=$(printf '%s' "$all" | jq -r --argjson g "$gj" --arg sid "$sid" --arg t0 "$t0" '.[] | select($g != null and .kind == "review-comment" and .review == $g and .node_id != $sid and .created_at < $t0) | .node_id')
+    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$sid" --arg t0 "$t0" --argjson g "$gj" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
+      '.[] | select(.type != "Bot" and .created_at >= $s and .node_id != $sid)
+           | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))
+           | select($g == null or .kind != "review-comment" or .review != $g or .created_at >= $t0)')
+    ids=()
+    while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
+    sib=(); while IFS= read -r x; do [ -n "$x" ] && sib+=("$x"); done <<< "$sibs"
+    eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$sid" "${ids[@]+"${ids[@]}"}" "${sib[@]+"${sib[@]}"}") || exit 1
+    ed_of() { printf '%s\n' "$eds" | awk -v id="$1" '$1==id{print $2; exit}'; }
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
+      cid=$(printf '%s' "$c" | jq -r '"\(.kind):\(.id)"'); url=$(printf '%s' "$c" | jq -r .html_url)
+      acked=0
+      for a in "${acks[@]+"${acks[@]}"}"; do
+        ak=$(parse_shown "$a") || exit 1
+        [ "$ak" = "$cid" ] || continue
+        if is_owner_post "$(printf '%s' "$c" | jq -r .body)" "$(printf '%s' "$c" | jq -r .user)" "$owner" "$(ed_of "$(printf '%s' "$c" | jq -r .node_id)")"; then
+          acked=1; echo "acknowledged: $url"
+        else
+          causes+=("--ack $a is not a post for the owner (owner's account, last two lines Answers: + marker, never edited): $url")
+          acked=2
+        fi
+      done
+      [ "$acked" = 0 ] && causes+=("newer $(printf '%s' "$c" | jq -r '.kind + " by " + .user + " at " + .created_at'): $url")
+    done <<< "$newer"
+    for a in "${acks[@]+"${acks[@]}"}"; do
+      ak=$(parse_shown "$a") || exit 1
+      printf '%s' "$newer" | jq -e --arg k "${ak%%:*}" --arg i "${ak#*:}" 'select(.kind == $k and (.id|tostring) == $i)' >/dev/null \
+        || causes+=("--ack $a names no newer comment on the item")
+    done
+    # 2: edits since the show.
+    ie=$(ed_of "$(printf '%s' "$item" | jq -r .node_id)"); se=$(ed_of "$(printf '%s' "$shown" | jq -r .node_id)")
+    [ "$ie" != null ] && [ -n "$ie" ] && ! [[ "$ie" < "$t0" ]] && causes+=("the item's body was edited at $ie, at or after the show ($t0)")
+    [ "$sk" != body ] && [ "$se" != null ] && [ -n "$se" ] && ! [[ "$se" < "$t0" ]] && causes+=("the shown text was edited at $se, at or after the show ($t0)")
+    for x in "${sib[@]+"${sib[@]}"}"; do
+      xe=$(ed_of "$x")
+      [ "$xe" != null ] && [ -n "$xe" ] && ! [[ "$xe" < "$t0" ]] && causes+=("a comment of the same review was edited at $xe, at or after the show ($t0): $(printf '%s' "$all" | jq -r --arg n "$x" '.[] | select(.node_id == $n) | .html_url')")
+    done
+    # 3: commits the shown text doesn't name.
+    stext=$(printf '%s' "$shown" | jq -r .body | tr '[:upper:]' '[:lower:]')
+    for h in $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]' | grep -oE '\b[0-9a-f]{7,40}\b' | grep '[a-f]' | sort -u); do
+      printf '%s' "$stext" | grep -q "${h:0:7}" || causes+=("the body names $h, which the shown text doesn't")
+    done
+    if [ ${#causes[@]} -gt 0 ]; then
+      echo "REFUSED: $repo#$num changed since the owner was shown $(printf '%s' "$shown" | jq -r .html_url):"
+      printf '  - %s\n' "${causes[@]}"
+      exit 2
+    fi
+    surl=$(printf '%s' "$shown" | jq -r .html_url)
+    final=$(printf '%s\n\nAnswers: %s\n%s' "$text" "$surl" "$marker")   # $(...) already dropped trailing newlines
+    if [ "$dry" = 1 ]; then echo "OK (dry run): would post on $repo#$num:"; printf '%s\n' "$final"; exit 0; fi
+    url=$(jq -n --arg b "$final" '{body:$b}' | gh api --method POST "repos/$repo/issues/$num/comments" --input - --jq .html_url) || die "posting failed"
+    upd=$(gh api "repos/$repo/issues/$num" --jq .updated_at) || die "posted ($url), but can't read updatedAt"
+    echo "posted: $url"
+    echo "updatedAt: $upd"
+    ;;
+  -h|--help|'') sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; [ -n "$cmd" ]; exit $? ;;
+  *) die "unknown command $cmd (show or post)" ;;
+esac

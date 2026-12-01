@@ -104,14 +104,14 @@ done
 if [ -z "$agent" ]; then
   mkdir -p "$base/main" && : > "$main_rec" || exit 0
   if [ $author = 1 ] && [ $intake = 1 ]; then
-    which="load \`pr-workflow:pr-author\` if this session opened the PR, \`pr-workflow:pr-intake\` otherwise"
+    which="load \`pr-workflow:pr-author\` if this session opened the PR, \`pr-workflow:pr-intake\` otherwise (\`pr-workflow:pr-orchestrator\` if this session coordinates the PR flow)"
   elif [ $author = 1 ]; then
-    which="load \`pr-workflow:pr-author\`"
+    which="load \`pr-workflow:pr-author\` (\`pr-workflow:pr-orchestrator\` if this session coordinates the PR flow)"
   else
-    which="load \`pr-workflow:pr-intake\` (or \`pr-workflow:pr-author\` if this session opened the PR)"
+    which="load \`pr-workflow:pr-intake\` (or \`pr-workflow:pr-author\` if this session opened the PR, \`pr-workflow:pr-orchestrator\` if it coordinates the PR flow)"
   fi
   deny "PR rules apply in $repo: $which, then retry this command. (pr-workflow reminds once per session and repo.)"
 else
   mkdir -p "$base/agents/$safe_agent" && : > "$agent_rec" || exit 0
-  deny "PR rules apply in $repo: load \`pr-workflow:pr-author\` if your brief makes you the PR's author, \`pr-workflow:pr-intake\` if you review for the maintainer; read-only work needs neither. Then retry this command."
+  deny "PR rules apply in $repo: load \`pr-workflow:pr-author\` if your brief makes you the PR's author, \`pr-workflow:pr-intake\` if you review for the maintainer; read-only work needs neither (a subagent is never the orchestrator). Then retry this command."
 fi

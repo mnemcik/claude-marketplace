@@ -1,14 +1,15 @@
 # pr-workflow
 
-Rules for agents working on pull requests, in three tiers:
+Rules for agents working on pull requests, in three tiers, plus an orchestrator role:
 
 | Tier | Applies to | Skill |
 |---|---|---|
 | Habits | any PR the session authors, any repo | `pr-workflow:pr-author` (part 1) |
 | Author rules | PRs the session authors in `author_repos` | `pr-workflow:pr-author` (part 2) |
 | Intake | issues, and PRs the session didn't open, in `intake_repos` | `pr-workflow:pr-intake` |
+| Orchestrator | a batch of issues: plans the order, starts and watches the author and intake sessions, carries the owner's decisions to GitHub | `pr-workflow:pr-orchestrator` |
 
-The roles: the **author** starts from an agreed issue, opens the PR only when its work is done (never a draft), answers everything on the PR and posts *"head `<sha>` ready"* after each fix round; it never requests reviews, approves, sets the gate or merges. The **intake** triages issues, checks each PR against its issue's agreement, runs its own correctness review, requests CodeRabbit reviews (never waiting on one: it resolves answered CodeRabbit threads and dismisses CodeRabbit's blocking reviews once its own review is clean), approves, sets the gate status and merges. The **owner** decides analyses and agrees the approach on the issue once, and says "merge it" for release PRs, recording what a release is held for in one tracking issue linked from the release PR (the intake checks it before reporting the release ready and before merging, and records cleared items in comments on it; a release go on GitHub is a comment whose first line is `merge it`, with one `override: <hold>` line per overridden hold; see `pr-intake`). The step-by-step flow is in [`pr-intake`](skills/pr-intake/SKILL.md#the-flow).
+The roles: the **author** starts from an agreed issue, opens the PR only when its work is done (never a draft), answers everything on the PR and posts *"head `<sha>` ready"* after each fix round; it never requests reviews, approves, sets the gate or merges. The **intake** triages issues, checks each PR against its issue's agreement, runs its own correctness review, requests CodeRabbit reviews (never waiting on one: it resolves answered CodeRabbit threads and dismisses CodeRabbit's blocking reviews once its own review is clean), approves, sets the gate status and merges. The **owner** decides analyses and agrees the approach on the issue once, and says "merge it" for release PRs, recording what a release is held for in one tracking issue linked from the release PR (the intake checks it before reporting the release ready and before merging, and records cleared items in comments on it; a release go on GitHub is a comment whose first line is `merge it`, with one `override: <hold>` line per overridden hold; see `pr-intake`). The **orchestrator** plans a batch, starts one author session per item and the intake when none runs, watches them, posts the owner's answers on GitHub (never relaying them between sessions), and rotates the intake and itself; it never authors, reviews, gates, approves or merges. The step-by-step flow is in [`pr-intake`](skills/pr-intake/SKILL.md#the-flow).
 
 A `PreToolUse` hook stops the first `gh` call that touches a configured repo, once per session and repo, and names the skill to load. It is a reminder, not a gate: the retry passes, and it never approves anything. Subagents get one neutral reminder for a repo the main session hasn't touched. After `/compact` or `/clear` it reminds again.
 
@@ -29,6 +30,41 @@ pr-watch [--state-dir DIR] --handled owner/repo[,owner/repo…]              # m
 
 With `PR_WATCH_MAX_POLLS=N` set, it exits 3 after N polls without a change; the intake uses that as an idle timeout to sweep issues, which `pr-watch` doesn't watch. Exit 4 means five polls in a row failed. Only one watcher per repo set runs at a time, and the interval is at least 10 seconds. Requires `gh` and `jq`; reads up to 100 open PRs per repo.
 
+## The orchestrator
+
+Start it inside tmux, from the workspace where the sessions should run:
+
+```sh
+claude --agent pr-workflow:pr-orchestrator -n orchestrator \
+  --settings '{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}' \
+  -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."
+```
+
+It starts the intake if none runs, reads (or proposes) the batch's tracker issue, and starts authors as the owner's standing go allows. Without tmux it prints each session's command instead (manual mode). Needs Claude Code 2.1.281 or newer.
+
+**Role agents.** Every session it starts runs as one of the plugin's agents, `pr-workflow:pr-author`, `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator`. Their bodies are empty on purpose: an agent's prompt would replace Claude Code's default system prompt. The definition carries the tool restriction (authors have no question dialog, so their questions go on GitHub). The rules stay in the skills, which the session's first message loads. The settings above accept messages from other sessions and deny delegating to the role agents as subagents. A running session keeps the rules it loaded; a plugin update reaches it only through a restart.
+
+A workspace can add its own session-start steps (project, worktree, what not to edit) in `.claude/pr-workflow/preamble.md`; `pr-session` puts it at the top of every first message.
+
+### pr-session
+
+```sh
+pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME \
+           [--item URL] [--stop analysis|spec|implementation|spec-implementation] [--contract URL] \
+           [--checkout DIR] [--branch NAME] [--tracker URL] [--take-over PR_URL] [--state-dir DIR] [--print]
+```
+
+Opens window `NAME` in the current tmux session running `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`, with a first message of the preamble, the line that loads the role's skill, and the given data as `key: value` lines. Exit 0 started; 1 refused (bad arguments, a window of that name exists); 2 manual mode (no tmux, or `--print`: the command is printed); 5 the session stopped at the trust prompt (the owner answers it); 6 the window closed at once.
+
+### pr-owner-post
+
+```sh
+pr-owner-post show OWNER/REPO NUMBER SHOWN                  # the question, its times, a token
+pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE
+```
+
+The only way an agent posts the owner's answer. `post` refuses (exit 2) when anything changed on the item since `show`: a newer comment, review or review comment from a non-bot account, an edit of the shown text or the item's body, a commit the shown text doesn't name, a body that already has those lines. `--ack ID` lets through one newer comment that is itself a post for the owner (the owner's account, the two lines below, never edited). On success it adds `Answers: <question url>` and "Posted for the owner; agreed in session." (or "…said in session.") as the last two lines. It never changes labels.
+
 Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Claude Code.
 
 ## Install
@@ -38,7 +74,7 @@ Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Cla
 /plugin install pr-workflow@mnemcik
 ```
 
-Requires `jq` and `independent-review@mnemcik`.
+Requires `jq` and `independent-review@mnemcik`; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.281 or newer.
 
 ## Settings
 
@@ -51,6 +87,7 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `gate_status` | commit status the intake sets on an agreed head, or on a bot PR's head after the bot-PR check | empty |
 | `standing_merge` | merge ready PRs without asking (release PRs never) | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
+| `tracker_repo` | `owner/repo` for the orchestrator's batch tracker issues | empty (the first intake repo) |
 
 The settings carry permissions, so agents are told never to change them. The plugin can't enforce that; your permission mode and settings can.
 
@@ -66,4 +103,7 @@ If the environment refuses one of them, the intake doesn't try another way: it a
 ```sh
 bash plugins/pr-workflow/tests/test-hooks.sh
 bash plugins/pr-workflow/tests/test-pr-watch.sh
+bash plugins/pr-workflow/tests/test-pr-session.sh
+bash plugins/pr-workflow/tests/test-pr-owner-post.sh
+bash plugins/pr-workflow/tests/test-skill-text.sh
 ```

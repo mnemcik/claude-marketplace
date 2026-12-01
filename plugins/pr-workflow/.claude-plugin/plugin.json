@@ -1,7 +1,7 @@
 {
   "name": "pr-workflow",
-  "version": "0.6.0",
-  "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, and a hook that names the rules before the first gh call to a configured repo.",
+  "version": "0.7.0",
+  "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
   },
@@ -37,6 +37,12 @@
       "type": "string",
       "title": "Bot logins",
       "description": "Comma-separated bot PR authors in API form (e.g. dependabot[bot]) whose PRs may get a clean update from the default branch from the maintainer side.",
+      "default": ""
+    },
+    "tracker_repo": {
+      "type": "string",
+      "title": "Tracker repo",
+      "description": "owner/repo holding the orchestrator's batch tracker issues (empty: the first intake repo).",
       "default": ""
     }
   }
