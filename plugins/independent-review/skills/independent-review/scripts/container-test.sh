@@ -19,6 +19,9 @@
 #      CT_CACHE_KEY  extra cache key, e.g. owner/repo (default: none; cache per image)
 #      CT_CACHE_DIR  cache path inside the container (default /cache)
 #      CT_ENV  extra `-e` pairs, space-separated, no globbing
+#      CT_NAME_PREFIX  container name prefix (default ir-ct): the container is named
+#                <prefix>-<pid>-<random>, so a caller can find and remove every
+#                container of one run by the prefix <prefix>-
 set -euo pipefail
 
 if [ $# -ne 4 ]; then
@@ -42,7 +45,15 @@ hash() {
   fi
 }
 
-name="ir-ct-$$-$RANDOM"
+prefix=${CT_NAME_PREFIX:-ir-ct}
+case $prefix in
+  [A-Za-z0-9]*) ;;
+  *) echo "container-test: CT_NAME_PREFIX must start with a letter or digit" >&2; exit 2 ;;
+esac
+case $prefix in
+  *[!A-Za-z0-9_.-]*) echo "container-test: CT_NAME_PREFIX may hold only letters, digits, _ . -" >&2; exit 2 ;;
+esac
+name="$prefix-$$-$RANDOM"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-test.XXXXXX")
 cleanup() {
   "$rt" rm -f "$name" >/dev/null 2>&1 || true

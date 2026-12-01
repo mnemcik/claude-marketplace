@@ -116,6 +116,14 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## independent-review
 
+### 0.4.0 — 2026-12-01 — the security lens
+
+- **Added `--security`** (code targets; `security lens: yes` in caller mode): Step 2 starts a second `code-reviewer` next to the correctness reviewer, in its own detached checkout of the same pinned SHAs, with the new brief `templates/security.md`. Its probes are the probe block that met the trial's floor, word for word, followed by the checks per path class (workflows; install and update paths; hooks and settings; release config; code; manifests and schema; dependencies). Findings name the class and the fix, never an exploit, and are tagged `correctness` or `security`. A round with the lens is clean only when both reviewers are; a failed or stalled security reviewer leaves it not clean (#31).
+- **Added:** the security reviewer always runs in `container` mode, so it can confirm behaviour by running it. In `host` and `ci` modes the skill runs a container baseline for it; its command line is fixed (prepare `true`, the baseline's cache key), and the reviewer may change only the test command. Without a container runtime it reviews read-only and the coverage block says "security lens: behaviour not confirmed by running"; there's no fallback to `host` (#31).
+- **Added:** every `container`-mode run (with or without `--security`) names its containers `ir-ct-<runid>-…` through the new `CT_NAME_PREFIX` of `container-test.sh` (default `ir-ct`, so the script's behaviour is unchanged without it; an invalid prefix is refused), sets `TMPDIR` to a per-run scratch area, and the skill removes the run's containers by that prefix and the scratch areas afterwards, also after a failed or stalled reviewer; Step 2.1 clears an interrupted run's leftovers the same way. `<runid>` gains four random hex digits, so it is unique across the host (#31).
+- **Changed:** in `container` mode a reviewer writes nothing on the host (probe files are created inside the container), and never changes the prepare command; the skill checks each such checkout with `git status --porcelain --ignored` after the run and records what a reviewer left. The size check names `--security` as the security split for code targets; `--split-lenses` stays for file targets. The README's Limits say one security run is a sample too (#31).
+- **Tests:** new `tests/test-security-template.sh` (the probe block byte for byte, the seven classes, the file rules) and `tests/test-container-prefix.sh` (the prefix reaches both phases' container names and the cleanup, with a stub runtime).
+
 ### 0.3.1 — 2026-11-21 — public-release clean-up
 
 - **Changed:** no owner-specific clone location.
@@ -229,6 +237,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ---
 
 ## pr-workflow
+
+### 0.8.0 — 2026-12-01 — `pr-intake` requires the security lens
+
+- **Changed in `pr-intake` step 2:** a PR whose diff touches a path the repo's docs list for extra scrutiny, code (`*.go`, `*.sh`, `*.py`, `*.js`), a dependency manifest or lockfile, or an action pin gets `independent-review`'s security lens in every round; a delta round includes it when the delta touches such a path or an earlier lens finding is open. Docs-only PRs, registry entry-only changes, skill files and agent instructions don't trigger it. A round is clean only when the lens is; a lens without a container leaves it not clean and goes to the owner (`needs-owner`, "security lens without container"). Lens findings block like correctness findings and are posted by class and fix only. A finding on code already on the default branch that the PR doesn't make worse doesn't block and goes on no public PR: the intake drafts a private repository security advisory and asks the owner in an advisory comment, and reads draft advisories on every wake (#30).
+- **Changed:** step 2, with the lens where triggered, applies to bot PRs and release PRs: their readiness needs it besides the bot-PR check, their gate status is set once it is clean too, and a finding on a bot PR means no merge and `needs-owner`. Readiness and flow rows 9 and 12 say so. Step 3 (CodeRabbit) is unchanged (#30).
+- **Changed:** requires `independent-review` 0.4.0 or newer (the dependency now carries the range); the README names the lens.
 
 ### 0.7.0 — 2026-11-30 — orchestrator role; owner decisions reach the intake only as GitHub posts
 

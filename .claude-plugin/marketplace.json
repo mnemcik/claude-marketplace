@@ -15,8 +15,8 @@
     {
       "name": "independent-review",
       "source": "./plugins/independent-review",
-      "description": "Independent, fresh-context review of a PR, branch, design, analysis or document: pinned version, read-only reviewers, every finding validated, coverage recorded, delta re-review until clean.",
-      "version": "0.3.1"
+      "description": "Independent, fresh-context review of a PR, branch, design, analysis or document: pinned version, read-only reviewers, every finding validated, coverage recorded, delta re-review until clean; for code, an optional separate security reviewer that runs in a container.",
+      "version": "0.4.0"
     },
     {
       "name": "analysis",
@@ -34,7 +34,7 @@
       "name": "pr-workflow",
       "source": "./plugins/pr-workflow",
       "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
-      "version": "0.7.0"
+      "version": "0.8.0"
     },
     {
       "name": "assignment-workflow",

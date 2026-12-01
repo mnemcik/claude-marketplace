@@ -1,0 +1,53 @@
+#!/bin/bash
+# container-test.sh names its container under CT_NAME_PREFIX, with a stub runtime (no real container runs).
+# Run: bash plugins/independent-review/tests/test-container-prefix.sh
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+script="$here/skills/independent-review/scripts/container-test.sh"
+pass=0; fail=0
+ok() { pass=$((pass+1)); }
+no() { fail=$((fail+1)); echo "FAIL: $1"; }
+
+t=$(mktemp -d "${TMPDIR:-/tmp}/ir-prefix-test.XXXXXX")
+trap 'rm -rf "$t"' EXIT
+mkdir -p "$t/bin" "$t/src" "$t/tmp"
+printf 'x\n' > "$t/src/file"
+# Stub runtime: logs every call, succeeds.
+cat > "$t/bin/podman" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB_LOG"
+exit 0
+STUB
+chmod +x "$t/bin/podman"
+
+run() { # run <log> [env…]
+  local log=$1; shift
+  : > "$log"
+  env PATH="$t/bin:$PATH" STUB_LOG="$log" TMPDIR="$t/tmp" "$@" bash "$script" "$t/src" img true true >/dev/null 2>&1
+}
+
+# Default prefix: ir-ct-<pid>-<random>, unchanged behaviour.
+run "$t/log1"; rc=$?
+[ "$rc" = 0 ] && ok || no "default run exited $rc"
+grep -Eq -- '--name ir-ct-[0-9]+-[0-9]+ ' "$t/log1" && ok || no "default container name is not ir-ct-<pid>-<random>"
+[ "$(grep -c '^run ' "$t/log1")" = 2 ] && ok || no "expected two run phases"
+
+# A prefix reaches the container name of both phases and its removal.
+run "$t/log2" CT_NAME_PREFIX=ir-ct-202612011200007a3f-sec; rc=$?
+[ "$rc" = 0 ] && ok || no "prefixed run exited $rc"
+[ "$(grep -Ec -- '^run .*--name ir-ct-202612011200007a3f-sec-[0-9]+-[0-9]+ ' "$t/log2")" = 2 ] && ok || no "prefix didn't reach both phases' container name"
+grep -Eq -- '^rm -f ir-ct-202612011200007a3f-sec-[0-9]+-[0-9]+$' "$t/log2" && ok || no "cleanup didn't remove the prefixed container"
+grep -Eq -- '--name ir-ct-[0-9]+-[0-9]+ ' "$t/log2" && no "unprefixed name used despite CT_NAME_PREFIX" || ok
+
+# The scratch area set by TMPDIR is used and left empty.
+[ -z "$(ls -A "$t/tmp")" ] && ok || no "script left files in TMPDIR: $(ls -A "$t/tmp")"
+
+# A prefix that isn't a valid container-name start, or holds other characters, is refused before anything runs.
+for bad in '-x' 'a b' 'a/b' 'a;b'; do
+  run "$t/log3" CT_NAME_PREFIX="$bad"; rc=$?
+  [ "$rc" = 2 ] && ok || no "prefix '$bad' exited $rc, want 2"
+  [ ! -s "$t/log3" ] && ok || no "prefix '$bad' still called the runtime"
+done
+
+echo "container-prefix tests: $pass passed, $fail failed"
+[ "$fail" = 0 ]

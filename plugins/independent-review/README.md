@@ -3,7 +3,7 @@
 Independent, fresh-context review as one repeatable step.
 
 ```
-/independent-review <PR | branch | A..B | uncommitted | path> [--baseline <path|url>] [--split-lenses]
+/independent-review <PR | branch | A..B | uncommitted | path> [--baseline <path|url>] [--split-lenses] [--security] [--tests host|container|ci]
 ```
 
 **What it does:**
@@ -12,6 +12,7 @@ Independent, fresh-context review as one repeatable step.
   - **code:** a claims check against the PR description, probes for this change, tests;
   - **design:** builder check, claim check, missed option, hidden constraints, governing rules;
   - **document:** claim check, omissions against the original, governing rules, audience.
+- **Security lens** (`--security`, code targets; `security lens: yes` from a calling skill): a second, separate reviewer with a brief limited to security (workflow trust, filesystem handling, untrusted input, and checks per path class: workflows, install and update paths, hooks and settings, release config, code, manifests and schema, dependencies). It always runs in a container, so it can confirm behaviour by running it; without a container runtime it reviews read-only and the record says so. A round with the lens is clean only when both reviewers are.
 - **Validates every finding** before acting, then sorts the findings and builder questions.
 - **Records** what each round covered and what it didn't verify.
 - **Re-reviews only what changed** until a round is clean, with no round limit (a calling skill can set one).
@@ -19,12 +20,13 @@ Independent, fresh-context review as one repeatable step.
 
 **Read-only:**
 - `doc-reviewer` is read-only by its tool list.
-- `code-reviewer` works in a throwaway detached checkout at the pinned commit.
+- `code-reviewer` works in a throwaway detached checkout at the pinned commit. In `container` mode it writes nothing on the host; the skill checks the checkout after the run and removes the run's containers by their name prefix.
 - For code in the session's own repo, the built-in `/code-review` adds a second opinion.
 
 **Caller mode:** another skill can run it and get back the findings, the open questions and the coverage block, without its own target being edited.
 
 **Limits:**
-- One reviewer is a sample, not a sweep. Repeated runs on the same target find overlapping but different sets. Use `--split-lenses` for high-stakes targets.
+- One reviewer is a sample, not a sweep. Repeated runs on the same target find overlapping but different sets. Use `--split-lenses` for high-stakes file targets, and `--security` for code targets that need a security look.
+- One security run is a sample too: in the trial that chose it, each mechanism missed a known class in some of its runs.
 - Untracked files aren't in an uncommitted snapshot.
 - `/code-review` is only used for targets in the session's own repo.

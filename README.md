@@ -85,7 +85,7 @@ Or use natural language — "let's go through these one by one", "triage these r
 4. Add the plugin to `.claude-plugin/marketplace.json` — the `version` field **must match** the plugin's own `plugin.json`
 5. Add a `## my-plugin` section to [`CHANGELOG.md`](CHANGELOG.md) with an initial `1.0.0` entry
 6. Bump the top-level `version` in `.claude-plugin/marketplace.json` (adding a plugin changes the manifest shape — see [CLAUDE.md](CLAUDE.md) for the policy)
-7. Commit and push
+7. Open a pull request
 
 ## Releasing a New Version of an Existing Plugin
 
@@ -102,4 +102,17 @@ See [CLAUDE.md](CLAUDE.md) for the full rule (including SemVer guidance and the 
 
 ## Workflow
 
-This is a personal marketplace — **commit directly to `main`**, no pull requests required. Every version-bump commit must still add an entry to `CHANGELOG.md` under the relevant plugin section; if a change isn't worth a changelog line, it isn't worth a version bump.
+Changes land through pull requests on a protected `main`; there are no direct pushes. Every version-bump commit must still add an entry to `CHANGELOG.md` under the relevant plugin section; if a change isn't worth a changelog line, it isn't worth a version bump.
+
+## What gets a security look
+
+The maintainer's review of a pull request adds a separate security review (`independent-review`'s security lens, required by `pr-workflow`'s `pr-intake`) when the pull request changes any of these paths. Each gets the checks of its class:
+
+| Path | Class | What the check covers |
+|---|---|---|
+| `.claude-plugin/marketplace.json`, `plugins/*/.claude-plugin/plugin.json` | manifests and schema | what installs and runs without the user typing a command (hooks, `bin/`, dependencies between plugins); changes that loosen what installs; where each plugin's `source` points |
+| `plugins/*/hooks/` (hook scripts and `hooks.json`) | hooks and settings | when they run and on what input; tool-call input treated as data (no `eval`, quoted expansion); fail-open or fail-closed as the hook's purpose needs; no widened permissions; no network or writes outside the workspace without saying so |
+| `plugins/*/bin/`, every `scripts/` directory under `plugins/`, and code anywhere (`*.sh`, `*.py`, `*.js`, `*.go`) | code | file and directory creation modes; links and special files; check-then-use races; paths taken from configuration, manifests or archives; commands built from untrusted strings; files a cloned repository can plant; secrets and transcripts on disk; untrusted content handed to an agent without a data notice |
+| Workflows and `dependabot.yml` under `.github/`, if added (the repository has none today) | workflows; dependencies | triggers that run with secrets or a write token on untrusted refs; explicit, minimal `permissions:`; untrusted event fields kept out of `run:`; actions pinned to a full commit SHA; secrets kept out of logs, artifacts and caches; job names that collide with required checks; for dependency updates: the new version comes from the same upstream owner, no new install-time or build-time scripts, and a new dependency is named and justified |
+
+Skill files (`SKILL.md`, templates) and agent definitions (`plugins/*/agents/*.md`) are not on the list. Docs-only pull requests get the usual review only. Findings are named by class and fix, never as a reproduction; a problem in code that is already released is handled privately, in a repository security advisory (outside reporters can use private vulnerability reporting).

@@ -17,7 +17,7 @@ A reviewer that has never seen the conversation, reading the exact version you'r
 
 ## Arguments
 
-`/independent-review <target> [--baseline <path|url>] [--split-lenses] [--tests host|container|ci]`
+`/independent-review <target> [--baseline <path|url>] [--split-lenses] [--security] [--tests host|container|ci]`
 
 | Target | Template |
 |---|---|
@@ -48,6 +48,11 @@ Prepare commands known not to run project code: Go `go mod download`; npm `npm c
 
 If the workspace or a caller names a mode for this repo, use it. Never fall back to `host` from `container` or `ci`: if the container runtime is missing or the run fails to start, write "tests not run: <why>".
 
+**The security lens (`--security`, code targets only; in caller mode the input `security lens: yes`).** Step 2 then starts **two** reviewers in parallel, both `independent-review:code-reviewer`, each in its own detached checkout of the same pinned SHAs: the correctness reviewer with the `code.md` brief, unchanged, and a **security reviewer** with the `templates/security.md` brief, which is limited to security. The plugin holds no path list: the caller decides when the lens is needed, and may name the paths its repo lists for extra scrutiny.
+- **The security reviewer always runs in `container` mode**, whatever `--tests` says for the correctness reviewer, so it can confirm shell and filesystem behaviour by running it. In `container` mode the skill's own test run serves both reviewers; in `host` and `ci` modes the skill also runs a container baseline for it (Step 2.3).
+- **If the container runtime is missing or the run doesn't start**, the security reviewer still runs, read-only (the brief's "No container" line), and the coverage block says "security lens: behaviour not confirmed by running". It never falls back to `host`. What a caller does with that is the caller's rule.
+- **Without `--security`**, the briefs, reviewers and output are as before; only the run id, the container naming and cleanup and the checkout check in Step 2 apply, to every `container`-mode run.
+
 **Caller mode.** When another skill runs this one (for example the analysis skill's review step), follow the same steps, but **don't edit the caller's target and don't write the record into it.** Return the result described in [Caller contract](#caller-contract). The PR review loop is *not* a caller: on a PR, this skill pushes its own fixes and keeps the record in the conversation (Step 5).
 
 ## Step 0 — Scope and pin
@@ -64,11 +69,11 @@ Pin the exact version **before** anything runs. Record it; every later statement
 
 **File (design or document):** `git hash-object <path>` is the version, plus the commit that last touched it (`git log -1 --format=%h -- <path>`) and "uncommitted" if it is dirty. Save a snapshot copy to `<scratchpad>/independent-review/snapshots/<name>-<hash>`, so the next round can diff against it. **Snapshot each local source** the target cites the same way, because the doc reviewer can only read files and would otherwise check the live, possibly changed, source. Pin web sources by URL and the date read.
 
-**Size check.** Propose `--split-lenses` (one reviewer per lens) when the target is large (a diff over about 1,500 changed lines, or a document over about 3,000 words) or high-stakes (architecture, security, data, money). State the cost, and only split if the user agrees.
+**Size check.** Propose `--split-lenses` (one reviewer per lens) when the target is large (a diff over about 1,500 changed lines, or a document over about 3,000 words) or high-stakes (architecture, security, data, money). State the cost, and only split if the user agrees. For a **code** target, the security split is `--security` (above); `--split-lenses` stays for file targets.
 
 ## Step 1 — Brief
 
-Read the template from this skill's directory: `templates/code.md`, `templates/design.md` or `templates/document.md`. Fill in every placeholder.
+Read the template from this skill's directory: `templates/code.md`, `templates/design.md` or `templates/document.md`. Fill in every placeholder. With `--security`, also fill `templates/security.md` for the security reviewer: the same header, claims and delta block, the paths the caller names (or delete that line), and its probes exactly as they are (never edited).
 
 - **Claims to check:** take them **from the target itself** (the PR description, the document's statements), not from your memory of it.
 - **Probes:** for this specific change, name the edge cases it could break and the other places that enumerate the same thing.
@@ -81,15 +86,23 @@ Read the template from this skill's directory: `templates/code.md`, `templates/d
 ## Step 2 — Run
 
 **Code:**
-1. **Clear leftovers.** Run `git -C <repo> worktree prune`, then remove any of *this session's* `<scratchpad>/independent-review/co-*` checkouts that no live run is using.
-2. **Create a checkout for this run:** `git -C <repo> worktree add --detach <scratchpad>/independent-review/co-<sha7>-<runid> <sha>`. In `container` and `ci` modes, run it as `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C <repo> -c core.hooksPath=/dev/null worktree add …`: the checkout's `.gitattributes` then can't reach filter drivers from your global or system git config, and no `post-checkout` hook runs (a repo-relative `core.hooksPath`, as husky sets, would otherwise run the change's own hook). Needs git 2.32 or newer; on older git, use `ci` mode. Use `<runid>` = a short timestamp, so two runs never share a path.
+1. **Clear leftovers.** Run `git -C <repo> worktree prune`, then remove any of *this session's* `<scratchpad>/independent-review/co-*` checkouts that no live run is using. Then, for each of this session's `<scratchpad>/independent-review/run-*` scratch areas that no live run is using, remove the containers whose name starts with `ir-ct-<that runid>-` (below), then the area. Report any container removed this way in the coverage block.
+2. **Create a checkout for this run:** `<runid>` is a fixed-width timestamp plus four random hex digits, with no `-` inside (`runid=$(date +%Y%m%d%H%M%S)$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')`), so it is unique across the host: container names are host-wide, and parallel sessions run reviews. `git -C <repo> worktree add --detach <scratchpad>/independent-review/co-<sha7>-<runid> <sha>`; with `--security`, a second one for the security reviewer at `co-<sha7>-<runid>-sec`. In `container` and `ci` modes, run it as `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C <repo> -c core.hooksPath=/dev/null worktree add …`: the checkout's `.gitattributes` then can't reach filter drivers from your global or system git config, and no `post-checkout` hook runs (a repo-relative `core.hooksPath`, as husky sets, would otherwise run the change's own hook). Needs git 2.32 or newer; on older git, use `ci` mode. The security reviewer's checkout is always created this way.
 3. **Run the tests first, yourself,** with the repo's documented commands (README, CONTRIBUTING, CLAUDE.md, CI workflow), in the mode chosen above: in that checkout (`host`); with `CT_CACHE_KEY=<owner/repo> scripts/container-test.sh <checkout> <image> <prepare> <test>` (`container`; the image from the repo's toolchain file, e.g. `docker.io/library/golang:<go directive>` from `go.mod`; installs only in `<prepare>`, linters only in `<test>`, never on the host); or from CI (`ci`). Install dependencies first if needed (in `container` mode: in the prepare command). **Budget: 10 minutes in total.** Put the results and the mode in the brief, and in `container` mode also the exact script command line, which is the only way the reviewer may re-run tests. If it doesn't finish within the budget, or needs credentials or a network that isn't there, write "tests not run: <why>".
+   - **Container naming and scratch areas** (every container the skill starts, and every container command line it gives a reviewer): before the first container run, `mkdir -p <scratchpad>/independent-review/run-<runid>` (and `run-<runid>-sec` for the security reviewer), and prefix the command with `CT_NAME_PREFIX=ir-ct-<runid> TMPDIR=<scratchpad>/independent-review/run-<runid>` (the skill's own `container`-mode run, shared by both reviewers, and the correctness reviewer's command) or `CT_NAME_PREFIX=ir-ct-<runid>-sec TMPDIR=<scratchpad>/independent-review/run-<runid>-sec` (the security reviewer's baseline and command). The script's snapshot copy and empty home then land where the skill removes them. A run that starts no container (the correctness reviewer in `host` or `ci` mode) has no scratch area.
+   - **With `--security` in `host` or `ci` mode**, also run a container baseline on the security reviewer's checkout: image and prepare command as `container` mode would pick them, `CT_CACHE_KEY=<owner/repo>`, within the same 10-minute budget.
+   - **The security reviewer's command line** is fixed: `CT_NAME_PREFIX=ir-ct-<runid>-sec TMPDIR=<…>/run-<runid>-sec CT_CACHE_KEY=<owner/repo> <this skill's directory>/scripts/container-test.sh <security checkout> <image> true '<test>'`. Its prepare command is `true` (the baseline already fetched the dependencies), and it keeps the baseline's cache key: the cache volume is named after the image and the key, so another key gives an empty cache and offline tests that can't build. A reviewer re-running it never gets network and sees the cache only read-only; it may change only the test command. If no container runs (no runtime, or the baseline didn't start), the security brief gets the "No container" line instead.
 4. **Start the reviewers in parallel, in the background:**
    - the Agent tool with `subagent_type: "independent-review:code-reviewer"` and the brief;
+   - with `--security`, a second Agent tool call with the same `subagent_type` and the security brief;
    - **only if the target is in the session's own repo** (the repo of the current working directory): the `code-review` skill with an explicit level and range, e.g. `high --max-findings 10 <base-sha>...<head-sha>`. Use the pinned SHAs, even for a PR: the PR number would review its current head, not the pinned one. For another repo, skip it and say "`/code-review` not run: other repo".
 5. **Wait for every reviewer** before Step 3.
 6. **Check what `/code-review` reviewed.** It doesn't print SHAs, and it names only the files it has findings for. **Every file it names must be inside `git diff --stat <base>...<head>`.** If any isn't, or it returned nothing, count it as "didn't run". If it names only some of the changed files, record "full-range coverage not confirmed".
-7. **Remove the checkout, always**, even if a reviewer failed or stalled: `git -C <repo> worktree remove --force <path>`, then `git -C <repo> worktree prune`.
+7. **Check the checkouts.** For every checkout of a `container`-mode run and the security reviewer's checkout, run `git -C <checkout> status --porcelain --ignored` (`--ignored`, so the tree's own ignore rules can't hide a file). Anything it lists was written by a reviewer: record it in the coverage block as "reviewer wrote in its checkout: <paths>".
+8. **Remove the checkouts, the containers and the scratch areas, always**, even if a reviewer failed or stalled:
+   - `git -C <repo> worktree remove --force <path>` for each checkout, then `git -C <repo> worktree prune`;
+   - every container whose name starts with `ir-ct-<runid>-` (the trailing `-` matches both reviewers' containers and no other run's): list the names with `<runtime> ps -a --format '{{.Names}}'` (`podman` if installed, else `docker`, as the script picks), match the prefix in the shell (the runtimes' name filters differ), and run `<runtime> rm -f` on each. A command a reviewer started can outlive the reviewer's run (a Bash command that reaches its timeout moves to the background, and a background subagent's commands keep running after its final response), so the script's own cleanup isn't enough. Record any container removed here in the coverage block;
+   - then `rm -rf` the run's scratch areas.
 
 **File:** start the Agent tool with `subagent_type: "independent-review:doc-reviewer"` and the brief, in the background, and wait for it. With `--split-lenses`, start one reviewer per lens, each with the same brief narrowed to its lens.
 
@@ -97,7 +110,7 @@ Read the template from this skill's directory: `templates/code.md`, `templates/d
 
 ## Step 3 — Validate and sort
 
-**Re-check every finding against the source before acting on it.** Reviewers are wrong in recognisable ways:
+**Re-check every finding against the source before acting on it** (both reviewers' findings, with `--security`; tag each finding `correctness` or `security`). Reviewers are wrong in recognisable ways:
 - a grep that missed matches in another encoding;
 - reading a stale branch;
 - a quoted line that isn't in the file;
@@ -131,8 +144,10 @@ Write one coverage block per round:
 
 ```
 **Review <N>** — <target> @ <version> (base <base>) · <YYYY-MM-DD>
-- Reviewers: <code-reviewer | doc-reviewer> (<lenses>)[; /code-review <level> | /code-review not run: <why>]
+- Reviewers: <code-reviewer | doc-reviewer> (<lenses>)[; code-reviewer (security, container)][; /code-review <level> | /code-review not run: <why>]
 - Tests (<host | container | ci>): <command → result> | not run: <why>
+- [Security lens: behaviour not confirmed by running: <why>]
+- [Cleanup: reviewer wrote in its checkout: <paths>; containers removed: <names>]
 - Findings: <b> blocker, <s> should-fix, <n> nit → fixed: <…> (in <sha>); owner's: <…>; rejected: <…> (<reason>); dropped in validation: <…> (<reason>)
 - Builder questions: <a> answered, <m> minor (my call: <…>), <o> owner's: <…>
 - Verified true: <…>
@@ -152,10 +167,10 @@ After any substantive fix, run Steps 0–5 again on the new version, with the br
 - **Scope:**
   - code: `git diff <previous> <new>` (for snapshots, a plain `git diff` between the two snapshot SHAs, never a `..` range);
   - files: the diff against the stored snapshot.
-- **Regression check:** each earlier finding is really fixed, not just claimed.
+- **Regression check:** each earlier finding is really fixed, not just claimed. With `--security`, each reviewer gets its own earlier findings. Stand-alone, a delta round keeps the lens when the first round had it; in caller mode, the caller says per round whether it runs.
 - **Lighter:** delta rounds run our reviewer only. Add `/code-review` again only if the delta changes logic (not just text, comments or tests).
 
-A round is **clean** when it has no blocker and no should-fix (counting the findings that survived validation and weren't rejected). Nits may remain. Open owner's builder questions don't stop a round being clean, but they are always reported.
+A round is **clean** when it has no blocker and no should-fix (counting the findings that survived validation and weren't rejected). Nits may remain. **With the security lens, a round is clean only when both reviewers' findings are**; a security reviewer that failed or stalled makes the round not clean (a missing review is never read as clean). Open owner's builder questions don't stop a round being clean, but they are always reported.
 
 **Repeat until a round is clean. There is no round limit by default.** Two things end the loop without a clean round, and neither is reported as a finished review:
 - **Only owner's decisions are left:** every remaining blocker or should-fix is in the owner's pile, so there is nothing to fix and re-review. Report "review open: waiting on the owner", list what's open, and hand it to the user.
@@ -178,11 +193,13 @@ If the head isn't covered (a fix commit after the last round, for example), say 
 
 Without these, the call is treated as round 1.
 
+**Optional: the security lens** (`security lens: yes`, code targets only), per round: the caller says in each round whether it runs. It may add the paths its repo lists for extra scrutiny that the diff touches, with the kind of check its docs give them.
+
 **Optional: a round limit** (`round limit: <n>`). Off by default: without it, the caller keeps calling for delta rounds until one comes back `clean`. With it, the limit counts the caller's round number, and the round at the limit returns `stopped: unresolved` if it still has a blocker or should-fix.
 
 In caller mode, return exactly:
 - **Outcome:** `clean` | `findings` | `stopped: unresolved` (only when the caller set a round limit and reached it)
-- **Findings piles:** fix / owner's / rejected (each with location, failure scenario, suggested fix)
+- **Findings piles:** fix / owner's / rejected (each with location, failure scenario, suggested fix, and tagged `correctness` or `security`)
 - **Builder-question piles:** answered / minor / owner's. **The owner's questions are returned even when the outcome is clean.**
 - **The coverage block** (Step 5), for the caller's own record (its target, or wherever the caller keeps it; never a PR description).
 
