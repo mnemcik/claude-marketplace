@@ -15,7 +15,7 @@ A composition of two parts from this marketplace. It holds only how they work to
 3. **Presents** the verdict (proceed / needs clarification / don't proceed) and every open decision in a table, then **stops** for the owner's decision.
 4. **Records** the owner's answers (Q→A log, decisions record) and **proposes** the hand-off. It never implements.
 
-**Requires:** `analysis` 0.4.0 or newer and `independent-review`, declared as plugin dependencies: installing this plugin installs and enables them. If a part is missing or out of range, Claude Code doesn't load this plugin and names the problem in `/plugin` (Errors) and `claude plugin list`. Coming from `analysis` 0.3.x: update `analysis` first (`/plugin update analysis@mnemcik`), since installing this plugin doesn't upgrade a dependency that is already installed.
+**Requires:** `analysis` 0.4.0 or newer and `independent-review`, declared as plugin dependencies: installing this plugin installs and enables them. If a part is missing or out of range, Claude Code doesn't load this plugin and names the problem in `/plugin` (Errors) and `claude plugin list`. Coming from `analysis` 0.3.x: update `analysis` first (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`), since installing this plugin doesn't upgrade a dependency that is already installed.
 
 **Install:**
 

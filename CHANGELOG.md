@@ -52,7 +52,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.4.0 — 2026-12-01 — the unreviewed part (breaking)
 
-- **Migration:** install `verified-analysis` for a reviewed analysis. Update `analysis` to 0.4.0 first (`/plugin update analysis@mnemcik`), then `/plugin install verified-analysis@mnemcik`: installing doesn't upgrade a dependency that is already installed, and `verified-analysis` doesn't load next to `analysis` 0.3.x. Updating `analysis` alone leaves you with the unreviewed draft.
+- **Migration:** install `verified-analysis` for a reviewed analysis. Update `analysis` to 0.4.0 first (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins` in the session), then `/plugin install verified-analysis@mnemcik`: installing doesn't upgrade a dependency that is already installed, and `verified-analysis` doesn't load next to `analysis` 0.3.x. Updating `analysis` alone leaves you with the unreviewed draft.
 - **Changed (breaking):** `analysis` is now a part. It ends at a new step 5, *Ready for review*: the draft with `verdict: pending review`, its path and content hash, the draft verdict, the open decisions and "not reviewed". The review, present, record and hand-off steps (old steps 5–8) moved to the new `verified-analysis` plugin.
 - **Changed (breaking):** only the explicit `/analysis` command reaches it; the natural-language triggers ("analyse this issue", "pick up <item>", …) moved to `verified-analysis`, the reviewed one (`/verified-analysis`).
 - **Changed (breaking):** "Sizes" (Short / Full) is renamed "Depth", and the template's frontmatter field `size:` is now `depth:`.

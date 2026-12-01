@@ -34,7 +34,7 @@ A **blocking gate** before step 3, at both depths.
 
 **Skipping it:**
 - **Short depth only:** when the item is really straightforward (one obvious answer, follows an existing pattern, trivially reversible). The coverage line then says `no independent review: <why>`.
-- **A not-valid draft** (draft verdict "don't proceed"): go straight to step 3 with the verdict and its evidence. The coverage line says `no independent review: not-valid verdict`.
+- **A not-valid draft** (validity verdict "not valid"): go straight to step 3 with the verdict and its evidence. The coverage line says `no independent review: not-valid verdict`.
 
 1. **Run the review skill in caller mode.** Use the Skill tool with `independent-review` (namespaced `independent-review:independent-review`). In the args give:
    - the target: the draft's path from step 1 (the analysis document, or the Short depth's scratch file);
