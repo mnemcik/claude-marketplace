@@ -93,9 +93,17 @@ check_target() { # repo, number and SHOWN id are well formed
 # lastEditedAt for node ids (one per line in, "id edited-or-null" out).
 edited() {
   local q='query($ids:[ID!]!){nodes(ids:$ids){... on Issue{id lastEditedAt} ... on PullRequest{id lastEditedAt} ... on IssueComment{id lastEditedAt} ... on PullRequestReview{id lastEditedAt} ... on PullRequestReviewComment{id lastEditedAt}}}'
-  local a=() i
-  for i in "$@"; do a+=(-f "ids[]=$i"); done
-  gh api graphql -f query="$q" "${a[@]}" --jq '.data.nodes[] | "\(.id) \(.lastEditedAt // "null")"' || die "can't read edit times"
+  local a=() i n=0
+  for i in "$@"; do   # GitHub takes at most 100 ids per call
+    a+=(-f "ids[]=$i"); n=$((n+1))
+    if [ "$n" -eq 100 ]; then
+      gh api graphql -f query="$q" "${a[@]}" --jq '.data.nodes[] | "\(.id) \(.lastEditedAt // "null")"' || die "can't read edit times"
+      a=(); n=0
+    fi
+  done
+  if [ "$n" -gt 0 ]; then
+    gh api graphql -f query="$q" "${a[@]}" --jq '.data.nodes[] | "\(.id) \(.lastEditedAt // "null")"' || die "can't read edit times"
+  fi
 }
 # Every comment, review and review comment on the item, as a JSON array.
 get_all() { # $1 = item json
