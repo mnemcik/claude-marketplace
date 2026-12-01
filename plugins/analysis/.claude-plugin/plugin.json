@@ -1,5 +1,5 @@
 {
   "name": "analysis",
-  "version": "0.3.1",
-  "description": "Pick up one backlog item with a decision-ready analysis: validated problem, cited evidence, one recommendation with credible alternatives, an independent review, and every open decision listed for the owner. Never implements."
+  "version": "0.4.0",
+  "description": "The unreviewed part of an analysis: one backlog item turned into a draft with a validated problem, cited evidence, one recommendation with credible alternatives and every open decision listed, ending at ready for review. For a reviewed analysis, use verified-analysis. Never implements."
 }

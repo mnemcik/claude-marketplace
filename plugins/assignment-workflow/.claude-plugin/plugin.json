@@ -1,0 +1,13 @@
+{
+  "name": "assignment-workflow",
+  "version": "0.1.0",
+  "description": "Bundle for workspaces that install the pr-workflow cg extension: installs and enables the skills its roles use (verified-analysis with analysis, independent-review, triage). No skills of its own.",
+  "author": {
+    "name": "Matus Nemcik"
+  },
+  "dependencies": [
+    "verified-analysis",
+    "independent-review",
+    "triage"
+  ]
+}

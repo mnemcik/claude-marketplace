@@ -57,7 +57,7 @@ Rationale: consumers resolve per-plugin versions from the `plugins[].version` en
 
 Two layouts currently coexist:
 
-- Newer: `plugins/<plugin>/.claude-plugin/plugin.json` + `plugins/<plugin>/skills/<skill>/SKILL.md` (used by `triage`, `independent-review`, `analysis` and `pr-workflow`; `independent-review` and `pr-workflow` also ship `agents/`)
+- Newer: `plugins/<plugin>/.claude-plugin/plugin.json` + `plugins/<plugin>/skills/<skill>/SKILL.md` (used by `triage`, `independent-review`, `analysis`, `verified-analysis`, `assignment-workflow` and `pr-workflow`; `independent-review` and `pr-workflow` also ship `agents/`; `assignment-workflow` ships only its manifest and README)
 - Older: `plugins/<plugin>/plugin.json` + `plugins/<plugin>/skills/<skill>/SKILL.md` (no current plugin)
 
 Both work. **New plugins should use the newer `.claude-plugin/` layout.**
