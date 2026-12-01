@@ -57,7 +57,7 @@ A **not-valid draft** (validity verdict "not valid") is reviewed too, before any
 In this order:
 1. **The validity verdict** from the analysis.
 2. **The recommendation and the alternatives.**
-3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.**
+3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.** For a repo item the table always carries the publish line, and for a not-valid item its lines 1–3 (below).
 4. **A coverage line:** which review ran, on what version, and what wasn't verified. Short: also the draft's line of what recon checked.
 5. **The change size** (S / M / L, or `none: not valid`) with its line of why, and whether it confirms or changes an existing estimate.
 6. **A verdict:** proceed / needs clarification / don't proceed. Write it into the document's `verdict` field and `Verdict` section (Full, or a repo item at either depth), replacing `pending review`.
@@ -85,13 +85,13 @@ For a full analysis, give a short summary and the document's path; don't paste t
 - In cg, other than for a repo item: `decisions.md` with the next DEC numbers, rejected alternatives kept; update the project's `README.md` and `log.md` per the workspace's rules. A Short analysis of an idea goes into the idea file's Notes.
 - A not-valid verdict and its evidence: a repo item, in its `analysis.md`; otherwise in cg, in the decisions record (or the idea's Notes); elsewhere, in the final message.
 - Outside cg, other than for a repo item: the analysis document (Full) or the final message (Short).
-- A repo item: all of it (the owner's answers, the decisions, the Q→A log) in its `analysis.md`; in cg, the workspace keeps a link and the log line its rules ask for.
+- A repo item: all of it (the owner's answers, the decisions, the Q→A log) in its `analysis.md`; in cg, the workspace keeps a link and the log line its rules ask for (except a not-valid item whose analysis wasn't posted: the copy from step 5).
 
 ## Step 5 — Hand-off
 
 **First, carry out the agreed lines from step 3**, in this order, and report the result of each:
 - **Publish a repo item's analysis:** write the recorded answers and the verdict into `analysis.md` (the coverage blocks are already there, step 2) → run the private-context check on that content → commit `analysis.md` and push the item's branch. Report the push with `Private-context check: passed at <final content hash>`. Publishing needs a passed check on the current content hash; if a later change touches the document, check again before the next push.
-- **The not-valid path:** post the comment (first run the private-context check on the current content, for any item) → close the item → delete the branch. Only the agreed lines, in that order; nothing else. The analysis never merges. Before deleting the branch: if line 1 wasn't carried out, keep a copy of the analysis (in cg, where the workspace keeps its record; elsewhere, in the final message); then remove the item's `specs/<tracker>-<id>-<slug>/` folder (it was never committed), and either remove the worktree made for the item or switch the checkout back to the branch it was on, so the branch isn't checked out when it is deleted.
+- **The not-valid path:** post the comment (first run the private-context check on the current content, for any item) → close the item → delete the branch. Only the agreed lines, in that order; nothing else. The analysis never merges. If line 1 wasn't carried out, first keep a copy of the analysis: in cg, as `analysis-<tracker>-<id>.md` in the session's project (and link that instead of the branch); elsewhere, in the final message. In every case, before deleting the branch: remove the item's `specs/<tracker>-<id>-<slug>/` folder (it was never committed), and either remove the worktree made for the item or switch the checkout back to the branch it was on, so the branch isn't checked out when it is deleted.
 
 Then **propose** the next step. Create it only once the owner says so:
 - **implement now** (in a new turn, under the repo's normal workflow);
