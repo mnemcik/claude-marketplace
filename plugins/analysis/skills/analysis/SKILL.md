@@ -25,7 +25,7 @@ A **Consigliere (cg) workspace** is a directory with a `.cg.json` at its root. F
 - an idea file or project path → walk up from the file to the directory holding `.cg.json`;
 - an issue URL or key, or pasted text → ask once which workspace or repo it belongs to, **unless** the cwd is a cg workspace with a project that matches the item.
 
-In a cg workspace, read its `CLAUDE.md` first. **Its rules govern where the analysis lives**: the session-start rule (project and area), the project structure, the worktree workflow and the idea lifecycle. The steps below are this skill's own and don't change.
+In a cg workspace, read its `CLAUDE.md` first. **Its rules govern where the analysis lives** (except for a repo item, whose analysis lives in the repo; below): the session-start rule (project and area), the project structure, the worktree workflow and the idea lifecycle. The steps below are this skill's own and don't change.
 
 ## Depth
 
@@ -95,7 +95,7 @@ These are the analysis's homes. This skill writes only the draft (the document, 
 **Validity verdict:**
 - **valid** → continue;
 - **partly valid** → restate the real problem and continue with that;
-- **not valid** → skip step 4 (so there are no acceptance criteria, and the change size line reads `none: not valid`) and go to step 5 with the draft verdict "don't proceed" and the evidence. Propose a closing reply for the source in the draft; never post it.
+- **not valid** → skip step 4 (so there are no acceptance criteria, and the change size line reads `none: not valid`) and go to step 5 with the draft verdict "don't proceed" and the evidence. Never post anything: a closing comment, if the owner agrees to one, is the document's own text (`verified-analysis`).
 
 Effort is proportional. A clear-cut case takes a few lines, but the verdict is always stated.
 

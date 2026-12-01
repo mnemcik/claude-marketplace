@@ -15,7 +15,7 @@ The unreviewed part of an analysis: one backlog item turned into a draft, ready 
 - **Proposes acceptance criteria** for the recommended option (WHEN / THEN scenarios; for a bug also current, expected and unchanged behaviour) and a **change size** (S / M / L) with one line of why.
 - **Stops at ready for review:** reports the draft's path and content hash, the draft verdict, the change size and the open decisions (and, for a repo item, the private-context check's result), marked "not reviewed". It reviews nothing, presents nothing as reviewed and never implements.
 
-**Depth:** short (one decision, inline, with a scratch file a review can pin) or full (an analysis document from `templates/analysis.md`).
+**Depth:** short (one decision, inline, with a scratch file a review can pin; a repo item's short form goes in its `analysis.md`) or full (an analysis document from `templates/analysis.md`).
 
 **Where the output goes:**
 - **An item that changes a repo** (an issue in its tracker, or an item the owner says changes it), since 0.5.0: `specs/<tracker>-<id>-<slug>/analysis.md` on the item's branch in a checkout of that repo, at either depth, written for that repo's readers (no private context cited), with a private-context check before it is first published. This skill only writes the file; `verified-analysis` commits and pushes it on the owner's go.
