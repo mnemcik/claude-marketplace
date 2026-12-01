@@ -45,5 +45,8 @@ grep -qF 'never its prepare command' "$here/agents/code-reviewer.md" && ok || no
 grep -qF 'never a reproduction or an exploit' "$tpl" && ok || no "security brief lacks class-and-fix wording"
 grep -qF 'review by reading only, and run nothing from the checkout' "$tpl" && ok || no "security brief lacks the no-container line"
 
+grep -qF 'keep single quotes out of it' "$tpl" && ok || no "security brief lacks the single-quote rule"
+grep -qF 'security lens: behaviour not confirmed by running' "$here/skills/independent-review/SKILL.md" && ok || no "SKILL.md coverage line differs from pr-intake's key string"
+
 echo "security-template tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

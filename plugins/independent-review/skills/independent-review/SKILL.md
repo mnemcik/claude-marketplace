@@ -98,7 +98,7 @@ Read the template from this skill's directory: `templates/code.md`, `templates/d
    - **only if the target is in the session's own repo** (the repo of the current working directory): the `code-review` skill with an explicit level and range, e.g. `high --max-findings 10 <base-sha>...<head-sha>`. Use the pinned SHAs, even for a PR: the PR number would review its current head, not the pinned one. For another repo, skip it and say "`/code-review` not run: other repo".
 5. **Wait for every reviewer** before Step 3.
 6. **Check what `/code-review` reviewed.** It doesn't print SHAs, and it names only the files it has findings for. **Every file it names must be inside `git diff --stat <base>...<head>`.** If any isn't, or it returned nothing, count it as "didn't run". If it names only some of the changed files, record "full-range coverage not confirmed".
-7. **Check the checkouts.** For every checkout of a `container`-mode run and the security reviewer's checkout, run `git -C <checkout> status --porcelain --ignored` (`--ignored`, so the tree's own ignore rules can't hide a file). Anything it lists was written by a reviewer: record it in the coverage block as "reviewer wrote in its checkout: <paths>".
+7. **Check the checkouts.** For every checkout of a `container`-mode run and the security reviewer's checkout, run `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C <checkout> -c core.hooksPath=/dev/null status --porcelain --ignored` (`--ignored`, so the tree's own ignore rules can't hide a file; the same hardening as item 2, because `git status` can re-hash files through a filter driver the checkout's `.gitattributes` names). Anything it lists was written by a reviewer: record it in the coverage block as "reviewer wrote in its checkout: <paths>".
 8. **Remove the checkouts, the containers and the scratch areas, always**, even if a reviewer failed or stalled:
    - `git -C <repo> worktree remove --force <path>` for each checkout, then `git -C <repo> worktree prune`;
    - every container whose name starts with `ir-ct-<runid>-` (the trailing `-` matches both reviewers' containers and no other run's): list the names with `<runtime> ps -a --format '{{.Names}}'` (`podman` if installed, else `docker`, as the script picks), match the prefix in the shell (the runtimes' name filters differ), and run `<runtime> rm -f` on each. A command a reviewer started can outlive the reviewer's run (a Bash command that reaches its timeout moves to the background, and a background subagent's commands keep running after its final response), so the script's own cleanup isn't enough. Record any container removed here in the coverage block;
@@ -146,7 +146,7 @@ Write one coverage block per round:
 **Review <N>** — <target> @ <version> (base <base>) · <YYYY-MM-DD>
 - Reviewers: <code-reviewer | doc-reviewer> (<lenses>)[; code-reviewer (security, container)][; /code-review <level> | /code-review not run: <why>]
 - Tests (<host | container | ci>): <command → result> | not run: <why>
-- [Security lens: behaviour not confirmed by running: <why>]
+- [security lens: behaviour not confirmed by running: <why>]
 - [Cleanup: reviewer wrote in its checkout: <paths>; containers removed: <names>]
 - Findings: <b> blocker, <s> should-fix, <n> nit → fixed: <…> (in <sha>); owner's: <…>; rejected: <…> (<reason>); dropped in validation: <…> (<reason>)
 - Builder questions: <a> answered, <m> minor (my call: <…>), <o> owner's: <…>
@@ -168,7 +168,7 @@ After any substantive fix, run Steps 0–5 again on the new version, with the br
   - code: `git diff <previous> <new>` (for snapshots, a plain `git diff` between the two snapshot SHAs, never a `..` range);
   - files: the diff against the stored snapshot.
 - **Regression check:** each earlier finding is really fixed, not just claimed. With `--security`, each reviewer gets its own earlier findings. Stand-alone, a delta round keeps the lens when the first round had it; in caller mode, the caller says per round whether it runs.
-- **Lighter:** delta rounds run our reviewer only. Add `/code-review` again only if the delta changes logic (not just text, comments or tests).
+- **Lighter:** delta rounds run our reviewers only (with the lens, both). Add `/code-review` again only if the delta changes logic (not just text, comments or tests).
 
 A round is **clean** when it has no blocker and no should-fix (counting the findings that survived validation and weren't rejected). Nits may remain. **With the security lens, a round is clean only when both reviewers' findings are**; a security reviewer that failed or stalled makes the round not clean (a missing review is never read as clean). Open owner's builder questions don't stop a round being clean, but they are always reported.
 

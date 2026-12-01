@@ -46,12 +46,15 @@ hash() {
 }
 
 prefix=${CT_NAME_PREFIX:-ir-ct}
+# Character sets spelled out, not ranges: a range like [A-Za-z] follows the locale's
+# collation in some shells (bash 3.2), so it could let a non-ASCII letter through.
+alnum=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789
 case $prefix in
-  [A-Za-z0-9]*) ;;
-  *) echo "container-test: CT_NAME_PREFIX must start with a letter or digit" >&2; exit 2 ;;
+  ["$alnum"]*) ;;
+  *) echo "container-test: CT_NAME_PREFIX must start with an ASCII letter or digit" >&2; exit 2 ;;
 esac
 case $prefix in
-  *[!A-Za-z0-9_.-]*) echo "container-test: CT_NAME_PREFIX may hold only letters, digits, _ . -" >&2; exit 2 ;;
+  *[!"$alnum"_.-]*) echo "container-test: CT_NAME_PREFIX may hold only ASCII letters, digits, _ . -" >&2; exit 2 ;;
 esac
 name="$prefix-$$-$RANDOM"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-test.XXXXXX")

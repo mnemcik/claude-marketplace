@@ -43,7 +43,7 @@ grep -Eq -- '--name ir-ct-[0-9]+-[0-9]+ ' "$t/log2" && no "unprefixed name used 
 [ -z "$(ls -A "$t/tmp")" ] && ok || no "script left files in TMPDIR: $(ls -A "$t/tmp")"
 
 # A prefix that isn't a valid container-name start, or holds other characters, is refused before anything runs.
-for bad in '-x' 'a b' 'a/b' 'a;b'; do
+for bad in '-x' '.x' '_x' 'a b' 'a/b' 'a;b' 'é' 'aé' 'a*' 'a[b'; do
   run "$t/log3" CT_NAME_PREFIX="$bad"; rc=$?
   [ "$rc" = 2 ] && ok || no "prefix '$bad' exited $rc, want 2"
   [ ! -s "$t/log3" ] && ok || no "prefix '$bad' still called the runtime"
