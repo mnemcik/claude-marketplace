@@ -21,14 +21,14 @@
     {
       "name": "analysis",
       "source": "./plugins/analysis",
-      "description": "The unreviewed part of an analysis: one backlog item turned into a draft (validated problem, cited evidence, one recommendation with alternatives, every open decision listed), ending at ready for review. For a reviewed analysis, use verified-analysis. Never implements.",
-      "version": "0.4.0"
+      "description": "The unreviewed part of an analysis: one backlog item turned into a draft (validated problem, cited evidence, one recommendation with alternatives, acceptance criteria and a change size, every open decision listed; a repo item's analysis in its folder in that repo), ending at ready for review. For a reviewed analysis, use verified-analysis. Never implements.",
+      "version": "0.5.0"
     },
     {
       "name": "verified-analysis",
       "source": "./plugins/verified-analysis",
-      "description": "Pick up one backlog item with a reviewed, decision-ready analysis: the analysis skill's draft, an independent review until a round is clean, every open decision listed for the owner. Never implements.",
-      "version": "0.1.0"
+      "description": "Pick up one backlog item with a reviewed, decision-ready analysis: the analysis skill's draft, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner, and a repo item's analysis published or a not-valid item closed only on the owner's go. Never implements.",
+      "version": "0.2.0"
     },
     {
       "name": "pr-workflow",

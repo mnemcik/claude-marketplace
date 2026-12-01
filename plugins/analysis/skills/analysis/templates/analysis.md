@@ -2,7 +2,8 @@
 title: "Analysis — {{TITLE}}"
 created: {{YYYY-MM-DD}}
 item: "{{ITEM}}"  # idea path, issue URL or key, or "pasted"
-depth: full
+depth: full  # full | short (short: only for a repo item's analysis.md)
+change_size: {{S|M|L}}  # of the recommended option; "none" when not valid
 verdict: pending review  # proceed | needs clarification | don't proceed
 {{CG_FIELDS}}
 ---
@@ -51,6 +52,19 @@ verdict: pending review  # proceed | needs clarification | don't proceed
 - **Wins instead if:** 
 
 <!-- 0–3 alternatives, credible ones only. Consider "smallest thing that works" and "do nothing". -->
+
+## Acceptance criteria
+
+<!-- For the recommended option: one WHEN / THEN scenario per behaviour, each checkable by a test or a stated manual check. Proposed criteria: a spec written later takes them over. Not valid: delete the list and write "none: not valid". -->
+
+- WHEN {{situation that can be set up}}, THEN {{result that can be observed}}
+
+<!-- For a bug, also: -->
+- **Current:** {{what happens today}}
+- **Expected:** {{what should happen}}
+- **Unchanged:** {{what must keep working}}
+
+**Change size:** {{S | M | L}}: {{one line of why}}{{; confirmed | ; proposed change from <triage estimate>}}  <!-- not valid: `none: not valid` -->
 
 ## Hidden constraints
 

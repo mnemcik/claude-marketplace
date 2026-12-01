@@ -10,12 +10,12 @@ Also on "analyse this idea", "analyse this issue", "prepare an analysis of …",
 
 A composition of two parts from this marketplace. It holds only how they work together:
 
-1. **[`analysis`](../analysis/)** writes the draft: validated item, cited evidence, one recommendation with alternatives, open decisions, ending at ready for review.
-2. **[`independent-review`](../independent-review/)** reviews the draft in caller mode, with delta rounds after each fix until a round is clean (no round limit). This skill applies the fixes and writes each coverage block into the analysis.
-3. **Presents** the verdict (proceed / needs clarification / don't proceed) and every open decision in a table, then **stops** for the owner's decision.
-4. **Records** the owner's answers (Q→A log, decisions record) and **proposes** the hand-off. It never implements.
+1. **[`analysis`](../analysis/)** writes the draft: validated item, cited evidence, one recommendation with alternatives, its acceptance criteria and change size, open decisions, ending at ready for review. An item that changes a repo gets its `analysis.md` in the item's folder in that repo.
+2. **[`independent-review`](../independent-review/)** reviews the draft in caller mode, with an extra acceptance-criteria lens and delta rounds after each fix until a round is clean (no round limit). A not-valid verdict is reviewed too, scoped to the validity question. This skill applies the fixes, re-runs a repo item's private-context check, and writes each coverage block into the analysis.
+3. **Presents** the verdict (proceed / needs clarification / don't proceed), the change size and every open decision in a table, then **stops** for the owner's decision. The table also lists, for the owner to agree to line by line: publishing a repo item's analysis (commit and push its branch), and for a not-valid item posting the analysis on it, closing it as not planned and deleting its branch.
+4. **Records** the owner's answers, carries out only the agreed lines, in order, and **proposes** the hand-off. It never implements.
 
-**Requires:** `analysis` 0.4.0 or newer and `independent-review`, declared as plugin dependencies: installing this plugin installs and enables them. If a part is missing or out of range, Claude Code doesn't load this plugin and names the problem in `/plugin` (Errors) and `claude plugin list`. Coming from `analysis` 0.3.x: update `analysis` first (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`), since installing this plugin doesn't upgrade a dependency that is already installed.
+**Requires:** `analysis` 0.5.0 or newer and `independent-review`, declared as plugin dependencies: installing this plugin installs and enables them. If a part is missing or out of range, Claude Code doesn't load this plugin and names the problem in `/plugin` (Errors) and `claude plugin list`. Coming from an older `analysis`: update `analysis` first (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`), since installing this plugin doesn't upgrade a dependency that is already installed.
 
 **Install:**
 
