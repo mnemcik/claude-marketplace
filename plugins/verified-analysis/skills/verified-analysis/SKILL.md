@@ -71,8 +71,8 @@ In this order:
 - **A repo item, publish** (not for a not-valid item: its analysis reaches the item only as the comment below, if that line is agreed): commit and push its `analysis.md` on the item's branch. Listed with `Private-context check: passed at <content hash>` on the current content.
 - **A not-valid item** (validity verdict "not valid"), as separate lines:
   1. post the analysis on the item as a comment (the document's text, with the private-context check passed at its current hash);
-  2. close the item as not planned;
-  3. delete the item's branch (local, and remote if it was pushed).
+  2. close the item as not planned (in a tracker without that state, its closest resolution, such as Jira's "Won't Do"; ask if unclear);
+  3. delete the item's branch (local, and remote if it was pushed). For a repo item whose analysis wasn't posted (line 1 not agreed), the table says that the analysis then survives only as the copy this skill keeps (step 5).
 
   Lines that don't apply are left out (no branch: no line 3).
 
@@ -90,8 +90,8 @@ For a full analysis, give a short summary and the document's path; don't paste t
 ## Step 5 — Hand-off
 
 **First, carry out the agreed lines from step 3**, in this order, and report the result of each:
-- **Publish a repo item's analysis:** write the last coverage block and the recorded answers into `analysis.md` → run the private-context check on that content → commit `analysis.md` and push the item's branch. Publishing needs a passed check on the current content hash; if a later change touches the document, check again before the next push.
-- **The not-valid path:** post the comment → close the item as not planned → delete the branch. Only the agreed lines, in that order; nothing else. The analysis never merges.
+- **Publish a repo item's analysis:** write the recorded answers and the verdict into `analysis.md` (the coverage blocks are already there, step 2) → run the private-context check on that content → commit `analysis.md` and push the item's branch. Report the push with `Private-context check: passed at <final content hash>`. Publishing needs a passed check on the current content hash; if a later change touches the document, check again before the next push.
+- **The not-valid path:** post the comment (first run the private-context check on the current content, for any item) → close the item → delete the branch. Only the agreed lines, in that order; nothing else. The analysis never merges. Before deleting the branch: if line 1 wasn't carried out, keep a copy of the analysis (in cg, where the workspace keeps its record; elsewhere, in the final message); then remove the item's `specs/<tracker>-<id>-<slug>/` folder (it was never committed), and either remove the worktree made for the item or switch the checkout back to the branch it was on, so the branch isn't checked out when it is deleted.
 
 Then **propose** the next step. Create it only once the owner says so:
 - **implement now** (in a new turn, under the repo's normal workflow);
