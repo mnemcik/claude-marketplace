@@ -107,7 +107,7 @@ For a full analysis, write the document now from [templates/analysis.md](templat
 
 The last step. Nothing is reviewed, presented as reviewed, or recorded as decided here.
 
-1. **Write the draft:** the analysis document (full), or the scratch file (short), with `verdict: pending review`.
+1. **Write the draft:** the analysis document (full), or the scratch file (short), with `verdict: pending review`. Leave the `Review` and `Verdict` sections as the template has them: the review's coverage and the final verdict are written by whoever reviews and presents the draft.
 2. **Report**, then end:
    - the draft's path and its content hash (`git hash-object <path>`);
    - the draft verdict (proceed / needs clarification / don't proceed) and its validity verdict;

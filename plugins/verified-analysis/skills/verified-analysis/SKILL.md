@@ -26,20 +26,22 @@ Run the `analysis` skill (Skill tool, `analysis:analysis`) on the item. It settl
 - the draft's path (the analysis document for Full, the scratch file for Short) and its content hash;
 - the draft verdict and the open decisions.
 
-Use those as the input to step 2. The depth rules in `analysis` apply throughout; if the analysis moves up to Full during the review, the document becomes the target.
+Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears), write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and restart the review at round 1 on the document, passing the earlier findings for it to check.
 
 ## Step 2 — Independent review
 
 A **blocking gate** before step 3, at both depths.
 
-**Skipping it (Short depth only):** when the item is really straightforward (one obvious answer, follows an existing pattern, trivially reversible). The coverage line then says `no independent review: <why>`.
+**Skipping it:**
+- **Short depth only:** when the item is really straightforward (one obvious answer, follows an existing pattern, trivially reversible). The coverage line then says `no independent review: <why>`.
+- **A not-valid draft** (draft verdict "don't proceed"): go straight to step 3 with the verdict and its evidence. The coverage line says `no independent review: not-valid verdict`.
 
 1. **Run the review skill in caller mode.** Use the Skill tool with `independent-review` (namespaced `independent-review:independent-review`). In the args give:
    - the target: the draft's path from step 1 (the analysis document, or the Short depth's scratch file);
    - `caller mode: verified-analysis skill`;
    - the kind: `analysis`, and the lenses: builder check, claim check, missed option, hidden constraints, governing rules;
    - its sources: the files and URLs the analysis cites;
-   - `do not write log.md; the caller records it` (in caller mode the record is the caller's, step 3);
+   - `do not write log.md; the caller records it` (in caller mode the record is yours: sub-step 3 below);
    - Short depth: scoped to the one decision;
    - from round 2 on: **the round number, the previous version and snapshot path, and the earlier findings** to regression-check. The previous version is the content hash in the last returned coverage block. The review skill saved its snapshot at `<scratchpad>/independent-review/snapshots/<target-filename>-<hash>`; check that the file exists before passing it. Without these inputs the review treats the call as round 1, and the regression check against earlier findings is lost.
 2. **Use the returned piles as they are.** The review skill validates and sorts the findings itself: fix / owner's / rejected; builder questions: answered / minor / owner's.
