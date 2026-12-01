@@ -164,14 +164,14 @@ setup false; add_comment 11 owner User 2026-11-30T10:30:00Z "x"
 out=$(post --token "o/r#5:body@2026-11-30T11:00:00Z" --said "$tmp/date.md"); rc=$?
 check "shown body: comments before the show don't count" 0 $rc "$(jq -r .body "$FIX/posted.json" | tail -2 | head -1)" "Answers: $U/issues/5"
 
-# ... but its own review with a body (written after the show) is new text.
+# ... but its own review with a body counts (W4).
 setup true
 echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","pull_request_review_id":21,"body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
 echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"Actually, do not merge: new concerns","submitted_at":"2026-11-30T11:30:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
 check "a review comment's own review with a body counts as newer" 2 $rc "$out" "newer review by owner"
 
-# Same-second times count; the shown review comment's own review is judged against the show.
+# Same-second times count; the shown review comment's own review counts unless it is an empty COMMENTED review (W4).
 setup false; add_comment 11 owner User 2026-11-30T10:00:00Z "same second as the question"
 out=$(post --token "$TOK" --agreed "$tmp/ans.md"); rc=$?
 check "a comment in the question's second is newer" 2 $rc "$out" "issuecomment-11"

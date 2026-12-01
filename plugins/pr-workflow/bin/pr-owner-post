@@ -170,7 +170,7 @@ case "$cmd" in
     # Same-second times count as newer (timestamps are whole seconds). A shown review comment's own review is always
     # submitted after the comment was written; it isn't newer only when it is a COMMENTED review with an empty body
     # (it only published the comment). In any other state, or with a body, it counts (the owner's decision on #32, W4).
-    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg t0 "$t0" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
+    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
       '.[] | select(.type != "Bot" and .created_at >= $s and .node_id != $sid)
            | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))')
     ids=()
