@@ -24,9 +24,9 @@ The plugin declares both parts as dependencies (`analysis` 0.4.0 or newer, and `
 
 Run the `analysis` skill (Skill tool, `analysis:analysis`) on the item. It settles the workspace, the depth (Short or Full) and the output location, asks the framing questions it needs, and ends at **ready for review** with:
 - the draft's path (the analysis document for Full, the scratch file for Short) and its content hash;
-- the draft verdict and the open decisions.
+- the draft verdict, the validity verdict and the open decisions.
 
-Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears), write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and restart the review at round 1 on the document, passing the earlier findings for it to check.
+Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears), write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and continue the review on the document as the next round: pass that round number, the scratch file's last reviewed content hash and snapshot as the previous version, and the earlier findings, so the reviewer checks them against the document.
 
 ## Step 2 — Independent review
 
@@ -55,7 +55,7 @@ In this order:
 1. **The validity verdict** from the analysis.
 2. **The recommendation and the alternatives.**
 3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.**
-4. **A coverage line:** which review ran, on what version, and what wasn't verified.
+4. **A coverage line:** which review ran, on what version, and what wasn't verified. Short: also the draft's line of what recon checked.
 5. **A verdict:** proceed / needs clarification / don't proceed. Write it into the document's `verdict` field and `Verdict` section (Full), replacing `pending review`.
 
 **These force "needs clarification":**
@@ -92,3 +92,7 @@ A new decision found later, during implementation, goes back to the owner: stop 
 - Present a recommendation without the review (or a stated reason it was skipped).
 - Turn an assumption into a decision stated as fact.
 - Analyse or review itself when a part is missing: it stops instead.
+
+## Attribution
+
+The builder-check lens follows obra/superpowers `brainstorming` (MIT), and the proceed / needs clarification / don't proceed verdict follows the GitHub spec-kit `assess` bundle (MIT). Both are re-expressed here, not copied.

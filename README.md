@@ -52,7 +52,8 @@ After adding the marketplace, enable plugins in settings:
     "triage@mnemcik": true,
     "independent-review@mnemcik": true,
     "analysis@mnemcik": true,
-    "verified-analysis@mnemcik": true
+    "verified-analysis@mnemcik": true,
+    "assignment-workflow@mnemcik": true
   }
 }
 ```

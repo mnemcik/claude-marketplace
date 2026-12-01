@@ -45,8 +45,8 @@ These are the analysis's homes. This skill writes only the draft (the document, 
 - **In a cg workspace:** an analysis is meaningful work, so the workspace's session-start rule applies and the analysis belongs to a project.
   - **Full:** use the matching project, or propose one and create it through the workspace's project-creation workflow once the owner agrees. The document goes in `projects/<slug>/analysis.md` (`analysis-<topic>.md` when the project has several), decisions in `decisions.md`, and a line in `log.md`.
   - **Short analysis of an idea** while the idea is `exploring`: in the idea file's Notes. No project needed.
-- **Outside cg:** ask once per repo where to save a full analysis (default `docs/analysis/YYYY-MM-DD-<slug>.md`), and remember the answer for the rest of the conversation only. A short analysis stays in the conversation, and its decisions are listed in the final message.
-- **On the source** (an issue or Jira comment): only when the owner asks. It is outward-facing, and an issue thread is a poor home for a long, revised analysis.
+- **Outside cg:** ask once per repo where to save a full analysis (default `docs/analysis/YYYY-MM-DD-<slug>.md`), and remember the answer for the rest of the conversation only. A short analysis stays in the conversation; its decisions are listed in the final message when they are recorded.
+- **On the source** (an issue or Jira comment): never by this skill. `verified-analysis` posts there only when the owner asks: it is outward-facing, and an issue thread is a poor home for a long, revised analysis.
 
 ## Step 0 — Intake
 

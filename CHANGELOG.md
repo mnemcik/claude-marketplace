@@ -81,6 +81,8 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
   - **Consigliere-aware:** detects a cg workspace by `.cg.json` from the item's location and writes to the project's files; elsewhere asks once per repo where to save.
 - **Requires:** the `independent-review` plugin.
 
+---
+
 ## verified-analysis
 
 ### 0.1.0 — 2026-12-01 — first release
