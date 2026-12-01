@@ -19,6 +19,9 @@
 #      CT_CACHE_KEY  extra cache key, e.g. owner/repo (default: none; cache per image)
 #      CT_CACHE_DIR  cache path inside the container (default /cache)
 #      CT_ENV  extra `-e` pairs, space-separated, no globbing
+#      CT_NAME_PREFIX  container name prefix (default ir-ct): the container is named
+#                <prefix>-<pid>-<random>, so a caller can find and remove every
+#                container of one run by the prefix <prefix>-
 set -euo pipefail
 
 if [ $# -ne 4 ]; then
@@ -42,8 +45,22 @@ hash() {
   fi
 }
 
-name="ir-ct-$$-$RANDOM"
+prefix=${CT_NAME_PREFIX:-ir-ct}
+# Character sets spelled out, not ranges: a range like [A-Za-z] follows the locale's
+# collation in some shells (bash 3.2), so it could let a non-ASCII letter through.
+alnum=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789
+case $prefix in
+  ["$alnum"]*) ;;
+  *) echo "container-test: CT_NAME_PREFIX must start with an ASCII letter or digit" >&2; exit 2 ;;
+esac
+case $prefix in
+  *[!"$alnum"_.-]*) echo "container-test: CT_NAME_PREFIX may hold only ASCII letters, digits, _ . -" >&2; exit 2 ;;
+esac
+name="$prefix-$$-$RANDOM"
 work=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-test.XXXXXX")
+case $work in
+  *,*) echo "container-test: TMPDIR must not contain a comma (it is part of a --mount option)" >&2; rm -rf "$work"; exit 2 ;;
+esac
 cleanup() {
   "$rt" rm -f "$name" >/dev/null 2>&1 || true
   rm -rf "$work" ${nohome:+"$nohome"} || true
@@ -73,7 +90,7 @@ vol="ir-cache-$(printf '%s|%s' "$image" "${CT_CACHE_KEY:-}" | hash)"
 "$rt" volume inspect "$vol" >/dev/null 2>&1 || "$rt" volume create "$vol" >/dev/null
 
 common=(--rm --name "$name" --cap-drop=ALL --security-opt=no-new-privileges
-  --pids-limit=1024 --memory=4g -w /src -v "$work:/src"
+  --pids-limit=1024 --memory=4g -w /src --mount "type=bind,source=$work,target=/src"
   -e HOME=/tmp -e GOMODCACHE="$cache/gomod" -e GOCACHE=/tmp/gocache
   -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local -e npm_config_cache="$cache/npm")
 set -f
@@ -105,6 +122,11 @@ phase() {
 echo "== prepare (network on, project code must not run): $prepare"
 phase "${common[@]}" -v "$vol:$cache" "$image" sh -c "$prepare"
 
+# The caller may have removed this run's scratch area (and with it the snapshot)
+# while the prepare phase ran: start no further container then. This check is for
+# the message; the guarantee is the --mount bind, which both runtimes refuse when
+# its source is missing (-v would make docker recreate it as root).
+[ -d "$work" ] || { echo "container-test: snapshot gone (run cleaned up); not starting the test phase" >&2; exit 2; }
 echo "== test (network off, cache read-only): $test"
 set +e
 phase "${common[@]}" --network=none -v "$vol:$cache:ro" "$image" sh -c "$test"
