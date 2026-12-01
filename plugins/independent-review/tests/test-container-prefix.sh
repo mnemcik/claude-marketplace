@@ -48,6 +48,15 @@ for bad in '-x' '.x' '_x' 'a b' 'a/b' 'a;b' 'é' 'aé' 'a*' 'a[b'; do
   [ "$rc" = 2 ] && ok || no "prefix '$bad' exited $rc, want 2"
   [ ! -s "$t/log3" ] && ok || no "prefix '$bad' still called the runtime"
 done
+# Non-ASCII letters under UTF-8 locales too: a bracket range follows the locale's
+# collation in some shells (bash 3.2), so the check must not depend on it. Each
+# locale that exists on this machine is tried.
+for loc in en_US.UTF-8 C.UTF-8; do
+  for bad in 'é' 'aé' 'ä1'; do
+    run "$t/log3" LC_ALL="$loc" CT_NAME_PREFIX="$bad"; rc=$?
+    [ "$rc" = 2 ] && ok || no "prefix '$bad' under $loc exited $rc, want 2"
+  done
+done
 
 echo "container-prefix tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

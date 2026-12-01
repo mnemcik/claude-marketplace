@@ -46,7 +46,8 @@ grep -qF 'never a reproduction or an exploit' "$tpl" && ok || no "security brief
 grep -qF 'review by reading only, and run nothing from the checkout' "$tpl" && ok || no "security brief lacks the no-container line"
 
 grep -qF 'keep single quotes out of it' "$tpl" && ok || no "security brief lacks the single-quote rule"
-grep -qF 'security lens: behaviour not confirmed by running' "$here/skills/independent-review/SKILL.md" && ok || no "SKILL.md coverage line differs from pr-intake's key string"
+grep -qF -- '- [security lens: behaviour not confirmed by running: <why>]' "$here/skills/independent-review/SKILL.md" && ok || no "SKILL.md coverage-block line differs from pr-intake's key string"
+grep -qF 'security lens: behaviour not confirmed by running' "$here/../pr-workflow/skills/pr-intake/SKILL.md" && ok || no "pr-intake doesn't key on the coverage line"
 
 echo "security-template tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
