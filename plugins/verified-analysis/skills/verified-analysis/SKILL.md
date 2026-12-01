@@ -59,7 +59,7 @@ In this order:
 2. **The recommendation and the alternatives.**
 3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.**
 4. **A coverage line:** which review ran, on what version, and what wasn't verified. Short: also the draft's line of what recon checked.
-5. **The change size** (S / M / L) with its line of why, and whether it confirms or changes an existing estimate.
+5. **The change size** (S / M / L, or `none: not valid`) with its line of why, and whether it confirms or changes an existing estimate.
 6. **A verdict:** proceed / needs clarification / don't proceed. Write it into the document's `verdict` field and `Verdict` section (Full, or a repo item at either depth), replacing `pending review`.
 
 **These force "needs clarification":**

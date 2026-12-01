@@ -53,7 +53,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ### 0.5.0 — 2026-12-01 — acceptance criteria, change size, the item's folder (breaking)
 
 - **Changed (breaking):** an item that changes a repo (an issue in its tracker, or an item the owner says changes it) gets its `analysis.md` in `specs/<tracker>-<id>-<slug>/` on the item's branch, in a checkout of that repo, at either depth and in a cg workspace too (was: the workspace project or `docs/analysis/`). Prefixes `gh`, `fj`, or a Jira item's lower-cased key. It is written for that repo's readers (repo and public evidence; private context that matters becomes a question to the owner), and a private-context check runs on the draft's current content and is reported with its content hash. The skill writes the file and never commits or pushes it.
-- **Added:** an **Acceptance criteria** section for the recommended option (WHEN / THEN scenarios; for a bug also current, expected and unchanged behaviour), and a **change size** (S / M / L, frontmatter `change_size`) with one line of why that confirms or proposes a change to an existing estimate. The tracker's size field is never edited.
+- **Added:** an **Acceptance criteria** section for the recommended option (WHEN / THEN scenarios; for a bug also current, expected and unchanged behaviour), and a **change size** (S / M / L, frontmatter `change_size`; `none: not valid` for a not-valid analysis, which has no criteria) with one line of why that confirms or proposes a change to an existing estimate. The tracker's size field is never edited.
 - With `verified-analysis` 0.2.0, which requires this version. ([#12](https://github.com/mnemcik/claude-marketplace/issues/12))
 
 ### 0.4.0 — 2026-12-01 — the unreviewed part (breaking)
@@ -93,7 +93,8 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.2.0 — 2026-12-01 — criteria lens, publishing, the not-valid path
 
-- **Added:** the review gets an acceptance-criteria lens (every criterion testable, together they cover the item, the change size fits). The summary shows the change size.
+- **Added:** the review gets an acceptance-criteria lens (every criterion testable, together they cover the item, the change size fits). The summary shows the change size (`none: not valid` for a not-valid analysis, which has no acceptance criteria).
+- **Changed:** for a repo item, the record (the owner's answers, the decisions, the Q→A log, the coverage blocks) goes into its `analysis.md`, also in a cg workspace; the workspace keeps only a link and the log line its rules ask for (was: the project's `decisions.md`).
 - **Added:** a repo item's analysis is published (committed and its branch pushed) only on the owner's go, a line in the decision table, after the private-context check passes on its current content hash; the check runs again after each review fix.
 - **Added:** the not-valid path. A not-valid verdict is now reviewed too (scoped to the validity question and its evidence), and the decision table lists, as separate lines, posting the analysis on the item, closing it as not planned and deleting its branch; only the agreed lines are carried out, in that order.
 - **Requires:** `analysis` 0.5.0 or newer. Update `analysis` to 0.5.0 too (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`): updating a plugin installs missing dependencies but doesn't upgrade installed ones. ([#12](https://github.com/mnemcik/claude-marketplace/issues/12))

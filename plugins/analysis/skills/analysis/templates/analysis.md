@@ -64,7 +64,7 @@ verdict: pending review  # proceed | needs clarification | don't proceed
 - **Expected:** {{what should happen}}
 - **Unchanged:** {{what must keep working}}
 
-**Change size:** {{S | M | L}}: {{one line of why}}{{; confirmed | ; proposed change from <triage estimate>}}
+**Change size:** {{S | M | L}}: {{one line of why}}{{; confirmed | ; proposed change from <triage estimate>}}  <!-- not valid: `none: not valid` -->
 
 ## Hidden constraints
 
