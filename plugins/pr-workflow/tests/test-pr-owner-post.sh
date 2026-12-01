@@ -184,6 +184,38 @@ echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"summary wr
 out=$(post --token "o/r#5:review-comment:30@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
 check "its own review with a body counts as newer, even if submitted before the show (W4)" 2 $rc "$out" "newer review by owner"
 
+# Siblings: the other inline comments of the shown comment's review.
+sib_setup() { # $1 = sibling created_at
+  setup true
+  echo '{"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","pull_request_review_id":21,"body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
+  echo '[{"id":21,"html_url":"'$U'/pull/5#pullrequestreview-21","body":"","state":"COMMENTED","submitted_at":"2026-11-30T10:00:00Z","node_id":"R_21","user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_reviews.json"
+  echo '{"id":21,"state":"COMMENTED","submitted_at":"2026-11-30T10:00:00Z","body":""}' > "$FIX/repos_o_r_pulls_5_reviews_21.json"
+  echo '[{"id":30,"html_url":"'$U'/pull/5#discussion_r30","body":"Question for the owner: `abc1234`?","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","pull_request_review_id":21,"user":{"login":"owner","type":"User"}},{"id":31,"html_url":"'$U'/pull/5#discussion_r31","body":"a sibling nit","created_at":"'$1'","node_id":"RC_31","pull_request_review_id":21,"user":{"login":"owner","type":"User"}}]' > "$FIX/repos_o_r_pulls_5_comments.json"
+  echo '{"data":{"nodes":[{"id":"I_5","lastEditedAt":null},{"id":"RC_30","lastEditedAt":null},{"id":"RC_31","lastEditedAt":null}]}}' > "$FIX/graphql.json"
+}
+ST="o/r#5:review-comment:30@2026-11-30T11:00:00Z"
+sib_setup 2026-11-30T10:00:00Z
+out=$("$BASH" "$op" show o/r 5 review-comment:30 2>&1); rc=$?
+check "show prints the review's other comments" 0 $rc "$out" "same review: $U/pull/5#discussion_r31"
+out=$(post --token "$ST" --agreed "$tmp/ans.md"); rc=$?
+check "a sibling that existed at the show isn't newer" 0 $rc "$out" "posted:"
+sib_setup 2026-11-30T11:30:00Z
+out=$(post --token "$ST" --agreed "$tmp/ans.md"); rc=$?
+check "a sibling added after the show is newer" 2 $rc "$out" "discussion_r31"
+sib_setup 2026-11-30T10:00:00Z; set_edited RC_31 2026-11-30T11:10:00Z
+out=$(post --token "$ST" --agreed "$tmp/ans.md"); rc=$?
+check "a sibling edited after the show counts" 2 $rc "$out" "a comment of the same review was edited"
+sib_setup 2026-11-30T10:00:00Z
+echo '{"html_url":"'$U'/pull/5#pullrequestreview-21","pull_request_url":"https://api.github.com/repos/o/r/pulls/5","body":"Question for the owner: `abc1234`?","submitted_at":"2026-11-30T10:00:00Z","node_id":"R_21","user":{"login":"owner"}}' > "$FIX/repos_o_r_pulls_5_reviews_21.json"
+echo '{"data":{"nodes":[{"id":"I_5","lastEditedAt":null},{"id":"R_21","lastEditedAt":null},{"id":"RC_30","lastEditedAt":null},{"id":"RC_31","lastEditedAt":null}]}}' > "$FIX/graphql.json"
+out=$(post --token "o/r#5:review:21@2026-11-30T11:00:00Z" --agreed "$tmp/ans.md"); rc=$?
+check "a shown review's own inline comments aren't newer" 0 $rc "$out" "posted:"
+sib_setup 2026-11-30T10:00:00Z
+sed -i.bak 's/"state":"COMMENTED"/"state":"CHANGES_REQUESTED"/' "$FIX/repos_o_r_pulls_5_reviews.json"
+out=$(post --token "$ST" --agreed "$tmp/ans.md"); rc=$?
+check "its own review requesting changes counts as newer (W4)" 2 $rc "$out" "newer review by owner"
+check "show refuses a control character" 1 "$("$BASH" "$op" show "$(printf 'o/r\nx')" 5 body >/dev/null 2>&1; echo $?)" ""
+
 # Token and show checks.
 setup false
 check "a token time in the future" 1 "$(post --token 'o/r#5:comment:10@2099-01-01T00:00:00Z' --agreed "$tmp/ans.md" >/dev/null; echo $?)" ""

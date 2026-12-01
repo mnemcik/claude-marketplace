@@ -15,7 +15,10 @@
 # (exit 2, naming each cause) when, since the show: a newer comment, review or
 # review comment exists from a non-bot account (created in or after the shown
 # comment's second; for a shown body, the token's second; a shown review comment's
-# own review counts unless it is an empty-bodied COMMENTED review); the shown text or the item's body was edited
+# own review counts unless it is an empty-bodied COMMENTED review; the other
+# inline comments of the shown review, or of the shown comment's review, which
+# `show` prints, don't count if they existed at the show, but an edit of one in or
+# after the show's second does); the shown text or the item's body was edited
 # in or after the show's second; the token's time is in the future; the body names a commit (7-40 hex characters, at least one a-f) that
 # the shown text doesn't; or the body already has an `Answers:` or "Posted for
 # the owner" line. --ack accepts one newer comment that is itself a post for the
@@ -73,11 +76,16 @@ get_shown() { # $1 = kind:id, $2 = item json
     review-comment) gh api "repos/$repo/pulls/comments/$id" --jq '{kind:"review-comment", html_url, body: (.body // ""), created_at, node_id, user: .user.login, on: (.pull_request_url | split("/") | last), review: .pull_request_review_id}' ;;
   esac || die "can't read $1 on $repo#$num"
 }
+# The review a shown review or review comment belongs to (its inline comments are its siblings), or empty.
+group_of() { # $1 = kind:id, $2 = shown json
+  case "$1" in review:*) echo "${1#*:}" ;; *) printf '%s' "$2" | jq -r '.review // empty' ;; esac
+}
 # The shown thing must be on this item (a comment id names any comment in the repo).
 on_item() { # $1 = shown json
   [ "$(printf '%s' "$1" | jq -r .on)" = "$num" ] || die "the shown $(printf '%s' "$1" | jq -r .kind) is on #$(printf '%s' "$1" | jq -r .on), not on #$num"
 }
 check_target() { # repo, number and SHOWN id are well formed
+  case "$repo$num$1" in *[[:cntrl:]]*) die "an argument contains a control character" ;; esac
   printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "bad OWNER/REPO $repo"
   case "$num" in ''|*[!0-9]*) die "bad NUMBER $num" ;; esac
   case "$1" in body) ;; *:*) case "${1#*:}" in ''|*[!0-9]*) die "bad id in $1" ;; esac ;; *) die "bad SHOWN $1" ;; esac
@@ -95,7 +103,7 @@ get_all() { # $1 = item json
   ic=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {kind:"comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type}') || die "can't list comments"
   if [ "$(printf '%s' "$1" | jq -r .pr)" = true ]; then
     rv=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | {kind:"review", id, html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, type: .user.type, state}') || die "can't list reviews"
-    rc=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {kind:"review-comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type}') || die "can't list review comments"
+    rc=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {kind:"review-comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type, review: .pull_request_review_id}') || die "can't list review comments"
   else rv="" rc=""; fi
   printf '%s\n%s\n%s\n' "$ic" "$rv" "$rc" | jq -s '[.[] | select(. != null)]'
 }
@@ -128,6 +136,15 @@ case "$cmd" in
     if [ -n "$prr" ]; then
       gh api "repos/$repo/pulls/$num/reviews/$prr" --jq '"its review: \(.state)\(if .submitted_at then ", submitted " + .submitted_at else "" end)\n\(.body // "")\n----"' \
         || die "can't read the review $prr this comment belongs to"
+    fi
+    # The other inline comments of the same review were written with it: show them too (post exempts exactly these).
+    grp=$(group_of "$sk" "$shown")
+    if [ -n "$grp" ]; then
+      sibs=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {html_url, body: (.body // ""), created_at, node_id, user: .user.login, review: .pull_request_review_id}') \
+        || die "can't list the other comments of review $grp"
+      printf '%s\n' "$sibs" | jq -rs --argjson g "$grp" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" \
+        '.[] | select(.review == $g and .node_id != $sid) | "same review: \(.html_url) by \(.user), \(.created_at)\n\(.body)\n----"' \
+        || die "can't show the other comments of review $grp"
     fi
     echo "token: $repo#$num:$sk@$now"
     ;;
@@ -170,12 +187,19 @@ case "$cmd" in
     # Same-second times count as newer (timestamps are whole seconds). A shown review comment's own review is always
     # submitted after the comment was written; it isn't newer only when it is a COMMENTED review with an empty body
     # (it only published the comment). In any other state, or with a body, it counts (the owner's decision on #32, W4).
-    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
+    # The shown review's (or review comment's) siblings, the other inline comments of the same review, are shown by
+    # `show`; those that existed at the show aren't newer, but an edit of one at or after the show counts (below).
+    grp=$(group_of "$sk" "$shown"); gj=${grp:-null}
+    sid=$(printf '%s' "$shown" | jq -r .node_id)
+    sibs=$(printf '%s' "$all" | jq -r --argjson g "$gj" --arg sid "$sid" --arg t0 "$t0" '.[] | select($g != null and .kind == "review-comment" and .review == $g and .node_id != $sid and .created_at < $t0) | .node_id')
+    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$sid" --arg t0 "$t0" --argjson g "$gj" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
       '.[] | select(.type != "Bot" and .created_at >= $s and .node_id != $sid)
-           | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))')
+           | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))
+           | select($g == null or .kind != "review-comment" or .review != $g or .created_at >= $t0)')
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
-    eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$(printf '%s' "$shown" | jq -r .node_id)" "${ids[@]+"${ids[@]}"}") || exit 1
+    sib=(); while IFS= read -r x; do [ -n "$x" ] && sib+=("$x"); done <<< "$sibs"
+    eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$sid" "${ids[@]+"${ids[@]}"}" "${sib[@]+"${sib[@]}"}") || exit 1
     ed_of() { printf '%s\n' "$eds" | awk -v id="$1" '$1==id{print $2; exit}'; }
     while IFS= read -r c; do
       [ -n "$c" ] || continue
@@ -202,6 +226,10 @@ case "$cmd" in
     ie=$(ed_of "$(printf '%s' "$item" | jq -r .node_id)"); se=$(ed_of "$(printf '%s' "$shown" | jq -r .node_id)")
     [ "$ie" != null ] && [ -n "$ie" ] && ! [[ "$ie" < "$t0" ]] && causes+=("the item's body was edited at $ie, at or after the show ($t0)")
     [ "$sk" != body ] && [ "$se" != null ] && [ -n "$se" ] && ! [[ "$se" < "$t0" ]] && causes+=("the shown text was edited at $se, at or after the show ($t0)")
+    for x in "${sib[@]+"${sib[@]}"}"; do
+      xe=$(ed_of "$x")
+      [ "$xe" != null ] && [ -n "$xe" ] && ! [[ "$xe" < "$t0" ]] && causes+=("a comment of the same review was edited at $xe, at or after the show ($t0): $(printf '%s' "$all" | jq -r --arg n "$x" '.[] | select(.node_id == $n) | .html_url')")
+    done
     # 3: commits the shown text doesn't name.
     stext=$(printf '%s' "$shown" | jq -r .body | tr '[:upper:]' '[:lower:]')
     for h in $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]' | grep -oE '\b[0-9a-f]{7,40}\b' | grep '[a-f]' | sort -u); do
