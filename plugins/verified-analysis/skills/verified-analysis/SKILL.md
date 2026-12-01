@@ -10,7 +10,7 @@ Turns one backlog item into a **reviewed, decision-ready analysis**: the draft f
 
 It holds only how the two parts work together: the order, the hand-off between them, the coverage record and the outcomes. How to analyse lives in `analysis`; how to review lives in `independent-review`.
 
-**It stops for the owner's decision and never starts implementing.** No code edits, no issue comments, no tickets, unless the owner asks for them in step 5.
+**It stops for the owner's decision and never starts implementing.** No code edits, no issue comments, no tickets, unless the owner asks for them.
 
 ## Arguments
 
@@ -26,7 +26,7 @@ Run the `analysis` skill (Skill tool, `analysis:analysis`) on the item. It settl
 - the draft's path (the analysis document for Full, the scratch file for Short) and its content hash;
 - the draft verdict, the validity verdict and the open decisions.
 
-Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears), write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and continue the review on the document as the next round: pass that round number, the scratch file's last reviewed content hash and snapshot as the previous version, and the earlier findings, so the reviewer checks them against the document.
+Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears), write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and continue the review on the document as the next round: pass that round number, the scratch file's last reviewed content hash and snapshot as the previous version, and the earlier findings, so the reviewer checks them against the document. Ask for the first-round word cap for this round: nearly the whole document is new.
 
 ## Step 2 — Independent review
 
