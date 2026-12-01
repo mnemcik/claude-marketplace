@@ -57,7 +57,7 @@ A **not-valid draft** (validity verdict "not valid") is reviewed too, before any
 In this order:
 1. **The validity verdict** from the analysis.
 2. **The recommendation and the alternatives.**
-3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.** For a repo item the table always carries the publish line, and for a not-valid item its lines 1–3 (below).
+3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.** For a valid repo item the table always carries the publish line; for a not-valid item, those of lines 1–3 that apply (below).
 4. **A coverage line:** which review ran, on what version, and what wasn't verified. Short: also the draft's line of what recon checked.
 5. **The change size** (S / M / L, or `none: not valid`) with its line of why, and whether it confirms or changes an existing estimate.
 6. **A verdict:** proceed / needs clarification / don't proceed. Write it into the document's `verdict` field and `Verdict` section (Full, or a repo item at either depth), replacing `pending review`.
