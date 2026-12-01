@@ -27,7 +27,7 @@ Run the `analysis` skill (Skill tool, `analysis:analysis`) on the item. It settl
 - the draft verdict, the validity verdict, the change size and the open decisions;
 - for a repo item, the private-context check's result on that hash.
 
-Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears): a repo item's `analysis.md` is expanded in place to the full form and the review simply continues on it with the next delta round. Any other item: write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and continue the review on the document as the next round: pass that round number, the scratch file's last reviewed content hash and snapshot as the previous version, and the earlier findings, so the reviewer checks them against the document. Ask for the first-round word cap for this round: nearly the whole document is new.
+Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears): a repo item's `analysis.md` is expanded in place to the full form and the review continues on it with the next delta round, at the first-round word cap (most of the file is new). Any other item: write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and continue the review on the document as the next round: pass that round number, the scratch file's last reviewed content hash and snapshot as the previous version, and the earlier findings, so the reviewer checks them against the document. Ask for the first-round word cap for this round: nearly the whole document is new.
 
 ## Step 2 — Independent review
 
@@ -68,7 +68,7 @@ In this order:
 - a last review round that isn't `clean`.
 
 **Lines the owner agrees to, in the decision table** (only these are carried out, in step 5):
-- **A repo item, publish** (not for a not-valid item: its analysis reaches the item as the comment below, and the branch is deleted): commit and push its `analysis.md` on the item's branch. Listed with `Private-context check: passed at <content hash>` on the current content.
+- **A repo item, publish** (not for a not-valid item: its analysis reaches the item only as the comment below, if that line is agreed): commit and push its `analysis.md` on the item's branch. Listed with `Private-context check: passed at <content hash>` on the current content.
 - **A not-valid item** (validity verdict "not valid"), as separate lines:
   1. post the analysis on the item as a comment (the document's text, with the private-context check passed at its current hash);
   2. close the item as not planned;
@@ -84,7 +84,7 @@ For a full analysis, give a short summary and the document's path; don't paste t
 - Decisions go into the decisions record **with their assumption tags**: an inference never becomes a decision stated as fact.
 - In cg, other than for a repo item: `decisions.md` with the next DEC numbers, rejected alternatives kept; update the project's `README.md` and `log.md` per the workspace's rules. A Short analysis of an idea goes into the idea file's Notes.
 - A not-valid verdict and its evidence: a repo item, in its `analysis.md`; otherwise in cg, in the decisions record (or the idea's Notes); elsewhere, in the final message.
-- Outside cg: the analysis document (Full) or the final message (Short).
+- Outside cg, other than for a repo item: the analysis document (Full) or the final message (Short).
 - A repo item: all of it (the owner's answers, the decisions, the Q→A log) in its `analysis.md`; in cg, the workspace keeps a link and the log line its rules ask for.
 
 ## Step 5 — Hand-off
