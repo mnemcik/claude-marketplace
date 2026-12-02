@@ -434,7 +434,10 @@ https://github.com/mnemcik/cg-extensions-registry/pull/36#issuecomment-733858993
    Amendment 1, the checks state the practice the repo follows.
 2. **Entry edits that move to a different owner.** An entry edit that changes `repo`, `path` or `manifestUrl` to a
    different owner gets the same who-owns-it check as a change of an action's owner. The README's "Trust model" says
-   plainly that the entry review doesn't vet an extension's code or owner beyond that check.
+   plainly that the entry review doesn't vet an extension's code or owner beyond that check. As the registry PR
+   implements it (the intake's round-2 point, within this answer): this covers any change that points an existing or
+   previously listed `name` at a different owner, so removing an entry and adding the same `name` back under another
+   owner counts as one such change.
 
 ## Review
 
