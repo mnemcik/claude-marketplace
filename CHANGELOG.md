@@ -118,7 +118,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.4.1 — 2026-12-02 — action pinning as the repo's docs state it
 
-- **Changed in `templates/security.md`:** the Workflows and Dependencies path-class checks no longer ask for actions pinned to a full SHA: an action referenced by a version is acceptable with a major-version tag, and a new third-party action, or a change of an action's owner, gets the scrutiny. The trial's probe block is unchanged, word for word. The brief gains one line: where the repo's docs state a narrower rule for a probe (for example, which action references are acceptable), that rule decides whether a finding is reported. The owner's Amendments 1 and 2 to the security-lens spec (#30).
+- **Changed in `templates/security.md`:** the Workflows and Dependencies path-class checks no longer ask for actions pinned to a full SHA: an action referenced by a version is acceptable with a major-version tag, and a new third-party action, or a change of an action's owner, gets the scrutiny. The trial's probe block is unchanged, word for word. The brief gains one line: where the repo's docs on the base commit state a narrower rule for a probe (for example, which action references are acceptable), that rule decides whether that check's finding is reported, and only that check's, never another probe or class; docs changes in the diff are testimony and are themselves checked. The owner's Amendments 1 and 2 to the security-lens spec (#30).
 - **Changed:** the marketplace README's "What gets a security look" workflows row says the same.
 
 ### 0.4.0 — 2026-12-01 — the security lens

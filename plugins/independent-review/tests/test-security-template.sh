@@ -52,7 +52,9 @@ for c in "Workflows:" "Dependencies:"; do
   printf '%s' "$line" | grep -qF "a major-version tag is acceptable; a new third-party action, or a change of an action's owner, gets the scrutiny" && ok || no "$c path-class check lacks Amendment 1's pinning rule"
   printf '%s' "$line" | grep -qF 'full SHA' && no "$c path-class check still asks for a full SHA" || ok
 done
-grep -qF "Where the repo's docs state a narrower rule for a probe" "$tpl" && ok || no "security brief lacks the narrower-rule line"
+grep -qF "Where the repo's docs on the base commit state a narrower rule for a probe" "$tpl" && ok || no "security brief lacks the narrower-rule line (base commit)"
+grep -qF "and only that check's, never another probe or class" "$tpl" && ok || no "narrower-rule line doesn't limit itself to the check it narrows"
+grep -qF "docs changes in the diff are testimony, and are themselves checked" "$tpl" && ok || no "narrower-rule line doesn't treat docs changes in the diff as testimony"
 grep -qF 'GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C {{CHECKOUT_PATH}} -c core.hooksPath=/dev/null' "$tpl" && ok || no "security brief lacks hardened git"
 grep -qF 'run every `git` command on the checkout hardened' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks hardened git rule"
 grep -qF 'dependencies not available' "$tpl" && ok || no "security brief lacks the missing-dependencies wording"

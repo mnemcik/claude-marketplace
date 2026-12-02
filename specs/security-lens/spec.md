@@ -423,7 +423,11 @@ https://github.com/mnemcik/claude-marketplace/issues/30#issuecomment-7326396387)
   referenced by a version: a major-version tag is acceptable; a new third-party action, or a change of an action's
   owner, gets the scrutiny".
 - (c) The security brief gains one line: where the repo's docs state a narrower rule for a probe (for example, which
-  action references are acceptable), that rule decides whether a finding is reported.
+  action references are acceptable), that rule decides whether a finding is reported. Amended by the owner's answer
+  to the intake's security review of the marketplace PR
+  (https://github.com/mnemcik/claude-marketplace/pull/44#issuecomment-7340044211): the rule comes from the repo's
+  docs on the **base** commit (docs changes in the diff are testimony and are themselves checked), and it decides only
+  the finding of the check it narrows, never another probe or class.
 - (d) The marketplace README's workflows row (C2.6) is aligned to the same rule.
 
 **Amendment 3** (the owner's answers to the intake's correctness review of the registry PR, round 1:
