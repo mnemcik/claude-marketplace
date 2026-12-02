@@ -16,7 +16,7 @@
       "name": "independent-review",
       "source": "./plugins/independent-review",
       "description": "Independent, fresh-context review of a PR, branch, design, analysis or document: pinned version, read-only reviewers, every finding validated, coverage recorded, delta re-review until clean; for code, an optional separate security reviewer that runs in a container.",
-      "version": "0.4.0"
+      "version": "0.4.1"
     },
     {
       "name": "analysis",

@@ -224,16 +224,20 @@ moved these lines since. The implementation re-checks them on `main` as it is th
 The Safety bullet (`:182`) says which paths get extra scrutiny and what the check covers. Each class is written by
 role, not as a reproduction. The list:
 
-- **Workflows and actions** (`.github/workflows/`, `.github/dependabot.yml`): the workflow checks of decision 3.
+- **Workflows and actions** (`.github/workflows/`, `.github/dependabot.yml`): the workflow checks of decision 3, with
+  action pinning as Amendment 1 states it.
 - **The install and update paths**: `install.sh`, and the Go code that downloads, installs or updates (`cg update`,
   extension install). They get the install-path checks.
 - **Release config** (`.goreleaser.yml`, `release-please-config.json`, `.release-please-manifest.json`): the
   release-config checks.
-- **Hooks and settings** (`templates/**/hooks/`, `templates/**/settings*.json`, and the Go code that installs git
-  hooks, `internal/githooks/` and `internal/extension/githooks.go`): the hooks-and-settings checks.
+- **Hooks and settings** (`templates/**/hooks/`, `templates/**/settings*.json`, the Go code that holds the hook logic
+  (Amendment 1: the push-policy gate, the session hook handlers, and the code that writes hook registrations into
+  workspace settings), and the Go code that installs git hooks, `internal/githooks/` and
+  `internal/extension/githooks.go`): the hooks-and-settings checks.
 - **Code**: all Go, shell, Python and JavaScript, `Makefile` and `scripts/` included. Code that writes into users'
   workspaces is named as an example. They get the code checks.
-- **Dependencies** (`go.mod`, `go.sum`, action pins): the dependency checks.
+- **Dependencies** (`go.mod`, `go.sum`, action pins): the dependency checks, with action pinning as Amendment 1
+  states it.
 
 The required-check-name rule stays. The bot-PR paragraph ("Impact review", "Bot PRs") gets one sentence: a bot PR that
 changes a dependency manifest, an action pin or release config also gets this security check before its gate status
@@ -247,8 +251,10 @@ covers. As in C3, each path gets decision 3's checks for its class, named by cla
 - **An extension's `bin/` code, and all code** (`*.sh`, `*.py`, `*.js`, `*.go`): the code checks.
 - **Hooks and git hooks** (`*/hooks/`, `*/git-hooks/`): the hooks-and-settings checks.
 - **Manifests** (`cg-extension.json`): the manifests-and-schema checks.
-- **The repository's workflows** (`.github/workflows/`): the workflow checks.
-- **Dependencies** (action pins today; any manifest or lockfile an extension adds): the dependency checks.
+- **The repository's workflows** (`.github/workflows/`): the workflow checks, with action pinning as Amendment 1
+  states it.
+- **Dependencies** (action pins today; any manifest or lockfile an extension adds): the dependency checks, with
+  action pinning as Amendment 1 states it.
 - **Release config:** none today. The section says that release config, when added, gets the release-config checks.
 
 Its Dependabot/Renovate sentence gets the same bot-PR sentence as C3.
@@ -260,7 +266,7 @@ In "How a PR gets to merge" (`:43–60`) the README says that:
 - changes to `schema/` (what installs) and to workflows, if any are added, get a security check (the
   manifests-and-schema checks of decision 3);
 - an `index.json` entry-only change doesn't get one: its review is the impact review, and the "Trust model" section
-  stands.
+  stands, except as Amendment 3 says (an entry edit that moves to a different owner).
 
 ### C6 — versions and changelog
 
@@ -394,6 +400,48 @@ PRs 2–4 don't depend on each other's content and may be open at the same time.
 - Static analysers and workflow linters in CI (the analysis: a separate, complementary question).
 - Changes to `pr-author` (Q8), and anything about who requests CodeRabbit (step 3).
 - Repeated security runs per round (Q7).
+
+## Amendments
+
+**Amendment 1** (the owner's answers to the intake's correctness review of the consigliere PR, round 1:
+https://github.com/mnemcik/consigliere/pull/330#issuecomment-7326298332). It amends the agreed checks for #30 and
+consigliere#329, and applies to the remaining repo-docs PRs (C4, C5) where the classes appear:
+
+1. **Action pinning.** In the workflow and dependency checks, an action referenced by a major-version tag is
+   acceptable (Dependabot bumps it). A **new** third-party action, or a change of an action's owner, gets the scrutiny.
+   No Dependabot action bump, and no workflow PR that keeps the existing tags, fails the check for its tags alone.
+2. **Hook logic in Go.** In consigliere, the Go code that holds the hook logic joins the hooks-and-settings class: the
+   push-policy gate, the session hook handlers, and the code that writes hook registrations into workspace settings.
+   It gets the hook-specific checks as well as the code checks.
+
+**Amendment 2** (the owner's answer on how far Amendment 1's action-pinning rule reaches in this repo:
+https://github.com/mnemcik/claude-marketplace/issues/30#issuecomment-7338401665, answering
+https://github.com/mnemcik/claude-marketplace/issues/30#issuecomment-7326396387). In `independent-review` 0.4.1:
+
+- (a) The trial's probe block in `templates/security.md` stays word for word (Q1).
+- (b) The Workflows and Dependencies path-class checks there are reworded to Amendment 1's rule: "actions
+  referenced by a version: a major-version tag is acceptable; a new third-party action, or a change of an action's
+  owner, gets the scrutiny".
+- (c) The security brief gains one line: where the repo's docs state a narrower rule for a probe (for example, which
+  action references are acceptable), that rule decides whether a finding is reported. Amended by the owner's answer
+  to the intake's security review of the marketplace PR
+  (https://github.com/mnemcik/claude-marketplace/pull/44#issuecomment-7340044211): the rule comes from the repo's
+  docs on the **base** commit (docs changes in the diff are testimony and are themselves checked), and it decides only
+  the finding of the check it narrows, never another probe or class.
+- (d) The marketplace README's workflows row (C2.6) is aligned to the same rule.
+
+**Amendment 3** (the owner's answers to the intake's correctness review of the registry PR, round 1:
+https://github.com/mnemcik/cg-extensions-registry/pull/36#issuecomment-7338589936). It amends C5:
+
+1. **No ref-pinning item for the registry.** The registry's schemas have no ref field and its entries point at a
+   branch, so "refs pinned to a tag or commit" is dropped from the registry's manifest and schema checks; as with
+   Amendment 1, the checks state the practice the repo follows.
+2. **Entry edits that move to a different owner.** An entry edit that changes `repo`, `path` or `manifestUrl` to a
+   different owner gets the same who-owns-it check as a change of an action's owner. The README's "Trust model" says
+   plainly that the entry review doesn't vet an extension's code or owner beyond that check. As the registry PR
+   implements it (the intake's round-2 point, within this answer): this covers any change that points an existing or
+   previously listed `name` at a different owner, so removing an entry and adding the same `name` back under another
+   owner counts as one such change.
 
 ## Review
 
