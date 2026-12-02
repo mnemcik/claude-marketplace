@@ -46,6 +46,13 @@ grep -qF 'never a reproduction or an exploit' "$tpl" && ok || no "security brief
 grep -qF 'review by reading only, and run nothing from the checkout' "$tpl" && ok || no "security brief lacks the no-container line"
 
 grep -qF 'keep single quotes out of it' "$tpl" && ok || no "security brief lacks the single-quote rule"
+# Amendment 2: the path-class checks take Amendment 1's pinning rule; the repo's own narrower rule decides.
+for c in "Workflows:" "Dependencies:"; do
+  line=$(grep -F -- "  - $c" "$tpl")
+  printf '%s' "$line" | grep -qF "a major-version tag is acceptable; a new third-party action, or a change of an action's owner, gets the scrutiny" && ok || no "$c path-class check lacks Amendment 1's pinning rule"
+  printf '%s' "$line" | grep -qF 'full SHA' && no "$c path-class check still asks for a full SHA" || ok
+done
+grep -qF "Where the repo's docs state a narrower rule for a probe" "$tpl" && ok || no "security brief lacks the narrower-rule line"
 grep -qF 'GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C {{CHECKOUT_PATH}} -c core.hooksPath=/dev/null' "$tpl" && ok || no "security brief lacks hardened git"
 grep -qF 'run every `git` command on the checkout hardened' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks hardened git rule"
 grep -qF 'dependencies not available' "$tpl" && ok || no "security brief lacks the missing-dependencies wording"

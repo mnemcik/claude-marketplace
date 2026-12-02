@@ -414,6 +414,18 @@ consigliere#329, and applies to the remaining repo-docs PRs (C4, C5) where the c
    push-policy gate, the session hook handlers, and the code that writes hook registrations into workspace settings.
    It gets the hook-specific checks as well as the code checks.
 
+**Amendment 2** (the owner's answer on how far Amendment 1's action-pinning rule reaches in this repo:
+https://github.com/mnemcik/claude-marketplace/issues/30#issuecomment-7338401665, answering
+https://github.com/mnemcik/claude-marketplace/issues/30#issuecomment-7326396387). In `independent-review` 0.4.1:
+
+- (a) The trial's probe block in `templates/security.md` stays word for word (Q1).
+- (b) The Workflows and Dependencies path-class checks there are reworded to Amendment 1's rule: "actions
+  referenced by a version: a major-version tag is acceptable; a new third-party action, or a change of an action's
+  owner, gets the scrutiny".
+- (c) The security brief gains one line: where the repo's docs state a narrower rule for a probe (for example, which
+  action references are acceptable), that rule decides whether a finding is reported.
+- (d) The marketplace README's workflows row (C2.6) is aligned to the same rule.
+
 ## Review
 
 Independent review rounds (`independent-review`, design template) are recorded below.
