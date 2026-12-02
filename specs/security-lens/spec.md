@@ -248,7 +248,8 @@ is set. Doc-sync edits: none expected beyond these two places (re-checked at imp
 The impact review's **Safety** point (`:113`) and "What runs on users' machines" (`:110`) say what a security check
 covers. As in C3, each path gets decision 3's checks for its class, named by class and stated by role, in full:
 
-- **An extension's `bin/` code, and all code** (`*.sh`, `*.py`, `*.js`, `*.go`): the code checks.
+- **An extension's `bin/` code, and all code** (`*.sh`, `*.py`, `*.js`, `*.go`), and any file an extension's code
+  loads or runs as configuration (Amendment 4): the code checks.
 - **Hooks and git hooks** (`*/hooks/`, `*/git-hooks/`): the hooks-and-settings checks.
 - **Manifests** (`cg-extension.json`): the manifests-and-schema checks.
 - **The repository's workflows** (`.github/workflows/`): the workflow checks, with action pinning as Amendment 1
@@ -442,6 +443,11 @@ https://github.com/mnemcik/cg-extensions-registry/pull/36#issuecomment-733858993
    implements it (the intake's round-2 point, within this answer): this covers any change that points an existing or
    previously listed `name` at a different owner, so removing an entry and adding the same `name` back under another
    owner counts as one such change.
+
+**Amendment 4** (the owner's answer to the intake's correctness review of the cg-extensions PR, round 1:
+https://github.com/mnemcik/cg-extensions/pull/83#issuecomment-7343822458). It amends C4: the code class also covers
+any file an extension's code loads or runs as configuration (such as `tmux.conf`, which cg's tmux server loads and which
+can run commands), so a change to it gets the code checks.
 
 ## Review
 
