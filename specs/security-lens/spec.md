@@ -266,7 +266,7 @@ In "How a PR gets to merge" (`:43–60`) the README says that:
 - changes to `schema/` (what installs) and to workflows, if any are added, get a security check (the
   manifests-and-schema checks of decision 3);
 - an `index.json` entry-only change doesn't get one: its review is the impact review, and the "Trust model" section
-  stands.
+  stands, except as Amendment 3 says (an entry edit that moves to a different owner).
 
 ### C6 — versions and changelog
 
@@ -425,6 +425,16 @@ https://github.com/mnemcik/claude-marketplace/issues/30#issuecomment-7326396387)
 - (c) The security brief gains one line: where the repo's docs state a narrower rule for a probe (for example, which
   action references are acceptable), that rule decides whether a finding is reported.
 - (d) The marketplace README's workflows row (C2.6) is aligned to the same rule.
+
+**Amendment 3** (the owner's answers to the intake's correctness review of the registry PR, round 1:
+https://github.com/mnemcik/cg-extensions-registry/pull/36#issuecomment-7338589936). It amends C5:
+
+1. **No ref-pinning item for the registry.** The registry's schemas have no ref field and its entries point at a
+   branch, so "refs pinned to a tag or commit" is dropped from the registry's manifest and schema checks; as with
+   Amendment 1, the checks state the practice the repo follows.
+2. **Entry edits that move to a different owner.** An entry edit that changes `repo`, `path` or `manifestUrl` to a
+   different owner gets the same who-owns-it check as a change of an action's owner. The README's "Trust model" says
+   plainly that the entry review doesn't vet an extension's code or owner beyond that check.
 
 ## Review
 
