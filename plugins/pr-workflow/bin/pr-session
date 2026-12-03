@@ -87,7 +87,7 @@ for u in "$item" "$contract" "$tracker" "$takeover"; do
 done
 if [ -n "$branch" ]; then printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad --branch"; fi
 
-# The settings, built before anything is written (a refusal leaves no file).
+# The settings, built before any file is written (a failure here leaves no file).
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
 if [ ${#folders[@]} -gt 0 ]; then
   settings=$(jq -nc --argjson base "$settings" '$base | .permissions.additionalDirectories = $ARGS.positional' --args "${folders[@]}") \
