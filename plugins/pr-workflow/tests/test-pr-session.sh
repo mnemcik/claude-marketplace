@@ -145,6 +145,9 @@ out=$(run --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "$I
 launch a-8
 check "odd path: JSON holds it unchanged" 0 0 "$(setting "$tmp/args-a-8" | jq -r '.permissions.additionalDirectories[0]')" "$odd"
 [ "$(setting "$tmp/args-a-8" | jq -r '.permissions.additionalDirectories[0]')" = "$odd" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: odd path not exact"; }
+uni="$tmp/žlté ú"; mkdir -p "$uni"
+out=$(run --role author --window a-12 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$uni"); launch a-12
+[ "$(setting "$tmp/args-a-12" | jq -r '.permissions.additionalDirectories[0]')" = "$uni" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: valid non-ASCII folder not kept unchanged"; }
 out=$(run --role intake --window intake-x --dir "$tmp/ws" --orchestrator o); launch intake-x
 [ "$(setting "$tmp/args-intake-x")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: intake settings changed: $(setting "$tmp/args-intake-x")"; }
 out=$(run --role orchestrator --window orchestrator-9 --dir "$tmp/ws" --orchestrator o --tracker "$I"); launch orchestrator-9
