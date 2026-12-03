@@ -187,6 +187,10 @@ out=$(PATH="$tmp/norp" run --role intake --window intake-r --dir "$tmp/ws" --orc
 mkdir -p "$tmp/rp2"; printf '#!/bin/bash\nr=$(command -p realpath "$1") || exit 1\nprintf "/%%s\\n" "$r"\n' > "$tmp/rp2/realpath"; chmod +x "$tmp/rp2/realpath"
 PATH="$tmp/rp2:$PATH" wide "too wide to grant: /" --add-dir /
 PATH="$tmp/rp2:$PATH" wide "too wide" --add-dir "$tmp"
+# Only the home folder or only --dir comes back with //: the folders around them are still too wide.
+mkdir -p "$tmp/rp3"; printf '#!/bin/bash\nr=$(command -p realpath "$1") || exit 1\nif [ "$r" = "$(command -p realpath "$RP_TARGET")" ]; then r=/$r; fi\nprintf "%%s\\n" "$r"\n' > "$tmp/rp3/realpath"; chmod +x "$tmp/rp3/realpath"
+RP_TARGET="$tmp/hh/home" PATH="$tmp/rp3:$PATH" HOME="$tmp/hh/home" wide "too wide" --checkout "$tmp/hh"
+RP_TARGET="$tmp/ws" PATH="$tmp/rp3:$PATH" HOME="" wide "too wide" --add-dir "$tmp"
 out=$(PATH="$tmp/rp2:$PATH" run --role author --window a-16 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/A"); launch a-16
 check "leading // folded in the grant" 0 0 "$(setting "$tmp/args-a-16" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/A\"]"
 # C1 controls and U+2028 are control characters too.
