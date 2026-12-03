@@ -106,9 +106,11 @@ The intake still never starts implementation work on an issue.
    no other comment (an author's spec naming a size, for example) is an override.
 6. WHEN an open issue in the intake repos carries `triage-applied`, THEN every status block of the listing session
    (the orchestrator under an orchestrator, the intake otherwise) lists it with its current field values; WHEN the
-   owner's next message arrives in that session, THEN the session removes the label from the issues its last block
+   owner's next message arrives in that session (as `pr-intake` "What counts as the owner's word" counts it), THEN
+   the session removes the label from the issues its last block
    listed before acting on the message, or nothing if it can't tell which issues that block listed (after a
-   compaction, or before its first block); a message or notice from another session removes nothing. A closed issue's
+   compaction, or before its first block); a message or notice from another session, or typed text marked as sent
+   by one, removes nothing. A closed issue's
    label is left alone and not listed.
 7. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
    at load, like `standing_merge`).
