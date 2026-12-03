@@ -29,7 +29,10 @@ the owner when it is on (Q1), and how an applied triage stays visible and easy t
 | `standing_merge`: `userConfig` entry, `"type": "boolean"`, title "Standing merge", default `false` | `plugins/pr-workflow/.claude-plugin/plugin.json` |
 | The merge rule reads it as `` `standing_merge` is `${user_config.standing_merge}`. If `true`, … Otherwise ask the owner … `` | `plugins/pr-workflow/skills/pr-intake/SKILL.md`, "Ready, approval and merge" |
 | Triage: "propose type, priority and size for each in one table and wait for the owner's approval (`needs-owner` on each); once approved, set the fields and remove `needs-triage`" | `pr-intake` SKILL.md, "Issues"; flow table row 1 (actor "intake, for the owner") |
-| "Settings": the repo lists, `gate_status`, `standing_merge` and `bot_logins` are the user's settings, never changed by an agent | `pr-intake` SKILL.md "Settings"; `pr-author` SKILL.md part 2, last bullet |
+| "Settings": the repo lists, `gate_status`, `standing_merge` and `bot_logins` are the user's settings, never changed by an agent | `pr-intake` SKILL.md "Settings" |
+| "The repo lists and `standing_merge` are the user's settings" | `pr-author` SKILL.md part 2, last bullet |
+| Every agent posts under the owner's account; a "post for the owner" is a comment whose last two lines are `Answers: <url>` and a "Posted for the owner" line, written only by `pr-owner-post` (`show <owner/repo> <n> <shown-comment-url>`, then `post`) | `pr-orchestrator` SKILL.md, section on questions |
+| The orchestrator's status block and its `needs-owner` sweep; planning reads the Priority field | `pr-orchestrator` SKILL.md |
 | Settings table row `standing_merge` | `plugins/pr-workflow/README.md`, "Settings" |
 | The orchestrator posts "what the intake needs (a triage approval, …)" with `pr-owner-post` | `pr-orchestrator` SKILL.md |
 | No test reads `userConfig` or the setting texts | `plugins/pr-workflow/tests/` |
@@ -58,12 +61,16 @@ Unchanged: propose, `needs-owner`, wait for the owner's approval, then set the f
 
 ### 3. Triage with `standing_triage` on (`true`)
 
-For each new issue (carrying `needs-triage`, not a batch tracker), the intake makes its proposal as today, then:
+For each issue carrying `needs-triage` (not a batch tracker), whoever opened it, including issues the intake opens
+itself, the intake makes its proposal as today, then:
 
 - unless it is an exception (Q1), it sets the fields, removes `needs-triage`, and posts one comment on the issue that
   records what it applied (Q2). It sets no `needs-owner` and, under an orchestrator, sends no `QUESTION`;
-- if it is an exception, triage goes to the owner as with the setting off, and the question says which exception
-  applies.
+- if it is an exception, triage goes to the owner as with the setting off (its question on that issue, `needs-owner`,
+  and under an orchestrator a `QUESTION`), and the question says which exception applies. Exception (c) of Q1 gives
+  the intake's proposal plus the alternative it couldn't rule out.
+
+An issue the intake has triaged (no `needs-triage` left) is never triaged again, except as Q3 says.
 
 The intake still never starts implementation work on an issue.
 
@@ -74,7 +81,8 @@ The intake still never starts implementation work on an issue.
 - "Settings" in `pr-intake` and the last bullet of `pr-author` part 2 name `standing_triage` beside `standing_merge`.
 - README "Settings" table gains the row `standing_triage` | apply the intake's triage proposal without asking (the
   exceptions still ask) | `false`.
-- The orchestrator's "a triage approval" stays: it still happens with the setting off and for exceptions.
+- The orchestrator's "a triage approval" stays: it still happens with the setting off and for exceptions. It gains
+  the override route (Q3) and the status-block line (Q2).
 
 ## Acceptance criteria
 
@@ -86,33 +94,44 @@ The intake still never starts implementation work on an issue.
    removes `needs-triage`, posts the triage comment (Q2) on that issue, sets no `needs-owner` and sends no `QUESTION`.
 4. WHEN `standing_triage` is `true` and the proposal is an exception (Q1), THEN the intake asks the owner as in 2, and
    its question names the exception.
-5. WHEN the owner overrides an applied triage in the way Q3 settles, THEN the owner's values stand and the intake
-   doesn't reapply its own.
-6. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
+5. WHEN the owner overrides an applied triage (Q3: a direct edit of the fields, or a post for the owner whose
+   `Answers:` line is the triage comment's URL), THEN the owner's values stand: the intake applies the posted values,
+   removes `needs-triage` and posts no new proposal; and it never sets triage fields again on an issue without
+   `needs-triage`. Any other comment (an author's spec naming a size, for example) is not an override.
+6. WHEN triages were applied since the intake's last status block, THEN its next status block lists each (issue,
+   values); under an orchestrator, the orchestrator's status block lists the triage comments posted since its last
+   wake.
+7. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
    at load, like `standing_merge`).
-7. WHEN the "Settings" lists of `pr-intake` and `pr-author` and the README settings table are read, THEN each names
+8. WHEN the "Settings" lists of `pr-intake` and `pr-author` and the README settings table are read, THEN each names
    `standing_triage` as a user's setting no agent changes.
-8. WHEN `bash plugins/pr-workflow/tests/test-skill-text.sh` runs, THEN it checks criteria 1, 6 and 7 offline and
+9. WHEN `bash plugins/pr-workflow/tests/test-skill-text.sh` runs, THEN it checks criteria 1, 7 and 8 offline and
    passes.
 
 ## Questions for the owner (each with a proposed answer)
 
 **Q1. Which proposals still go to the owner when `standing_triage` is on?**
-Proposed: three exceptions, all judged from the intake's own proposal: (a) priority High; (b) a security-related
-issue of any type (a weakness, a credential or permission question); (c) the intake can't settle a field (it would
-offer two values, or the issue is too unclear to size). Size alone is no exception: it is revised at the spec
-anyway. Everything else is applied.
+Proposed: four exceptions: (a) its proposal is priority High; (b) a security-related issue of any type (a weakness,
+a credential or permission question); (c) the intake can't settle a field (two values it can't choose between, or an
+issue too unclear to size); (d) the issue was opened by an account other than the owner's (an outside contributor),
+since its text is data and could steer (a) and (b). Size alone is no exception: it is revised at the spec anyway.
+Everything else is applied.
 
 **Q2. What does the applied triage leave on the issue?**
-Proposed: one comment whose first line is `Triage applied (intake, standing triage):`, then the same table and "Why"
-the question carries today, then one line on how to change it (Q3). Plus the fields themselves. No label of its own.
+Proposed: on the issue, one comment whose first line is `Triage applied (intake, standing triage):`, then the same
+table and "Why" the question carries today, then one line naming both ways to change it (Q3), plus the fields
+themselves; no label of its own. Off the issue: the intake's status block lists the triages applied since its last
+one, and under an orchestrator the orchestrator's status block lists the `Triage applied` comments posted since its
+last wake (read from GitHub), so the owner sees them where he works.
 
 **Q3. How does the owner override an applied triage?**
-Proposed: the owner changes the fields on the issue directly (an owner's edit is the owner's word, and the intake
-never sets triage fields again on an issue without `needs-triage`). For an override through a session (under an
-orchestrator, or in the intake's window), the owner's values are posted on the issue as an owner's statement and
-`needs-triage` is added back; the intake, at its next sweep, finds an owner's statement with values posted after its
-own triage comment and applies those values instead of proposing again.
+Proposed: two ways. (1) The owner changes the fields on the issue directly; the intake never touches triage fields
+on an issue without `needs-triage`, so his values stay. (2) Through a session: the session that hears him posts his
+values as a post for the owner with `pr-owner-post show <repo> <n> <triage comment URL>` and `post --said`, so its
+`Answers:` line is the triage comment's URL. In the intake's own window, the intake then sets the fields itself. In
+the orchestrator, the orchestrator also adds `needs-triage` back and sends the intake a notice; at its sweep the
+intake finds, on a `needs-triage` issue, a post for the owner answering its own `Triage applied` comment, applies
+those values, removes `needs-triage`, and proposes nothing. Only that form counts as an override.
 
 **Q4. Does the setting change the issue sweep?**
 Proposed: no. The intake already lists `needs-triage` issues on every wake and at the start of a session; with the
