@@ -86,11 +86,14 @@ done
 # Each folder is resolved once (links, ..) and the resolved path is granted; too-wide
 # folders are refused: /, the home folder, an ancestor of it, an ancestor of --dir.
 resolve() { # sets RESOLVED; no command substitution around it, so no newline is lost
-  # realpath, not cd -P: it also folds a leading // and the volume's own letter case,
-  # so no spelling of / or the home folder gets past too_wide.
-  RESOLVED=$(realpath -- "$1" 2>/dev/null && echo .) || return 1
+  # realpath, not cd -P: it also folds a leading // (and, with macOS's realpath, the
+  # volume's own letter case), so those spellings of / or home can't pass too_wide.
+  # No "--" (busybox realpath takes it as a path): a relative argument gets "./" instead.
+  local p; case "$1" in /*) p=$1 ;; *) p=./$1 ;; esac
+  RESOLVED=$(realpath "$p" 2>/dev/null && echo .) || return 1
   RESOLVED=${RESOLVED%.}; RESOLVED=${RESOLVED%$'\n'}
-  [ -n "$RESOLVED" ] && [ -d "$RESOLVED" ]
+  # A folder that can't be entered counts as not resolved (Amendment 1).
+  [ -n "$RESOLVED" ] && [ -d "$RESOLVED" ] && [ -x "$RESOLVED" ]
 }
 home_r=""
 if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && resolve "$HOME"; then home_r=$RESOLVED; fi

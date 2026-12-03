@@ -170,6 +170,11 @@ if [ -d "$up" ]; then HOME="$tmp/hh/home" wide "too wide" --add-dir "$up"; else 
 mkdir -p "$tmp/cdp/ws" "$tmp/x/ws"   # a relative --dir is resolved where pr-session runs, never through CDPATH
 out=$(cd "$tmp/x" && CDPATH="$tmp/cdp" "$BASH" "$ps" --state-dir "$st" --role author --window a-14 --dir ws --orchestrator o --item "$I" --stop spec --add-dir "$tmp/x" 2>&1); rc=$?
 check "CDPATH doesn't change the resolved --dir" 1 $rc "$out" "too wide"
+mkdir "$tmp/noenter"; chmod 000 "$tmp/noenter"
+if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
+  out=$(au --add-dir "$tmp/noenter"); check "folder that can't be entered refused" 1 $? "$out" "can't resolve folder"
+else echo "skip: running as a user who can enter a mode-000 folder"; fi
+chmod 700 "$tmp/noenter"
 ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
 HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check
 out=$(HOME="$tmp/hh/home" run --role author --window a-15 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/ws" --add-dir "$tmp/ws/inside" --add-dir "$tmp/A"); launch a-15
