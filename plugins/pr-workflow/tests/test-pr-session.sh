@@ -77,6 +77,9 @@ out=$(au --add-dir "$tmp/afile"); check "file as --add-dir refused" 1 $? "$out" 
 out=$(au --add-dir "$tmp/A"$'\n'"x"); check "--add-dir with a newline refused" 1 $? "$out" "control character"
 out=$(au --checkout "$tmp/co"$'\n'"x"); check "checkout with a newline refused" 1 $? "$out" "control character"
 check "a refusal starts nothing" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
+mkdir -p "$tmp/badjq"; printf '#!/bin/sh\nexit 1\n' > "$tmp/badjq/jq"; chmod +x "$tmp/badjq/jq"
+out=$(PATH="$tmp/badjq:$PATH" au --checkout "$tmp/co"); check "jq failure refused" 1 $? "$out" "can't build the settings"
+check "jq failure writes no prompt" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
 
 # The settings the session really gets: a stub claude writes its arguments, one per line;
 # the launcher (full mode) or the printed command (manual mode) is run to call it.
