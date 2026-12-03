@@ -174,6 +174,10 @@ mkdir "$tmp/noenter"; chmod 000 "$tmp/noenter"
 if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
   out=$(au --add-dir "$tmp/noenter"); check "folder that can't be entered refused" 1 $? "$out" "can't resolve folder"
 else echo "skip: running as a user who can enter a mode-000 folder"; fi
+out=$(HOME="$tmp/missinghome" au --add-dir "$tmp/A"); check "missing home folder refused" 1 $? "$out" "can't resolve the home folder"
+if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
+  out=$(HOME="$tmp/noenter" au --add-dir "$tmp/A"); check "home folder that can't be entered refused" 1 $? "$out" "can't resolve the home folder"
+fi
 chmod 700 "$tmp/noenter"
 ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
 HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check

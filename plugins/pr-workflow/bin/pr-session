@@ -96,7 +96,10 @@ resolve() { # sets RESOLVED; no command substitution around it, so no newline is
   [ -n "$RESOLVED" ] && [ -d "$RESOLVED" ] && [ -x "$RESOLVED" ]
 }
 home_r=""
-if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && resolve "$HOME"; then home_r=$RESOLVED; fi
+if [ -n "${HOME:-}" ]; then  # set but unresolvable: refuse rather than skip the home check
+  resolve "$HOME" || die "can't resolve the home folder $HOME"
+  home_r=$RESOLVED
+fi
 command -v realpath >/dev/null 2>&1 || die "realpath not found (needed to resolve folders)"
 resolve "$dir" || die "can't resolve --dir $dir"
 dir_r=$RESOLVED
