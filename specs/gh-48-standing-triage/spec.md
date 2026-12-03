@@ -107,7 +107,8 @@ The intake still never starts implementation work on an issue.
 6. WHEN an open issue in the intake repos carries `triage-applied`, THEN every status block of the listing session
    (the orchestrator under an orchestrator, the intake otherwise) lists it with its current field values; WHEN the
    owner's next message arrives in that session, THEN the session removes the label from the issues its last block
-   listed before acting on the message; a message or notice from another session removes nothing. A closed issue's
+   listed before acting on the message, or nothing if it can't tell which issues that block listed (after a
+   compaction, or before its first block); a message or notice from another session removes nothing. A closed issue's
    label is left alone and not listed.
 7. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
    at load, like `standing_merge`).
@@ -132,9 +133,11 @@ themselves. Off the issue, so the owner sees it where he works: the intake adds 
 kept on GitHub. Every status block lists every open issue in `intake_repos` carrying it (`gh issue list -R <repo>
 --state open --label triage-applied --limit 1000`), with the type, priority and size its fields hold now (so a
 direct edit, Q3 route 1, shows as it stands). The label comes off only once the owner has seen the list: when the
-owner's next message arrives in that session (the user typing in its window; a message or notice from another
-session doesn't count), the session first removes the label from the issues its last status block listed, then
-acts on the message. The session is the orchestrator under an orchestrator (the intake knows from its first
+owner's next message arrives in that session (one that `pr-intake` "What counts as the owner's word" counts as his;
+a message or notice from another session, or typed text marked as sent by one, doesn't count), the session first
+removes the label from the issues its last status block listed, then acts on the message. If it can't tell which
+issues that block listed (after a compaction, or as a fresh successor before its first block), it removes nothing;
+the next block lists them again. A listed issue closed since keeps its label (closed issues are left alone). The session is the orchestrator under an orchestrator (the intake knows from its first
 message's `orchestrator:` line and then leaves the label alone), the intake otherwise. Blocks written while the
 owner is away keep listing it, so it is shown however long he is away, and nothing has to be carried across a
 rotation (the label is on GitHub). Under an orchestrator, its activity check reads `updatedAt` again after the
