@@ -179,6 +179,10 @@ if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
   out=$(HOME="$tmp/noenter" au --add-dir "$tmp/A"); check "home folder that can't be entered refused" 1 $? "$out" "can't resolve the home folder"
 fi
 chmod 700 "$tmp/noenter"
+out=$(HOME="$tmp/missinghome" run --role intake --window intake-h --dir "$tmp/ws" --orchestrator o --print); check "no folders: an unresolvable home doesn't matter" 2 $? "$out" "pr-workflow:pr-intake"
+mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir tr; do ln -sf "$(command -v $c)" "$tmp/norp/$c"; done
+out=$(PATH="$tmp/norp" au --add-dir "$tmp/A"); check "folders without realpath refused" 1 $? "$out" "realpath not found"
+out=$(PATH="$tmp/norp" run --role intake --window intake-r --dir "$tmp/ws" --orchestrator o --print); check "no folders: realpath not needed" 2 $? "$out" "pr-workflow:pr-intake"
 ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
 HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check
 out=$(HOME="$tmp/hh/home" run --role author --window a-15 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/ws" --add-dir "$tmp/ws/inside" --add-dir "$tmp/A"); launch a-15
