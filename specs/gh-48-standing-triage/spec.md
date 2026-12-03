@@ -95,12 +95,13 @@ The intake still never starts implementation work on an issue.
 4. WHEN `standing_triage` is `true` and the proposal is an exception (Q1), THEN the intake asks the owner as in 2, and
    its question names the exception.
 5. WHEN the owner overrides an applied triage (Q3: a direct edit of the fields, or a post for the owner whose
-   `Answers:` line is the triage comment's URL), THEN the owner's values stand: the intake applies the posted values,
+   `Answers:` line is the triage comment's URL, with `needs-triage` added back only after that post), THEN the
+   owner's values stand: the intake applies the posted values,
    removes `needs-triage` and posts no new proposal; and it never sets triage fields again on an issue without
    `needs-triage`. Any other comment (an author's spec naming a size, for example) is not an override.
 6. WHEN triages were applied since the intake's last status block, THEN its next status block lists each (issue,
-   values); under an orchestrator, the orchestrator's status block lists the `Triage applied` comments posted since
-   its last wake, found as Q2 says.
+   values); under an orchestrator, the orchestrator's status block lists the `Triage applied` comments posted in
+   the last 24 hours, found as Q2 says.
 7. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
    at load, like `standing_merge`).
 8. WHEN the "Settings" lists of `pr-intake` and `pr-author` and the README settings table are read, THEN each names
@@ -121,10 +122,12 @@ Everything else is applied.
 Proposed: on the issue, one comment whose first line is `Triage applied (intake, standing triage):`, then the same
 table and "Why" the question carries today, then one line naming both ways to change it (Q3), plus the fields
 themselves; no label of its own. Off the issue: the intake's status block lists the triages applied since its last
-one, and under an orchestrator the orchestrator's status block lists the `Triage applied` comments posted since its
-last wake, so the owner sees them where he works. Its source: the open issues in `intake_repos` updated since its last
-wake (`gh issue list -R <repo> --search "updated:>=<last wake time>"`), and on each, the comments by the owner's
-account posted since then whose first line is `Triage applied (intake, standing triage):`.
+one, and under an orchestrator the orchestrator's status block lists the `Triage applied` comments of the last 24
+hours, so the owner sees them where he works. A fixed window keeps no state, so it needs nothing carried across a
+rotation; a triage may show in more than one block. Its source, read in full: the open issues in `intake_repos`
+updated in the last 24 hours (`gh issue list -R <repo> --state open --limit 1000 --search "updated:>=<now minus 24
+h, ISO 8601>"`), and on each, the comments by the owner's account posted in that window whose first line is
+`Triage applied (intake, standing triage):`.
 
 **Q3. How does the owner override an applied triage?**
 Proposed: two ways. (1) The owner changes the fields on the issue directly; the intake never touches triage fields
@@ -133,7 +136,8 @@ values as a post for the owner with `pr-owner-post show <repo> <n> <triage comme
 `Answers:` line is the triage comment's URL; only after that post lands, it adds `needs-triage` back (the intake in
 its own window; the orchestrator, which then also sends the intake a notice). At its next sweep the intake finds, on a
 `needs-triage` issue, a post for the owner answering its own `Triage applied` comment, applies those values, removes
-`needs-triage`, and proposes nothing. Both sessions take the same route, so the intake never sets fields on an issue
+`needs-triage`, and proposes nothing; it posts no new comment (the post for the owner is the record of the
+override, and the intake's next status block lists it as overridden). Both sessions take the same route, so the intake never sets fields on an issue
 without `needs-triage`. Only that form counts as an override.
 
 **Q4. Does the setting change the issue sweep?**
