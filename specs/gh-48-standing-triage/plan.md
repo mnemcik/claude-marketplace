@@ -9,13 +9,13 @@ the proposed ones are applied to the spec first, under a new agreement.
 | File | Change |
 |---|---|
 | `plugins/pr-workflow/.claude-plugin/plugin.json` | `userConfig.standing_triage` after `standing_merge` (spec §1); version bump (below) |
-| `plugins/pr-workflow/skills/pr-intake/SKILL.md` | "Issues": the triage rule with `` `standing_triage` is `${user_config.standing_triage}` ``, the on/off branches, the exceptions (Q1), the triage comment (Q2) and the override (Q3); the `triage-applied` label and the status-block listing without an orchestrator (Q2); flow table row 1 hand-over signal; "Settings" names `standing_triage` |
+| `plugins/pr-workflow/skills/pr-intake/SKILL.md` | "Issues": the triage rule with `` `standing_triage` is `${user_config.standing_triage}` ``, the on/off branches, the exceptions (Q1), the triage comment (Q2) and the override (Q3); the `triage-applied` label, its creation, and without an orchestrator the status-block listing and its removal on the owner's next message (Q2); flow table row 1 hand-over signal; "Settings" names `standing_triage` |
 | `plugins/pr-workflow/skills/pr-author/SKILL.md` | part 2, last bullet: "The repo lists, `standing_merge` and `standing_triage` are the user's settings" |
 | `plugins/pr-workflow/README.md` | "Settings" table row after `standing_merge` |
 | `plugins/pr-workflow/tests/test-skill-text.sh` | checks for acceptance criteria 1, 7, 8 (below) |
 | `.claude-plugin/marketplace.json` | `pr-workflow` entry version; top-level version unchanged (no shape change) |
 | `CHANGELOG.md` | `### X.Y.0 — YYYY-MM-DD — standing triage` under `## pr-workflow`: "Added: `standing_triage` (default `false`) …" (#48) |
-| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | the override route of Q3 (post answering the triage comment, `needs-triage` added back, notice to the intake) and the status-block listing of `triage-applied` issues, removing the label after the block (Q2) |
+| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | the override route of Q3 (post answering the triage comment, `needs-triage` added back, notice to the intake) and the status-block listing of `triage-applied` issues, removing the label on the owner's next message and re-reading `updatedAt` after it (Q2) |
 
 No other doc names the triage step's wait; the implementing session greps the plugin for `triage` and `standing_merge`
 and fixes any text that contradicts the spec, listing each such edit in the PR description as doc sync.

@@ -95,7 +95,7 @@ The intake still never starts implementation work on an issue.
 2. WHEN `standing_triage` is `false` and a new issue carries `needs-triage`, THEN the intake proposes and waits for the
    owner's approval with `needs-owner`, exactly as in 0.8.0.
 3. WHEN `standing_triage` is `true` and the proposal is not an exception (Q1), THEN the intake sets the fields,
-   removes `needs-triage`, posts the triage comment (Q2) on that issue, sets no `needs-owner` and sends no `QUESTION`.
+   removes `needs-triage`, posts the triage comment (Q2) on that issue, adds `triage-applied`, sets no `needs-owner` and sends no `QUESTION`.
 4. WHEN `standing_triage` is `true` and the proposal is an exception (Q1), THEN the intake asks the owner as in 2, and
    its question names the exception.
 5. WHEN a session carries the owner's override (Q3 route 2), THEN it posts the post for the owner answering the
@@ -104,9 +104,11 @@ The intake still never starts implementation work on an issue.
    `needs-triage` and `triage-applied`, and posts no new proposal or comment. WHEN the owner edits the fields
    directly (route 1), THEN they stay. The intake never sets triage fields on an issue without `needs-triage`, and
    no other comment (an author's spec naming a size, for example) is an override.
-6. WHEN an open issue in the intake repos carries `triage-applied`, THEN the next status block to the owner lists it
-   with its applied values (the orchestrator's block under an orchestrator, the intake's otherwise), and the session
-   that listed it removes the label after that block. A closed issue's label is left alone and not listed.
+6. WHEN an open issue in the intake repos carries `triage-applied`, THEN every status block of the listing session
+   (the orchestrator under an orchestrator, the intake otherwise) lists it with its current field values; WHEN the
+   owner's next message arrives in that session, THEN the session removes the label from the issues its last block
+   listed before acting on the message; a message or notice from another session removes nothing. A closed issue's
+   label is left alone and not listed.
 7. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
    at load, like `standing_merge`).
 8. WHEN the "Settings" lists of `pr-intake` and `pr-author` and the README settings table are read, THEN each names
@@ -127,12 +129,16 @@ Everything else is applied.
 Proposed: on the issue, one comment whose first line is `Triage applied (intake, standing triage):`, then the same
 table and "Why" the question carries today, then one line naming both ways to change it (Q3), plus the fields
 themselves. Off the issue, so the owner sees it where he works: the intake adds a `triage-applied` label, a cursor
-kept on GitHub. The next status block to the owner lists every open issue in `intake_repos` carrying it (`gh issue
-list -R <repo> --state open --label triage-applied --limit 1000`), with its applied values, and the session that wrote
-that block removes the label from those issues afterwards: the orchestrator's block under an orchestrator (the intake
-knows from its first message's `orchestrator:` line and then leaves the label alone), the intake's otherwise. A
-triage is listed until it has been shown once, however long the owner is away, and nothing has to be carried across
-a rotation. A closed issue is not listed (its triage no longer drives any work). An override (Q3) removes the label:
+kept on GitHub. Every status block lists every open issue in `intake_repos` carrying it (`gh issue list -R <repo>
+--state open --label triage-applied --limit 1000`), with the type, priority and size its fields hold now (so a
+direct edit, Q3 route 1, shows as it stands). The label comes off only once the owner has seen the list: when the
+owner's next message arrives in that session (the user typing in its window; a message or notice from another
+session doesn't count), the session first removes the label from the issues its last status block listed, then
+acts on the message. The session is the orchestrator under an orchestrator (the intake knows from its first
+message's `orchestrator:` line and then leaves the label alone), the intake otherwise. Blocks written while the
+owner is away keep listing it, so it is shown however long he is away, and nothing has to be carried across a
+rotation (the label is on GitHub). Under an orchestrator, its activity check reads `updatedAt` again after the
+removal, as after its own `needs-owner` changes. A closed issue is not listed (its triage no longer drives any work). An override (Q3) removes the label:
 the owner chose those values himself.
 
 **Q3. How does the owner override an applied triage?**
