@@ -14,10 +14,12 @@
 # line "Load the `pr-workflow:pr-<role>` skill and follow it.", and one `key: value`
 # line per argument given. The settings accept messages from other sessions and
 # deny delegating to the role agents as subagents. --checkout and each --add-dir must be
-# an absolute path (valid UTF-8) to an existing directory; they (the checkout first, then the others
-# in the order given) become working directories of the session through the settings'
+# an absolute path (valid UTF-8) to an existing directory; each is resolved once (links,
+# ..) and refused if too wide (/, the home folder or an ancestor of it, an ancestor of
+# --dir). The resolved paths (the checkout first, then the others in the order given)
+# become working directories of the session through the settings'
 # permissions.additionalDirectories: file access only, no skills or agents load from them.
-# Only the checkout is also written into the first message.
+# Only the checkout (resolved) is also written into the first message.
 #
 # Full mode ($TMUX set, no --print): opens window NAME in the current tmux session,
 # then watches its screen for up to PR_SESSION_WAIT seconds (default 20).
@@ -81,6 +83,31 @@ for f in ${folders[@]+"${folders[@]}"}; do
   case "$f" in /*) ;; *) die "not an absolute path: $f" ;; esac
   [ -d "$f" ] || die "not a directory: $f"
 done
+# Each folder is resolved once (links, ..) and the resolved path is granted; too-wide
+# folders are refused: /, the home folder, an ancestor of it, an ancestor of --dir.
+resolve() { # sets RESOLVED; no command substitution around it, so no newline is lost
+  RESOLVED=$(cd -P -- "$1" 2>/dev/null && pwd -P && echo .) || return 1
+  RESOLVED=${RESOLVED%.}; RESOLVED=${RESOLVED%$'\n'}
+}
+home_r=""
+if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && resolve "$HOME"; then home_r=$RESOLVED; fi
+resolve "$dir" || die "can't resolve --dir $dir"
+dir_r=$RESOLVED
+too_wide() {
+  [ "$1" = / ] && return 0
+  if [ -n "$home_r" ]; then case "$home_r/" in "$1"/*) return 0 ;; esac; fi
+  [ "$1" != "$dir_r" ] && case "$dir_r/" in "$1"/*) return 0 ;; esac
+  return 1
+}
+resolved=()
+for f in ${folders[@]+"${folders[@]}"}; do
+  resolve "$f" || die "can't resolve folder: $f"
+  case "$RESOLVED" in *[[:cntrl:]]*) die "a folder resolves to a path with a control character: $f" ;; esac
+  too_wide "$RESOLVED" && die "folder too wide to grant: $f ($RESOLVED)"
+  resolved+=("$RESOLVED")
+done
+folders=(${resolved[@]+"${resolved[@]}"})
+[ -n "$checkout" ] && checkout=${folders[0]}
 for u in "$item" "$contract" "$tracker" "$takeover"; do
   [ -z "$u" ] && continue
   printf '%s' "$u" | grep -Eq '^https://github\.com/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || die "not a GitHub URL: $u"

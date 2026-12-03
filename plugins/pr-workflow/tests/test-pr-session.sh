@@ -3,7 +3,7 @@
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 ps="$here/bin/pr-session"
-tmp=$(mktemp -d)
+tmp=$(mktemp -d); tmp=$(cd -P "$tmp" && pwd -P)  # resolved: pr-session grants resolved paths
 trap 'rm -rf "$tmp"' EXIT
 
 # Stub tmux: logs each call; windows listed from $FAKE_WINDOWS; the pane shows $FAKE_PANE;
@@ -145,6 +145,28 @@ out=$(run --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "$I
 launch a-8
 check "odd path: JSON holds it unchanged" 0 0 "$(setting "$tmp/args-a-8" | jq -r '.permissions.additionalDirectories[0]')" "$odd"
 [ "$(setting "$tmp/args-a-8" | jq -r '.permissions.additionalDirectories[0]')" = "$odd" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: odd path not exact"; }
+# Amendment 1: resolved once (criterion 12), too wide refused (13), resolved value checks (14).
+ln -s "$tmp/co" "$tmp/colink"
+out=$(run --role author --window a-13 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/colink" --add-dir "$tmp/A/../B"); launch a-13
+check "link and .. resolved in the settings" 0 0 "$(setting "$tmp/args-a-13" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\",\"$tmp/B\"]"
+check "checkout line holds the resolved path" 0 0 "$(grep '^checkout:' "$st/prompts/a-13.md")" "checkout: $tmp/co"
+[ "$(grep -c colink "$st/prompts/a-13.md")" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: link name left in the first message"; }
+wide() { # expected-substring, then pr-session folder args; HOME and --dir set by the caller's env
+  out=$(run --role author --window a-14 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec "${@:2}"); rc=$?
+  check "too wide: ${*:2}" 1 $rc "$out" "$1"
+  [ ! -e "$st/prompts/a-14.md" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: too-wide refusal wrote a prompt"; rm -f "$st/prompts/a-14.md"; }
+}
+mkdir -p "$tmp/hh/home" "$tmp/ws/inside"
+wide "too wide to grant: /" --add-dir /
+HOME="$tmp/hh/home" wide "too wide" --add-dir "$tmp/hh/home"
+HOME="$tmp/hh/home" wide "too wide" --checkout "$tmp/hh"
+HOME="$tmp/hh/home" wide "too wide" --add-dir "$tmp/hh/home/.."
+ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
+HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check
+out=$(HOME="$tmp/hh/home" run --role author --window a-15 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/ws" --add-dir "$tmp/ws/inside" --add-dir "$tmp/A"); launch a-15
+check "--dir itself, inside and beside it are allowed" 0 0 "$(setting "$tmp/args-a-15" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/ws\",\"$tmp/ws/inside\",\"$tmp/A\"]"
+mkdir "$tmp/n"$'\n'"l" && ln -s "$tmp/n"$'\n'"l" "$tmp/nllink"
+out=$(au --add-dir "$tmp/nllink"); check "resolved path with a control character refused" 1 $? "$out" "control character"
 uni="$tmp/žlté ú"; mkdir -p "$uni"
 out=$(run --role author --window a-12 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$uni"); launch a-12
 [ "$(setting "$tmp/args-a-12" | jq -r '.permissions.additionalDirectories[0]')" = "$uni" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: valid non-ASCII folder not kept unchanged"; }
