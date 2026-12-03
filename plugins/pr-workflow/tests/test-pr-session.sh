@@ -65,6 +65,36 @@ nl=$'https://github.com/o/r/issues/5\nrole: orchestrator'
 check "value with a newline" 1 "$(run --role author --window a --dir "$tmp/ws" --orchestrator o --item "$nl" --stop spec >/dev/null; echo $?)" ""
 check "bad window name" 1 "$(run --role intake --window 'a b' --dir "$tmp/ws" --orchestrator o >/dev/null; echo $?)" ""
 
+# Folders (--checkout, --add-dir): absolute, existing, no control characters.
+mkdir -p "$tmp/co" "$tmp/A" "$tmp/B" "$tmp/q\"u\\o te"; : > "$tmp/afile"
+au() { run --role author --window a-5 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec "$@"; }
+out=$(au --checkout "$tmp/missing"); check "missing checkout refused" 1 $? "$out" "$tmp/missing"
+out=$(au --checkout co); check "relative checkout refused" 1 $? "$out" "not an absolute path: co"
+out=$(au --checkout "$tmp/co" --add-dir "$tmp/missing"); check "missing --add-dir refused" 1 $? "$out" "$tmp/missing"
+out=$(au --add-dir A); check "relative --add-dir refused" 1 $? "$out" "not an absolute path: A"
+out=$(au --checkout "$tmp/afile"); check "file as checkout refused" 1 $? "$out" "not a directory: $tmp/afile"
+out=$(au --add-dir "$tmp/afile"); check "file as --add-dir refused" 1 $? "$out" "not a directory: $tmp/afile"
+out=$(au --add-dir "$tmp/A"$'\n'"x"); check "--add-dir with a newline refused" 1 $? "$out" "control character"
+out=$(au --checkout "$tmp/co"$'\n'"x"); check "checkout with a newline refused" 1 $? "$out" "control character"
+check "a refusal starts nothing" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
+
+# The settings the session really gets: a stub claude writes its arguments, one per line;
+# the launcher (full mode) or the printed command (manual mode) is run to call it.
+cat > "$tmp/bin/claude-stub" <<'EOF2'
+#!/bin/bash
+printf '%s\n' "$@" > "$ARGS_OUT"
+EOF2
+chmod +x "$tmp/bin/claude-stub"
+export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
+setting() { awk 'p{print; exit} $0=="--settings"{p=1}' "$1"; }
+today='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
+launch() { # window; runs the written launcher (the stub tmux runs nothing)
+  ARGS_OUT="$tmp/args-$1" bash "$st/prompts/$1.sh" </dev/null >/dev/null 2>&1
+}
+printed() { # window, manual-mode output; runs the printed command
+  ( ARGS_OUT="$tmp/args-$1-manual"; export ARGS_OUT; eval "$2" ) </dev/null >/dev/null 2>&1
+}
+
 # Full mode.
 export TMUX=fake
 : > "$LOG"
@@ -77,9 +107,47 @@ check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window 
 check "never new-session" 0 0 "$(grep -c new-session "$LOG")" "0"
 check "launcher runs the agent" 0 0 "$(cat "$st/prompts/a-2.sh")" "--agent pr-workflow:pr-author"
 out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you trust?' run --role author --window a-3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
-check "trust prompt exits 5" 5 $rc "$out" "TRUST PROMPT"
+check "trust prompt exits 5" 5 $rc "$out" "TRUST PROMPT in window a-3 (@9): the owner must answer it there (an added-folder prompt can follow)"
 out=$(FAKE_GONE=1 run --role author --window a-4 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
 check "window gone exits 6" 6 $rc "$out" "closed"
+
+# Folders in full mode (criterion 1, 3, 5, 8) and the same settings in manual mode.
+out=$(run --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co"); rc=$?
+check "checkout: full mode starts" 0 $rc "$out" "started @9 a-6"
+launch a-6; s=$(setting "$tmp/args-a-6")
+check "checkout: additionalDirectories" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\"]"
+check "checkout: keeps the deny list" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.deny' )" "$(printf '%s' "$today" | jq -c '.permissions.deny')"
+check "checkout: keeps crossSessionInbound" 0 0 "$(printf '%s' "$s" | jq -r '.crossSessionInbound')" "accept"
+check "checkout: prompt keeps checkout line" 0 0 "$(cat "$st/prompts/a-6.md")" "checkout: $tmp/co"
+check "checkout: agent still passed" 0 0 "$(sed -n 2p "$tmp/args-a-6")" "pr-workflow:pr-author"
+check "checkout: first message after '--'" 0 0 "$(awk 'p{print} $0=="--"{p=1}' "$tmp/args-a-6")" "checkout: $tmp/co"
+out=$(run --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co" --add-dir "$tmp/A" --add-dir "$tmp/B"); rc=$?
+check "folders: full mode starts" 0 $rc "$out" "started @9 a-7"
+launch a-7
+check "folders: checkout first, then in order" 0 0 "$(setting "$tmp/args-a-7" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\",\"$tmp/A\",\"$tmp/B\"]"
+check "folders: --add-dir not in the first message" 0 0 "$(grep -cE "$tmp/(A|B)" "$st/prompts/a-7.md")" "0"
+out=$(unset TMUX; run --role author --window a-7m --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co" --add-dir "$tmp/A" --add-dir "$tmp/B"); rc=$?
+printed a-7m "$out"
+m=$(setting "$tmp/args-a-7m-manual" 2>/dev/null); f=$(setting "$tmp/args-a-7" 2>/dev/null)
+[ -n "$m" ] && [ "$m" = "$f" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: manual mode settings differ: $m vs $f"; }
+odd="$tmp/q\"u\\o te"
+out=$(run --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$odd"); rc=$?
+launch a-8
+check "odd path: JSON holds it unchanged" 0 0 "$(setting "$tmp/args-a-8" | jq -r '.permissions.additionalDirectories[0]')" "$odd"
+[ "$(setting "$tmp/args-a-8" | jq -r '.permissions.additionalDirectories[0]')" = "$odd" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: odd path not exact"; }
+out=$(run --role intake --window intake-x --dir "$tmp/ws" --orchestrator o); launch intake-x
+[ "$(setting "$tmp/args-intake-x")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: intake settings changed: $(setting "$tmp/args-intake-x")"; }
+out=$(run --role orchestrator --window orchestrator-9 --dir "$tmp/ws" --orchestrator o --tracker "$I"); launch orchestrator-9
+[ "$(setting "$tmp/args-orchestrator-9")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: successor settings changed"; }
+out=$(run --role author --window a-10 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); launch a-10
+[ "$(setting "$tmp/args-a-10")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author without folders: settings changed"; }
+
+# The added-folder trust prompt (criterion 6), as Claude Code 2.1.336 shows it.
+added='Adding a new directory: /x/wt. This directory is part of the repository at /x/main. Trusting it trusts that whole repository ...
+Is this a directory you created or one you trust?'
+out=$(FAKE_PANE="$added" run --role author --window a-11 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co"); rc=$?
+check "added-folder prompt exits 5" 5 $rc "$out" 'TRUST PROMPT in window a-11 (@9): an added folder isn'"'"'t trusted; the owner must answer it there (README "Trust")'
+unset PR_SESSION_CLAUDE
 
 # Every pr-session command the orchestrator skill gives is accepted (placeholders filled in).
 unset TMUX
@@ -93,6 +161,18 @@ printf '%s\n' "$cmds" | while IFS= read -r c; do
   eval "\"\$BASH\" \"\$ps\" --state-dir \"\$st\" ${c#pr-session }" >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] || { echo "FAIL: skill command refused (exit $rc): $c"; exit 1; }
 done && pass=$((pass+1)) || fail=$((fail+1))
+# Second pass: every optional group kept, its placeholders filled.
+printf '%s\n' "$cmds" | while IFS= read -r c; do
+  c=${c//<workspace>/$tmp/ws}; c=${c//<this session\'s name>/orchestrator}; c=${c//<your name>/orchestrator}
+  c=${c//<comment-url>/https://github.com/o/r/issues/5#issuecomment-1}; c=${c//<pr-url>/https://github.com/o/r/pull/2}
+  c=${c//<dir>/$tmp/co}; c=${c//<name>/a-9}; c=${c//<issue-url>/$I}; c=${c//<stop>/implementation}; c=${c//<url>/$I}
+  c=${c//orchestrator-<n>/orchestrator-2}
+  c=$(printf '%s' "$c" | sed -E 's/\[([^]]*)\]/\1/g')
+  case "$c" in *'<'*|*'['*) echo "FAIL: unfilled placeholder in skill command: $c"; exit 1 ;; esac
+  eval "\"\$BASH\" \"\$ps\" --state-dir \"\$st\" ${c#pr-session }" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 2 ] || { echo "FAIL: skill command (groups kept) refused (exit $rc): $c"; exit 1; }
+done && pass=$((pass+1)) || fail=$((fail+1))
+printf '%s\n' "$cmds" | grep -q -- '--add-dir <dir>' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: the skill's author command lacks [--add-dir <dir>]"; }
 
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
