@@ -77,6 +77,13 @@ out=$(au --add-dir "$tmp/afile"); check "file as --add-dir refused" 1 $? "$out" 
 out=$(au --add-dir "$tmp/A"$'\n'"x"); check "--add-dir with a newline refused" 1 $? "$out" "control character"
 out=$(au --checkout "$tmp/co"$'\n'"x"); check "checkout with a newline refused" 1 $? "$out" "control character"
 check "a refusal starts nothing" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
+# A folder name that isn't valid UTF-8 (only where the filesystem allows one; APFS doesn't).
+if mkdir "$tmp/bad"$'\xff' 2>/dev/null; then
+  out=$(au --add-dir "$tmp/bad"$'\xff'); check "non-UTF-8 folder refused" 1 $? "$out" "isn't valid UTF-8"
+  check "non-UTF-8 refusal writes no prompt" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
+else
+  echo "skip: this filesystem refuses a non-UTF-8 folder name"
+fi
 mkdir -p "$tmp/badjq"; printf '#!/bin/sh\nexit 1\n' > "$tmp/badjq/jq"; chmod +x "$tmp/badjq/jq"
 out=$(PATH="$tmp/badjq:$PATH" au --checkout "$tmp/co"); check "jq failure refused" 1 $? "$out" "can't build the settings"
 check "jq failure writes no prompt" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
