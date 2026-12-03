@@ -213,3 +213,39 @@ Each has a proposed answer; none is decided until the owner agrees on the issue.
    the start" the orchestrator's rule.
 6. **Version.** Proposed: `pr-workflow` 0.9.0, marked "(breaking)": a `--checkout` that is relative or names no
    directory is now refused.
+
+## Amendment 1 — granted folders are resolved once and contained (proposed 2026-12-03)
+
+Why: in the maintainer's review of the PR, `--checkout` and `--add-dir` are permission grants for an unattended
+session, but each folder was only checked as absolute and existing and then granted as given: a link or `..` could
+make the folder checked differ from the folder granted, and nothing limited how wide a grant could be. The owner
+decided to fix it in this change, under an amendment agreed here.
+
+Changes to Behaviour §1 (everything else in §1–§4 stands):
+
+- Each folder, after the checks of §1 (absolute, existing, no control character), is **resolved once**: links
+  and `..` segments are resolved to the physical path, as `cd -P` and `pwd -P` give it. A folder that can't be
+  resolved (for example, no permission to enter it) is refused, exit 1.
+- The resolved path is what is granted (`permissions.additionalDirectories`), and for the checkout also what the
+  first message's `checkout:` line carries, so the author works in the path it was granted.
+- The resolved path gets the same value checks as the given one: no control character, valid UTF-8 (a link can
+  point to a name the given path didn't have).
+- **Too wide** is refused, exit 1, naming the folder, before anything is written: a resolved folder that is `/`,
+  the home folder (`$HOME`, resolved; skipped when `HOME` is unset or empty), an ancestor of the home folder, or an
+  ancestor of `--dir` (resolved). `--dir` itself and folders inside it or beside it are allowed.
+- What stays as before: the check happens once, at start; Claude Code looks the granted path up again later, so a
+  folder changed after the start (a link swapped in its parent) isn't covered. Path rules the plugin doesn't know
+  (a configured root) are not added.
+
+New acceptance criteria:
+
+12. WHEN `--checkout` or an `--add-dir` names a link to a folder, or a path with `..` segments, THEN the settings
+    hold the resolved physical path, and for the checkout the first message's `checkout:` line holds it too.
+13. WHEN a folder resolves to `/`, the home folder, an ancestor of the home folder, or an ancestor of the resolved
+    `--dir`, THEN `pr-session` exits 1 with a message naming it, and writes nothing.
+14. WHEN a folder's resolved path has a control character or isn't valid UTF-8, THEN `pr-session` exits 1.
+
+Plan: `bin/pr-session` gains the resolve-and-contain step after the existing folder checks; the tests compare
+against resolved paths (the test's temporary folder is resolved too, since on macOS it sits behind a link) and add
+one case per new criterion; the README's `pr-session` paragraph and the "Trust" paragraph say the resolved path is
+granted and which folders are too wide; the CHANGELOG 0.9.0 entry says so. Version stays 0.9.0 (unreleased).
