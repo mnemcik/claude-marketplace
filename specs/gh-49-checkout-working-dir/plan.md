@@ -30,13 +30,13 @@ before `--` instead of the JSON key):
 |---|---|
 | 1 | full mode with `--checkout "$tmp/co"` (created) and `PR_SESSION_CLAUDE` set to a stub that writes its arguments one per line to a file; the test then runs the written launcher (`bash "$st/prompts/<window>.sh"`, since the stub `tmux` runs nothing), so there is no shell-escaped text to undo: the `--settings` value, parsed with `jq`, has `.permissions.additionalDirectories == ["$tmp/co"]` and still `.crossSessionInbound` and the deny list; prompt file still has `checkout: $tmp/co` |
 | 2 | `--checkout "$tmp/missing"`, `--checkout co` (relative), `--add-dir "$tmp/missing"` and a file instead of a directory: each exit 1, the message names the value |
-| 3 | `--checkout C --add-dir A --add-dir B`: the list is `[C, A, B]`; prompt file has no line with `A` or `B` |
+| 3 | the row-1 stub and launcher run, `--checkout C --add-dir A --add-dir B`: the list is `[C, A, B]`; prompt file has no line with `A` or `B` |
 | 4 | `--add-dir` with a newline in it → exit 1 |
 | 5 | the same stub, a created folder named with a `"`, a `\` and a space: the JSON parses and holds the path unchanged |
 | 6 | full mode with `FAKE_PANE` set to the added-folder prompt text of run A → exit 5 and the exact added-folder line |
 | 7 | the existing "trust prompt exits 5" case, now checking the exact start-prompt line |
-| 8 | the existing intake and successor starts: the settings string equals today's literal |
-| 9 | the skill-command loop gains a second pass that keeps the bracket groups and fills their placeholders (`<dir>` with an existing absolute folder, `<comment-url>`, `<pr-url>`, `<name>`, and `<stop>` with `implementation`, which `--take-over` requires); the existing pass (groups stripped) stays |
+| 8 | an intake and a successor start through the row-1 stub and launcher run: the `--settings` value equals today's literal |
+| 9 | the skill-command loop gains a second pass that keeps the bracket groups and fills their placeholders (`<dir>` with an existing absolute folder, `<comment-url>`, `<pr-url>`, `<name>`, `<comment-url>` and `<pr-url>` with `https://github.com/o/r/…` URLs, and `<stop>` with `implementation`, which `--take-over` requires); the existing pass (groups stripped) stays |
 | full mode | the launcher file carries the same settings as manual mode |
 
 Criterion 10 is the manual check below; criterion 11 is read in review.
