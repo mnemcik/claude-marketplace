@@ -70,9 +70,15 @@ if [ -n "$stop" ]; then
 fi
 if [ "$role" = author ] && { [ -z "$item" ] || [ -z "$stop" ]; }; then die "an author needs --item and --stop"; fi
 if [ -n "$takeover" ] && [ "$stop" != implementation ]; then die "--take-over needs --stop implementation"; fi
-# No value may carry a control character (a newline would add a line of its own).
+# No value may carry a control character (a newline would add a line of its own):
+# C0 and DEL, and, as UTF-8 bytes, the C1 controls and U+2028/U+2029 ([[:cntrl:]]
+# under LC_ALL=C sees single bytes only).
+has_ctl() {
+  case "$1" in *[[:cntrl:]]*|*$'\xc2'[$'\x80'-$'\x9f']*|*$'\xe2\x80'[$'\xa8\xa9']*) return 0 ;; esac
+  return 1
+}
 for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" ${adddirs[@]+"${adddirs[@]}"}; do
-  case "$v" in *[[:cntrl:]]*) die "a value contains a control character" ;; esac
+  has_ctl "$v" && die "a value contains a control character"
 done
 # The folders the session works in besides --dir: absolute (claude runs in --dir, not
 # here) and existing (a missing one would be left out silently).
@@ -92,6 +98,8 @@ resolve() { # sets RESOLVED; no command substitution around it, so no newline is
   local p; case "$1" in /*) p=$1 ;; *) p=./$1 ;; esac
   RESOLVED=$(realpath "$p" 2>/dev/null && echo .) || return 1
   RESOLVED=${RESOLVED%.}; RESOLVED=${RESOLVED%$'\n'}
+  # Some realpath builds (busybox) keep a leading //; too_wide compares strings.
+  while [ "${RESOLVED#//}" != "$RESOLVED" ]; do RESOLVED=${RESOLVED#/}; done
   # A folder that can't be entered counts as not resolved (Amendment 1).
   [ -n "$RESOLVED" ] && [ -d "$RESOLVED" ] && [ -x "$RESOLVED" ]
 }
@@ -115,7 +123,7 @@ fi
 resolved=()
 for f in ${folders[@]+"${folders[@]}"}; do
   resolve "$f" || die "can't resolve folder: $f"
-  case "$RESOLVED" in *[[:cntrl:]]*) die "a folder resolves to a path with a control character: $f" ;; esac
+  has_ctl "$RESOLVED" && die "a folder resolves to a path with a control character: $f"
   too_wide "$RESOLVED" && die "folder too wide to grant: $f ($RESOLVED)"
   resolved+=("$RESOLVED")
 done

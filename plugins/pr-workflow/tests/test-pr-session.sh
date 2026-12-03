@@ -183,6 +183,21 @@ out=$(HOME="$tmp/missinghome" run --role intake --window intake-h --dir "$tmp/ws
 mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir tr; do ln -sf "$(command -v $c)" "$tmp/norp/$c"; done
 out=$(PATH="$tmp/norp" au --add-dir "$tmp/A"); check "folders without realpath refused" 1 $? "$out" "realpath not found"
 out=$(PATH="$tmp/norp" run --role intake --window intake-r --dir "$tmp/ws" --orchestrator o --print); check "no folders: realpath not needed" 2 $? "$out" "pr-workflow:pr-intake"
+# A realpath that keeps a leading // (as busybox does for some paths): still folded.
+mkdir -p "$tmp/rp2"; printf '#!/bin/bash\nr=$(command -p realpath "$1") || exit 1\nprintf "/%%s\\n" "$r"\n' > "$tmp/rp2/realpath"; chmod +x "$tmp/rp2/realpath"
+PATH="$tmp/rp2:$PATH" wide "too wide to grant: /" --add-dir /
+PATH="$tmp/rp2:$PATH" wide "too wide" --add-dir "$tmp"
+out=$(PATH="$tmp/rp2:$PATH" run --role author --window a-16 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/A"); launch a-16
+check "leading // folded in the grant" 0 0 "$(setting "$tmp/args-a-16" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/A\"]"
+# C1 controls and U+2028 are control characters too.
+mkdir -p "$tmp/c1"$'\xc2\x85' "$tmp/ls"$'\xe2\x80\xa8' 2>/dev/null
+if [ -d "$tmp/c1"$'\xc2\x85' ]; then
+  out=$(au --add-dir "$tmp/c1"$'\xc2\x85'); check "C1 control refused" 1 $? "$out" "control character"
+  out=$(au --add-dir "$tmp/ls"$'\xe2\x80\xa8'); check "U+2028 refused" 1 $? "$out" "control character"
+  ln -s "$tmp/c1"$'\xc2\x85' "$tmp/toc1"
+  out=$(au --add-dir "$tmp/toc1"); check "link resolving to a C1 name refused" 1 $? "$out" "control character"
+else echo "skip: this filesystem refuses the C1/U+2028 names"; fi
+mkdir -p "$tmp/ok"$'\xc5\xbe'; out=$(au --add-dir "$tmp/ok"$'\xc5\xbe' --print); check "other non-ASCII still accepted" 2 $? "$out" "pr-workflow:pr-author"
 ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
 HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check
 out=$(HOME="$tmp/hh/home" run --role author --window a-15 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/ws" --add-dir "$tmp/ws/inside" --add-dir "$tmp/A"); launch a-15
