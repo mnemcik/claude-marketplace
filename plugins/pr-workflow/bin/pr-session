@@ -86,11 +86,15 @@ done
 # Each folder is resolved once (links, ..) and the resolved path is granted; too-wide
 # folders are refused: /, the home folder, an ancestor of it, an ancestor of --dir.
 resolve() { # sets RESOLVED; no command substitution around it, so no newline is lost
-  RESOLVED=$(cd -P -- "$1" 2>/dev/null && pwd -P && echo .) || return 1
+  # realpath, not cd -P: it also folds a leading // and the volume's own letter case,
+  # so no spelling of / or the home folder gets past too_wide.
+  RESOLVED=$(realpath -- "$1" 2>/dev/null && echo .) || return 1
   RESOLVED=${RESOLVED%.}; RESOLVED=${RESOLVED%$'\n'}
+  [ -n "$RESOLVED" ] && [ -d "$RESOLVED" ]
 }
 home_r=""
 if [ -n "${HOME:-}" ] && [ -d "$HOME" ] && resolve "$HOME"; then home_r=$RESOLVED; fi
+command -v realpath >/dev/null 2>&1 || die "realpath not found (needed to resolve folders)"
 resolve "$dir" || die "can't resolve --dir $dir"
 dir_r=$RESOLVED
 too_wide() {

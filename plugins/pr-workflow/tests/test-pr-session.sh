@@ -161,6 +161,10 @@ wide "too wide to grant: /" --add-dir /
 HOME="$tmp/hh/home" wide "too wide" --add-dir "$tmp/hh/home"
 HOME="$tmp/hh/home" wide "too wide" --checkout "$tmp/hh"
 HOME="$tmp/hh/home" wide "too wide" --add-dir "$tmp/hh/home/.."
+wide "too wide to grant: //" --add-dir //
+wide "too wide" --add-dir "/$tmp"   # //<tmp>: an ancestor of --dir
+up=$(printf '%s' "$tmp/hh/home" | tr a-z A-Z)
+if [ -d "$up" ]; then HOME="$tmp/hh/home" wide "too wide" --add-dir "$up"; else echo "skip: case-sensitive filesystem"; fi
 ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
 HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check
 out=$(HOME="$tmp/hh/home" run --role author --window a-15 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/ws" --add-dir "$tmp/ws/inside" --add-dir "$tmp/A"); launch a-15

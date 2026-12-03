@@ -77,7 +77,7 @@ Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Cla
 /plugin install pr-workflow@mnemcik
 ```
 
-Requires `jq` 1.6 or newer and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.281 or newer.
+Requires `jq` 1.6 or newer, `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.281 or newer.
 
 ## Settings
 
