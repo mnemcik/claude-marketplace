@@ -80,6 +80,8 @@ check "a refusal starts nothing" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
 # A folder name that isn't valid UTF-8 (only where the filesystem allows one; APFS doesn't).
 if mkdir "$tmp/bad"$'\xff' 2>/dev/null; then
   out=$(au --add-dir "$tmp/bad"$'\xff'); check "non-UTF-8 folder refused" 1 $? "$out" "isn't valid UTF-8"
+  ln -s "$tmp/bad"$'\xff' "$tmp/badlink"
+  out=$(au --add-dir "$tmp/badlink"); check "link to a non-UTF-8 folder refused" 1 $? "$out" "isn't valid UTF-8"
   check "non-UTF-8 refusal writes no prompt" 0 0 "$(ls "$st/prompts" | grep -c '^a-5')" "0"
 else
   echo "skip: this filesystem refuses a non-UTF-8 folder name"
@@ -165,6 +167,9 @@ wide "too wide to grant: //" --add-dir //
 wide "too wide" --add-dir "/$tmp"   # //<tmp>: an ancestor of --dir
 up=$(printf '%s' "$tmp/hh/home" | tr a-z A-Z)
 if [ -d "$up" ]; then HOME="$tmp/hh/home" wide "too wide" --add-dir "$up"; else echo "skip: case-sensitive filesystem"; fi
+mkdir -p "$tmp/cdp/ws" "$tmp/x/ws"   # a relative --dir is resolved where pr-session runs, never through CDPATH
+out=$(cd "$tmp/x" && CDPATH="$tmp/cdp" "$BASH" "$ps" --state-dir "$st" --role author --window a-14 --dir ws --orchestrator o --item "$I" --stop spec --add-dir "$tmp/x" 2>&1); rc=$?
+check "CDPATH doesn't change the resolved --dir" 1 $rc "$out" "too wide"
 ln -s / "$tmp/rootlink"; wide "too wide to grant: $tmp/rootlink (/)" --add-dir "$tmp/rootlink"
 HOME="" wide "too wide" --add-dir "$tmp"  # an ancestor of --dir; an empty HOME skips the home check
 out=$(HOME="$tmp/hh/home" run --role author --window a-15 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$tmp/ws" --add-dir "$tmp/ws/inside" --add-dir "$tmp/A"); launch a-15
