@@ -64,13 +64,17 @@ Unchanged: propose, `needs-owner`, wait for the owner's approval, then set the f
 For each issue carrying `needs-triage` (not a batch tracker), whoever opened it, including issues the intake opens
 itself, the intake makes its proposal as today, then:
 
-- unless it is an exception (Q1), it sets the fields, removes `needs-triage`, and posts one comment on the issue that
-  records what it applied (Q2). It sets no `needs-owner` and, under an orchestrator, sends no `QUESTION`;
+- unless it is an exception (Q1), it sets the fields, removes `needs-triage`, posts one comment on the issue that
+  records what it applied, and adds the `triage-applied` label (Q2). It sets no `needs-owner` and, under an orchestrator, sends no `QUESTION`;
 - if it is an exception, triage goes to the owner as with the setting off (its question on that issue, `needs-owner`,
   and under an orchestrator a `QUESTION`), and the question says which exception applies. Exception (c) of Q1 gives
   the intake's proposal plus the alternative it couldn't rule out.
 
 An issue the intake has triaged (no `needs-triage` left) is never triaged again, except as Q3 says.
+
+The intake creates the `triage-applied` label in a repo the first time it needs it there, if it is missing
+(`gh label create triage-applied -R <repo> --description "Triage applied under the standing triage; not yet shown to
+the owner"`).
 
 The intake still never starts implementation work on an issue.
 
@@ -94,14 +98,15 @@ The intake still never starts implementation work on an issue.
    removes `needs-triage`, posts the triage comment (Q2) on that issue, sets no `needs-owner` and sends no `QUESTION`.
 4. WHEN `standing_triage` is `true` and the proposal is an exception (Q1), THEN the intake asks the owner as in 2, and
    its question names the exception.
-5. WHEN the owner overrides an applied triage (Q3: a direct edit of the fields, or a post for the owner whose
-   `Answers:` line is the triage comment's URL, with `needs-triage` added back only after that post), THEN the
-   owner's values stand: the intake applies the posted values,
-   removes `needs-triage` and posts no new proposal; and it never sets triage fields again on an issue without
-   `needs-triage`. Any other comment (an author's spec naming a size, for example) is not an override.
-6. WHEN triages were applied since the intake's last status block, THEN its next status block lists each (issue,
-   values); under an orchestrator, the orchestrator's status block lists the `Triage applied` comments posted in
-   the last 24 hours, found as Q2 says.
+5. WHEN a session carries the owner's override (Q3 route 2), THEN it posts the post for the owner answering the
+   `Triage applied` comment first, adds `needs-triage` back second, and (the orchestrator) sends the intake a notice
+   third. WHEN the intake then finds that post on a `needs-triage` issue, THEN it applies the posted values, removes
+   `needs-triage` and `triage-applied`, and posts no new proposal or comment. WHEN the owner edits the fields
+   directly (route 1), THEN they stay. The intake never sets triage fields on an issue without `needs-triage`, and
+   no other comment (an author's spec naming a size, for example) is an override.
+6. WHEN an open issue in the intake repos carries `triage-applied`, THEN the next status block to the owner lists it
+   with its applied values (the orchestrator's block under an orchestrator, the intake's otherwise), and the session
+   that listed it removes the label after that block. A closed issue's label is left alone and not listed.
 7. WHEN `pr-intake` is loaded, THEN its triage rule reads the value as `${user_config.standing_triage}` (substituted
    at load, like `standing_merge`).
 8. WHEN the "Settings" lists of `pr-intake` and `pr-author` and the README settings table are read, THEN each names
@@ -121,13 +126,14 @@ Everything else is applied.
 **Q2. What does the applied triage leave on the issue?**
 Proposed: on the issue, one comment whose first line is `Triage applied (intake, standing triage):`, then the same
 table and "Why" the question carries today, then one line naming both ways to change it (Q3), plus the fields
-themselves; no label of its own. Off the issue: the intake's status block lists the triages applied since its last
-one, and under an orchestrator the orchestrator's status block lists the `Triage applied` comments of the last 24
-hours, so the owner sees them where he works. A fixed window keeps no state, so it needs nothing carried across a
-rotation; a triage may show in more than one block. Its source, read in full: the open issues in `intake_repos`
-updated in the last 24 hours (`gh issue list -R <repo> --state open --limit 1000 --search "updated:>=<now minus 24
-h, ISO 8601>"`), and on each, the comments by the owner's account posted in that window whose first line is
-`Triage applied (intake, standing triage):`.
+themselves. Off the issue, so the owner sees it where he works: the intake adds a `triage-applied` label, a cursor
+kept on GitHub. The next status block to the owner lists every open issue in `intake_repos` carrying it (`gh issue
+list -R <repo> --state open --label triage-applied --limit 1000`), with its applied values, and the session that wrote
+that block removes the label from those issues afterwards: the orchestrator's block under an orchestrator (the intake
+knows from its first message's `orchestrator:` line and then leaves the label alone), the intake's otherwise. A
+triage is listed until it has been shown once, however long the owner is away, and nothing has to be carried across
+a rotation. A closed issue is not listed (its triage no longer drives any work). An override (Q3) removes the label:
+the owner chose those values himself.
 
 **Q3. How does the owner override an applied triage?**
 Proposed: two ways. (1) The owner changes the fields on the issue directly; the intake never touches triage fields
@@ -136,8 +142,8 @@ values as a post for the owner with `pr-owner-post show <repo> <n> <triage comme
 `Answers:` line is the triage comment's URL; only after that post lands, it adds `needs-triage` back (the intake in
 its own window; the orchestrator, which then also sends the intake a notice). At its next sweep the intake finds, on a
 `needs-triage` issue, a post for the owner answering its own `Triage applied` comment, applies those values, removes
-`needs-triage`, and proposes nothing; it posts no new comment (the post for the owner is the record of the
-override, and the intake's next status block lists it as overridden). Both sessions take the same route, so the intake never sets fields on an issue
+`needs-triage` and `triage-applied`, and proposes nothing; it posts no new comment (the post for the owner is the
+record of the override). Both sessions take the same route, so the intake never sets fields on an issue
 without `needs-triage`. Only that form counts as an override.
 
 **Q4. Does the setting change the issue sweep?**
