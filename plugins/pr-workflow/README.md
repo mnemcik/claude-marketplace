@@ -51,10 +51,13 @@ A workspace can add its own session-start steps (project, worktree, what not to 
 ```sh
 pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME \
            [--item URL] [--stop analysis|spec|implementation|spec-implementation] [--contract URL] \
-           [--checkout DIR] [--branch NAME] [--tracker URL] [--take-over PR_URL] [--state-dir DIR] [--print]
+           [--checkout DIR] [--add-dir DIR]... [--branch NAME] [--tracker URL] [--take-over PR_URL] \
+           [--state-dir DIR] [--print]
 ```
 
-Opens window `NAME` in the current tmux session running `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`, with a first message of the preamble, the line that loads the role's skill, and the given data as `key: value` lines. Exit 0 started; 1 refused (bad arguments, a window of that name exists); 2 manual mode (no tmux, or `--print`: the command is printed); 5 the session stopped at the trust prompt (the owner answers it); 6 the window closed at once.
+Opens window `NAME` in the current tmux session running `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`, with a first message of the preamble, the line that loads the role's skill, and the given data as `key: value` lines. `--checkout` and each `--add-dir` (repeatable) must be an absolute path to an existing folder, in valid UTF-8. Each is resolved once (links and `..`), and the resolved paths become working directories of the session, the checkout first. A folder that is `/`, the home folder, an ancestor of the home folder or an ancestor of `--dir` is too wide and refused. Only the checkout (resolved) is also a line of the first message. Exit 0 started; 1 refused (bad arguments, a relative, missing, non-UTF-8 or too-wide folder, a window of that name exists); 2 manual mode (no tmux, or `--print`: the command is printed); 5 the session stopped at a trust prompt, the start folder's or an added folder's (the owner answers it); 6 the window closed at once.
+
+**Trust.** The folders are added, as resolved at the start, through `permissions.additionalDirectories` in the settings JSON `pr-session` passes: file access only, so no skills, commands or agents load from them (a PR branch's own ones never run in the author session), and no one-time trust per repo is needed. Whether Claude Code asks to trust folders given this way isn't documented; it didn't ask on 2.1.336. The start folder (`--dir`) needs its trust, as before. If an added-folder prompt appears anyway, `pr-session` exits 5 and the owner answers it in that window; nothing answers it automatically.
 
 ### pr-owner-post
 
@@ -74,7 +77,7 @@ Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Cla
 /plugin install pr-workflow@mnemcik
 ```
 
-Requires `jq` and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.281 or newer.
+Requires `jq` 1.6 or newer, `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.281 or newer.
 
 ## Settings
 

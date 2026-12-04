@@ -6,27 +6,35 @@
 # Usage:
 #   pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME
 #              [--item URL] [--stop analysis|spec|implementation|spec-implementation]
-#              [--contract URL] [--checkout DIR] [--branch NAME] [--tracker URL]
-#              [--take-over PR_URL] [--state-dir DIR] [--print]
+#              [--contract URL] [--checkout DIR] [--add-dir DIR]... [--branch NAME]
+#              [--tracker URL] [--take-over PR_URL] [--state-dir DIR] [--print]
 #
 # The session runs `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`
 # in DIR. Its first message is DIR/.claude/pr-workflow/preamble.md (if present), the
 # line "Load the `pr-workflow:pr-<role>` skill and follow it.", and one `key: value`
 # line per argument given. The settings accept messages from other sessions and
-# deny delegating to the role agents as subagents.
+# deny delegating to the role agents as subagents. --checkout and each --add-dir must be
+# an absolute path (valid UTF-8) to an existing directory; each is resolved once (links,
+# ..) and refused if too wide (/, the home folder or an ancestor of it, an ancestor of
+# --dir). The resolved paths (the checkout first, then the others in the order given)
+# become working directories of the session through the settings'
+# permissions.additionalDirectories: file access only, no skills or agents load from them.
+# Only the checkout (resolved) is also written into the first message.
 #
 # Full mode ($TMUX set, no --print): opens window NAME in the current tmux session,
 # then watches its screen for up to PR_SESSION_WAIT seconds (default 20).
 # Manual mode (no $TMUX, or --print): prints the command; starts nothing.
 #
 # Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
-# 2 manual mode (command printed); 5 the session stopped at the trust prompt (the
-# owner answers it in that window); 6 the window closed right after start.
+# 2 manual mode (command printed); 5 the session stopped at a trust prompt, the start
+# folder's or an added folder's (the owner answers it in that window); 6 the window
+# closed right after start.
 # PR_SESSION_CLAUDE (tests and manual checks only) replaces the `claude` command.
 
 set -u
 export LC_ALL=C
 role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover=""
+adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
@@ -40,6 +48,7 @@ while [ $# -gt 0 ]; do
     --stop) need "$@"; stop=$2; shift 2 ;;
     --contract) need "$@"; contract=$2; shift 2 ;;
     --checkout) need "$@"; checkout=$2; shift 2 ;;
+    --add-dir) need "$@"; adddirs+=("$2"); shift 2 ;;
     --branch) need "$@"; branch=$2; shift 2 ;;
     --tracker) need "$@"; tracker=$2; shift 2 ;;
     --take-over) need "$@"; takeover=$2; shift 2 ;;
@@ -61,15 +70,81 @@ if [ -n "$stop" ]; then
 fi
 if [ "$role" = author ] && { [ -z "$item" ] || [ -z "$stop" ]; }; then die "an author needs --item and --stop"; fi
 if [ -n "$takeover" ] && [ "$stop" != implementation ]; then die "--take-over needs --stop implementation"; fi
-# No value may carry a control character (a newline would add a line of its own).
-for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover"; do
-  case "$v" in *[[:cntrl:]]*) die "a value contains a control character" ;; esac
+# No value may carry a control character (a newline would add a line of its own):
+# C0 and DEL, and, as UTF-8 bytes, the C1 controls and U+2028/U+2029 ([[:cntrl:]]
+# under LC_ALL=C sees single bytes only).
+has_ctl() {
+  case "$1" in *[[:cntrl:]]*|*$'\xc2'[$'\x80'-$'\x9f']*|*$'\xe2\x80'[$'\xa8\xa9']*) return 0 ;; esac
+  return 1
+}
+for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" ${adddirs[@]+"${adddirs[@]}"}; do
+  has_ctl "$v" && die "a value contains a control character"
 done
+# The folders the session works in besides --dir: absolute (claude runs in --dir, not
+# here) and existing (a missing one would be left out silently).
+folders=()
+[ -n "$checkout" ] && folders+=("$checkout")
+folders+=(${adddirs[@]+"${adddirs[@]}"})
+for f in ${folders[@]+"${folders[@]}"}; do
+  case "$f" in /*) ;; *) die "not an absolute path: $f" ;; esac
+  [ -d "$f" ] || die "not a directory: $f"
+done
+# Each folder is resolved once (links, ..) and the resolved path is granted; too-wide
+# folders are refused: /, the home folder, an ancestor of it, an ancestor of --dir.
+resolve() { # sets RESOLVED; no command substitution around it, so no newline is lost
+  # realpath, not cd -P: it also folds a leading // (and, with macOS's realpath, the
+  # volume's own letter case), so those spellings of / or home can't pass too_wide.
+  # No "--" (busybox realpath takes it as a path): a relative argument gets "./" instead.
+  local p; case "$1" in /*) p=$1 ;; *) p=./$1 ;; esac
+  RESOLVED=$(realpath "$p" 2>/dev/null && echo .) || return 1
+  RESOLVED=${RESOLVED%.}; RESOLVED=${RESOLVED%$'\n'}
+  # Some realpath builds (busybox) keep a leading //; too_wide compares strings.
+  while [ "${RESOLVED#//}" != "$RESOLVED" ]; do RESOLVED=${RESOLVED#/}; done
+  # A folder that can't be entered counts as not resolved (Amendment 1).
+  [ -n "$RESOLVED" ] && [ -d "$RESOLVED" ] && [ -x "$RESOLVED" ]
+}
+too_wide() {
+  [ "$1" = / ] && return 0
+  if [ -n "$home_r" ]; then case "$home_r/" in "$1"/*) return 0 ;; esac; fi
+  [ "$1" != "$dir_r" ] && case "$dir_r/" in "$1"/*) return 0 ;; esac
+  return 1
+}
+# Only when there are folders: a start without any (intake, orchestrator) is unchanged.
+if [ ${#folders[@]} -gt 0 ]; then
+  command -v realpath >/dev/null 2>&1 || die "realpath not found (needed to resolve folders)"
+  home_r=""
+  if [ -n "${HOME:-}" ]; then  # set but unresolvable: refuse rather than skip the home check
+    resolve "$HOME" || die "can't resolve the home folder $HOME"
+    home_r=$RESOLVED
+  fi
+  resolve "$dir" || die "can't resolve --dir $dir"
+  dir_r=$RESOLVED
+fi
+resolved=()
+for f in ${folders[@]+"${folders[@]}"}; do
+  resolve "$f" || die "can't resolve folder: $f"
+  has_ctl "$RESOLVED" && die "a folder resolves to a path with a control character: $f"
+  too_wide "$RESOLVED" && die "folder too wide to grant: $f ($RESOLVED)"
+  resolved+=("$RESOLVED")
+done
+folders=(${resolved[@]+"${resolved[@]}"})
+[ -n "$checkout" ] && checkout=${folders[0]}
 for u in "$item" "$contract" "$tracker" "$takeover"; do
   [ -z "$u" ] && continue
   printf '%s' "$u" | grep -Eq '^https://github\.com/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || die "not a GitHub URL: $u"
 done
 if [ -n "$branch" ]; then printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad --branch"; fi
+
+# The settings, built before any file is written (a failure here leaves no file).
+settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
+if [ ${#folders[@]} -gt 0 ]; then
+  settings=$(jq -nc --argjson base "$settings" '$base | .permissions.additionalDirectories = $ARGS.positional' --args "${folders[@]}") \
+    || die "can't build the settings (is jq installed?)"
+  # jq replaces bytes that aren't valid UTF-8: refuse a folder it would grant under another name.
+  back=$(printf '%s' "$settings" | jq -j '.permissions.additionalDirectories[] | ., "\n"') \
+    || die "can't read the settings back (jq failed)"
+  [ "$back" = "$(printf '%s\n' "${folders[@]}")" ] || die "a folder's path isn't valid UTF-8"
+fi
 
 # The first message, in a file the session reads (never through shell quoting).
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
@@ -86,7 +161,6 @@ prompt="$state_dir/prompts/$window.md"
   done
 } > "$prompt" || die "can't write $prompt"
 
-settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
 args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
 
 if [ -z "${TMUX:-}" ] || [ "$print" = 1 ]; then
@@ -106,7 +180,8 @@ launcher="$state_dir/prompts/$window.sh"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
   || die "tmux new-window failed"
 
-# Watch the new window: the trust prompt stops a session until someone answers it.
+# Watch the new window: a trust prompt (the start folder's, or an added folder's)
+# stops a session until someone answers it.
 wait=${PR_SESSION_WAIT:-20}
 case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
@@ -114,8 +189,12 @@ while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
     echo "pr-session: window $window closed right after start (is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
-  if tmux capture-pane -p -t "$wid" 2>/dev/null | grep -q 'Quick safety check'; then
-    echo "TRUST PROMPT in window $window ($wid): the owner must answer it there"; exit 5
+  pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
+  if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
+    echo "TRUST PROMPT in window $window ($wid): an added folder isn't trusted; the owner must answer it there (README \"Trust\")"; exit 5
+  fi
+  if printf '%s\n' "$pane" | grep -q 'Quick safety check'; then
+    echo "TRUST PROMPT in window $window ($wid): the owner must answer it there (an added-folder prompt can follow)"; exit 5
   fi
   [ "$t" -ge "$wait" ] && break
   sleep 2; t=$((t+2))
