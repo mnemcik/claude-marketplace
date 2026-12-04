@@ -63,15 +63,16 @@ Unchanged: propose, `needs-owner`, wait for the owner's approval, then set the f
 
 For each issue carrying `needs-triage` (not a batch tracker), whoever opened it, including issues the intake opens
 itself, the intake first checks for an override that counts (Q3); if there is one, it does only what the override
-says. Otherwise it makes its proposal as today, then:
+says. Otherwise:
 
-- unless it is an exception (Q1), in this order: it posts one comment on the issue that records what it applied, adds
-  the `triage-applied` label (Q2), sets the fields, and removes `needs-triage` last (the hand-over). It sets no
-  `needs-owner` and, under an orchestrator, sends no `QUESTION`. **Resume:** if the issue already has a triage
-  comment (under the owner's account, first line exactly `Triage applied (intake, standing triage):`) newer than the
-  last time `needs-triage` came off it (the issue's timeline, its latest `unlabeled` event for `needs-triage`; none
-  if it never came off), the intake, before checking the exceptions (the comment records a decision already made), sets the fields as that comment records them and finishes the remaining steps
-  without a new comment, unless an override counts (then the override wins);
+- **Resume**, before checking the exceptions (the comment records a decision already made): if the issue already has
+  a triage comment (under the owner's account, first line exactly `Triage applied (intake, standing triage):`) newer
+  than the last time `needs-triage` came off it (the issue's timeline, its latest `unlabeled` event for
+  `needs-triage`; none if it never came off), the intake sets the fields as that comment records them and finishes
+  the remaining steps (adds `triage-applied`, removes `needs-triage` last) without a new comment or a new proposal;
+- otherwise it makes its proposal as today, then, unless it is an exception (Q1), in this order: it posts one comment
+  on the issue that records what it applied, adds the `triage-applied` label (Q2), sets the fields, and removes
+  `needs-triage` last (the hand-over). It sets no `needs-owner` and, under an orchestrator, sends no `QUESTION`;
 - if it is an exception, triage goes to the owner as with the setting off (its question on that issue, `needs-owner`,
   and under an orchestrator a `QUESTION`), and the question says which exception applies. Exception (c) of Q1 gives
   the intake's proposal plus the alternative it couldn't rule out.
