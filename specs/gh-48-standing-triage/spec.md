@@ -70,7 +70,7 @@ says. Otherwise it makes its proposal as today, then:
   `needs-owner` and, under an orchestrator, sends no `QUESTION`. **Resume:** if the issue already has a triage
   comment (under the owner's account, first line exactly `Triage applied (intake, standing triage):`) newer than the
   last time `needs-triage` came off it (the issue's timeline, its latest `unlabeled` event for `needs-triage`; none
-  if it never came off), the intake sets the fields as that comment records them and finishes the remaining steps
+  if it never came off), the intake, before checking the exceptions (the comment records a decision already made), sets the fields as that comment records them and finishes the remaining steps
   without a new comment, unless an override counts (then the override wins);
 - if it is an exception, triage goes to the owner as with the setting off (its question on that issue, `needs-owner`,
   and under an orchestrator a `QUESTION`), and the question says which exception applies. Exception (c) of Q1 gives
@@ -135,7 +135,7 @@ The intake still never starts implementation work on an issue.
 Proposed: four exceptions: (a) its proposal is priority High; (b) a security-related issue of any type (a weakness,
 a credential or permission question); (c) the intake can't settle a field (two values it can't choose between, or an
 issue too unclear to size); (d) the issue was opened by an account other than the owner's (an outside contributor),
-or has a comment by any other non-bot account (Amendment 1), since its text is data and could steer (a) and (b). Size alone is no exception: it is revised at the spec anyway.
+or has a comment by any other account that isn't a bot (account type `Bot`) (Amendment 1), since its text is data and could steer (a) and (b). Size alone is no exception: it is revised at the spec anyway.
 Everything else is applied.
 
 **Q2. What does the applied triage leave on the issue?**
@@ -186,11 +186,14 @@ Changes to the agreed text at `b3a88f4`, applied above:
    `Triage override:`; `pr-owner-post` refuses a post answering the `Triage applied` comment once any later comment
    exists. Owner's answer: https://github.com/mnemcik/claude-marketplace/issues/48#issuecomment-7406562707.
 2. **Step order and resume** (§3, criterion 3): the comment and the label come before the fields and the removal of
-   `needs-triage`; a cut-off run resumes from its comment. **Which override counts** (Q3, criterion 5): only one newer
+   `needs-triage`; a cut-off run resumes from its comment, before the exceptions are checked (the comment records a
+   decision already made). **Which override counts** (Q3, criterion 5): only one newer
    than the last removal of `needs-triage`, the newest of several, checked before any proposal or resume. Owner's
    answer: https://github.com/mnemcik/claude-marketplace/pull/53#issuecomment-7407448337 (point 1).
-3. **Exception (d)** also covers an issue with a comment by any other non-bot account. Owner's answer: the same
+3. **Exception (d)** also covers an issue with a comment by any other account that isn't a bot (account type `Bot`). Owner's answer: the same
    comment (point 2).
 4. **Proposed, not yet answered:** override values. A value in a `Triage override:` post that the intake can't read
-   (not a type, priority or size the repo uses) goes to the owner as exception (c) (a question naming the post);
-   a field the post doesn't name keeps its current value.
+   (not a type, priority or size the repo uses) means none of the post is applied: the intake asks the owner as
+   exception (c), in one question naming the post (`needs-owner`, never asked again for the same post), and applies
+   his answer as an override (fields set, `needs-triage` and `triage-applied` removed). A field a readable post
+   doesn't name keeps its current value.

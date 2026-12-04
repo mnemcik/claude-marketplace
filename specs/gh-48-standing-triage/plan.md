@@ -15,7 +15,7 @@ the proposed ones are applied to the spec first, under a new agreement.
 | `plugins/pr-workflow/tests/test-skill-text.sh` | checks for acceptance criteria 1, 7, 8 (below) |
 | `.claude-plugin/marketplace.json` | `pr-workflow` entry version; top-level version unchanged (no shape change) |
 | `CHANGELOG.md` | `### X.Y.0 — YYYY-MM-DD — standing triage` under `## pr-workflow`: "Added: `standing_triage` (default `false`) …" (#48) |
-| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | the override route of Q3 (post answering the triage comment, `needs-triage` added back, notice to the intake) and the status-block listing of `triage-applied` issues, removing the label on the owner's next message and re-reading `updatedAt` after it (Q2) |
+| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | the override route of Q3 (post answering the issue itself, first line `Triage override:`, `needs-triage` added back, notice to the intake) and the status-block listing of `triage-applied` issues, removing the label on the owner's next message and re-reading `updatedAt` after it (Q2) |
 
 No other doc names the triage step's wait; the implementing session greps the plugin for `triage` and `standing_merge`
 and fixes any text that contradicts the spec, listing each such edit in the PR description as doc sync.
