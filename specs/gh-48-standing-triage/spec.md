@@ -110,7 +110,7 @@ The intake still never starts implementation work on an issue.
    issue itself, first line `Triage override:`, first, adds `needs-triage` back second, and (the orchestrator) sends
    the intake a notice third. WHEN the intake then finds that post on a `needs-triage` issue, newer than the last
    removal of `needs-triage` (with several, the newest), THEN it applies the posted values (before any proposal or
-   resume), removes
+   resume; a post with a value the intake can't read: Amendment 1 item 4, proposed), removes
    `needs-triage` and `triage-applied`, and posts no new proposal or comment. WHEN the owner edits the fields
    directly (route 1), THEN they stay. The intake never sets triage fields on an issue without `needs-triage`, and
    no other comment (an author's spec naming a size, for example) is an override.
@@ -164,7 +164,8 @@ values as a post for the owner with `pr-owner-post show <repo> <n> body` and `po
 that post lands, it adds `needs-triage` back (the intake in
 its own window; the orchestrator, which then also sends the intake a notice). At its next sweep the intake finds, on a
 `needs-triage` issue, a post for the owner answering the issue whose first line starts `Triage override:` and that
-is newer than the last removal of `needs-triage` (with several, the newest), applies those values, removes
+is newer than the last removal of `needs-triage` (with several, the newest), applies those values (a value it can't
+read: Amendment 1 item 4, proposed), removes
 `needs-triage` and `triage-applied`, and proposes nothing; it posts no new comment (the post for the owner is the
 record of the override). Both sessions take the same route, so the intake never sets fields on an issue
 without `needs-triage`. Only that form counts as an override.
@@ -180,7 +181,7 @@ setting on it handles them there without waiting.
 
 ## Amendment 1 (proposed)
 
-Changes to the agreed text at `b3a88f4`, applied above:
+Changes to the agreed text at `b3a88f4`, applied above (item 4 marked there as proposed):
 
 1. **Q3 route 2** posts answering the issue itself (`pr-owner-post show <repo> <n> body`), first line
    `Triage override:`; `pr-owner-post` refuses a post answering the `Triage applied` comment once any later comment
@@ -195,5 +196,6 @@ Changes to the agreed text at `b3a88f4`, applied above:
 4. **Proposed, not yet answered:** override values. A value in a `Triage override:` post that the intake can't read
    (not a type, priority or size the repo uses) means none of the post is applied: the intake asks the owner as
    exception (c), in one question naming the post (`needs-owner`, never asked again for the same post), and applies
-   his answer as an override (fields set, `needs-triage` and `triage-applied` removed). A field a readable post
+   his answer's values, read like the post's, as an override (fields set, `needs-triage` and `triage-applied`
+   removed); an answer without readable values leaves the question open. A field a readable post
    doesn't name keeps its current value.
