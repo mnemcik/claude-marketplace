@@ -30,5 +30,17 @@ for a in pr-author pr-intake pr-orchestrator; do
   fi
 done
 
+# standing_triage: the setting, its use in pr-intake, and the settings lines (#48).
+pj="$here/.claude-plugin/plugin.json"
+[ "$(jq -r '.userConfig.standing_triage.type' "$pj")" = boolean ] && ok || no "standing_triage type is not boolean"
+[ "$(jq -r '.userConfig.standing_triage.default' "$pj")" = false ] && ok || no "standing_triage default is not false"
+[ "$(jq -r '.userConfig.standing_triage.title' "$pj")" = "Standing triage" ] && ok || no "standing_triage title"
+[ "$(jq -r '.userConfig | keys_unsorted | (index("standing_triage") - index("standing_merge"))' "$pj")" = 1 ] && ok || no "standing_triage must follow standing_merge"
+grep -qF '${user_config.standing_triage}' "$here/skills/pr-intake/SKILL.md" && ok || no "pr-intake does not read \${user_config.standing_triage}"
+section() { awk -v h="$2" '$0==h{on=1; next} on && /^## /{on=0} on{print}' "$1"; }
+section "$here/skills/pr-intake/SKILL.md" "## Settings" | grep -q '`standing_triage`' && ok || no "pr-intake Settings does not name standing_triage"
+grep -q "^- \*\*Don't change these settings yourself.\*\*.*\`standing_triage\`" "$here/skills/pr-author/SKILL.md" && ok || no "pr-author settings bullet does not name standing_triage"
+section "$here/README.md" "## Settings" | grep -q '^| `standing_triage` |' && ok || no "README Settings table has no standing_triage row"
+
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,6 +1,6 @@
 {
   "name": "pr-workflow",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
@@ -34,6 +34,12 @@
       "type": "boolean",
       "title": "Standing merge",
       "description": "Whether the intake merges a ready PR without asking: the owner's standing authorisation. Release PRs always need the owner's explicit \"merge it\".",
+      "default": false
+    },
+    "standing_triage": {
+      "type": "boolean",
+      "title": "Standing triage",
+      "description": "Whether the intake applies its own triage proposal (type, priority, size) to a new issue without asking: the owner's standing authorisation. Proposals the intake rules name still go to the owner.",
       "default": false
     },
     "bot_logins": {
