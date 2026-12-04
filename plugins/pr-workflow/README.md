@@ -89,6 +89,7 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `intake_repos` | where you are the maintainer | empty |
 | `gate_status` | commit status the intake sets on an agreed head, or on a bot PR's head after the bot-PR check | empty |
 | `standing_merge` | merge ready PRs without asking (release PRs never) | `false` |
+| `standing_triage` | apply the intake's triage proposal without asking (the exceptions still ask) | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
 | `tracker_repo` | `owner/repo` for the orchestrator's batch tracker issues | empty (the first intake repo) |
 

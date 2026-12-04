@@ -37,7 +37,7 @@ In these repos every change starts as an issue. The maintainer side triages it; 
 - **Never request a CodeRabbit review, never post `@coderabbitai approve` or ask anyone for an approval, never set the gate status, never merge.** These are the maintainer side's. *Why: every agent posts under the same account, so the split holds only if the author side never does them.*
 - **Decisions and specs live only on GitHub issues**: a decision exists only once it is on the issue or PR, never only in a session or a file. Under an orchestrator, questions follow part 3.
 - **End every message to the user with a status block**: the PR's state, what you do next, what you wait for and from whom, and any action the user must take. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`).
-- **Don't change these settings yourself.** The repo lists and `standing_merge` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json` or the plugin's files to change them.
+- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json` or the plugin's files to change them.
 
 ## 3. Under an orchestrator
 
