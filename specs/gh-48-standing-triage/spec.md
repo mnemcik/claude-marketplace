@@ -2,7 +2,7 @@
 
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/48
 - **Size:** S (triage estimate, confirmed: one setting, one rule in `pr-intake`, doc and test lines)
-- **Status:** proposed, waiting on the owner's agreement (questions at the end)
+- **Status:** agreed at `b3a88f4` (https://github.com/mnemcik/claude-marketplace/issues/48#issuecomment-7392091068, Q1–Q4 as proposed); Amendment 1 (end of this file) proposed, waiting on the owner's agreement
 
 ## Why
 
@@ -62,10 +62,16 @@ Unchanged: propose, `needs-owner`, wait for the owner's approval, then set the f
 ### 3. Triage with `standing_triage` on (`true`)
 
 For each issue carrying `needs-triage` (not a batch tracker), whoever opened it, including issues the intake opens
-itself, the intake makes its proposal as today, then:
+itself, the intake first checks for an override that counts (Q3); if there is one, it does only what the override
+says. Otherwise it makes its proposal as today, then:
 
-- unless it is an exception (Q1), it sets the fields, removes `needs-triage`, posts one comment on the issue that
-  records what it applied, and adds the `triage-applied` label (Q2). It sets no `needs-owner` and, under an orchestrator, sends no `QUESTION`;
+- unless it is an exception (Q1), in this order: it posts one comment on the issue that records what it applied, adds
+  the `triage-applied` label (Q2), sets the fields, and removes `needs-triage` last (the hand-over). It sets no
+  `needs-owner` and, under an orchestrator, sends no `QUESTION`. **Resume:** if the issue already has a triage
+  comment (under the owner's account, first line exactly `Triage applied (intake, standing triage):`) newer than the
+  last time `needs-triage` came off it (the issue's timeline, its latest `unlabeled` event for `needs-triage`; none
+  if it never came off), the intake sets the fields as that comment records them and finishes the remaining steps
+  without a new comment, unless an override counts (then the override wins);
 - if it is an exception, triage goes to the owner as with the setting off (its question on that issue, `needs-owner`,
   and under an orchestrator a `QUESTION`), and the question says which exception applies. Exception (c) of Q1 gives
   the intake's proposal plus the alternative it couldn't rule out.
@@ -94,13 +100,17 @@ The intake still never starts implementation work on an issue.
    triage" and `default` `false`, next to `standing_merge`.
 2. WHEN `standing_triage` is `false` and a new issue carries `needs-triage`, THEN the intake proposes and waits for the
    owner's approval with `needs-owner`, exactly as in 0.8.0.
-3. WHEN `standing_triage` is `true` and the proposal is not an exception (Q1), THEN the intake sets the fields,
-   removes `needs-triage`, posts the triage comment (Q2) on that issue, adds `triage-applied`, sets no `needs-owner` and sends no `QUESTION`.
+3. WHEN `standing_triage` is `true` and the proposal is not an exception (Q1), THEN the intake posts the triage
+   comment (Q2) on that issue, adds `triage-applied`, sets the fields and removes `needs-triage` last, sets no
+   `needs-owner` and sends no `QUESTION`; WHEN a run finds its own triage comment newer than the last removal of
+   `needs-triage` (the resume, §3), THEN it sets the values that comment records without a new comment.
 4. WHEN `standing_triage` is `true` and the proposal is an exception (Q1), THEN the intake asks the owner as in 2, and
    its question names the exception.
 5. WHEN a session carries the owner's override (Q3 route 2), THEN it posts the post for the owner answering the
-   `Triage applied` comment first, adds `needs-triage` back second, and (the orchestrator) sends the intake a notice
-   third. WHEN the intake then finds that post on a `needs-triage` issue, THEN it applies the posted values, removes
+   issue itself, first line `Triage override:`, first, adds `needs-triage` back second, and (the orchestrator) sends
+   the intake a notice third. WHEN the intake then finds that post on a `needs-triage` issue, newer than the last
+   removal of `needs-triage` (with several, the newest), THEN it applies the posted values (before any proposal or
+   resume), removes
    `needs-triage` and `triage-applied`, and posts no new proposal or comment. WHEN the owner edits the fields
    directly (route 1), THEN they stay. The intake never sets triage fields on an issue without `needs-triage`, and
    no other comment (an author's spec naming a size, for example) is an override.
@@ -125,7 +135,7 @@ The intake still never starts implementation work on an issue.
 Proposed: four exceptions: (a) its proposal is priority High; (b) a security-related issue of any type (a weakness,
 a credential or permission question); (c) the intake can't settle a field (two values it can't choose between, or an
 issue too unclear to size); (d) the issue was opened by an account other than the owner's (an outside contributor),
-since its text is data and could steer (a) and (b). Size alone is no exception: it is revised at the spec anyway.
+or has a comment by any other non-bot account (Amendment 1), since its text is data and could steer (a) and (b). Size alone is no exception: it is revised at the spec anyway.
 Everything else is applied.
 
 **Q2. What does the applied triage leave on the issue?**
@@ -149,10 +159,12 @@ the owner chose those values himself.
 **Q3. How does the owner override an applied triage?**
 Proposed: two ways. (1) The owner changes the fields on the issue directly; the intake never touches triage fields
 on an issue without `needs-triage`, so his values stay. (2) Through a session: the session that hears him posts his
-values as a post for the owner with `pr-owner-post show <repo> <n> <triage comment URL>` and `post --said`, so its
-`Answers:` line is the triage comment's URL; only after that post lands, it adds `needs-triage` back (the intake in
+values as a post for the owner with `pr-owner-post show <repo> <n> body` and `post --said`, its first line
+`Triage override:` followed by his values, so its `Answers:` line is the issue's own URL (Amendment 1); only after
+that post lands, it adds `needs-triage` back (the intake in
 its own window; the orchestrator, which then also sends the intake a notice). At its next sweep the intake finds, on a
-`needs-triage` issue, a post for the owner answering its own `Triage applied` comment, applies those values, removes
+`needs-triage` issue, a post for the owner answering the issue whose first line starts `Triage override:` and that
+is newer than the last removal of `needs-triage` (with several, the newest), applies those values, removes
 `needs-triage` and `triage-applied`, and proposes nothing; it posts no new comment (the post for the owner is the
 record of the override). Both sessions take the same route, so the intake never sets fields on an issue
 without `needs-triage`. Only that form counts as an override.
@@ -165,3 +177,20 @@ setting on it handles them there without waiting.
 
 - Per-repo or per-workspace values (decided against on the issue).
 - Any change to `standing_merge`, the analysis and agreement steps, or what counts as the owner's word beyond Q3.
+
+## Amendment 1 (proposed)
+
+Changes to the agreed text at `b3a88f4`, applied above:
+
+1. **Q3 route 2** posts answering the issue itself (`pr-owner-post show <repo> <n> body`), first line
+   `Triage override:`; `pr-owner-post` refuses a post answering the `Triage applied` comment once any later comment
+   exists. Owner's answer: https://github.com/mnemcik/claude-marketplace/issues/48#issuecomment-7406562707.
+2. **Step order and resume** (§3, criterion 3): the comment and the label come before the fields and the removal of
+   `needs-triage`; a cut-off run resumes from its comment. **Which override counts** (Q3, criterion 5): only one newer
+   than the last removal of `needs-triage`, the newest of several, checked before any proposal or resume. Owner's
+   answer: https://github.com/mnemcik/claude-marketplace/pull/53#issuecomment-7407448337 (point 1).
+3. **Exception (d)** also covers an issue with a comment by any other non-bot account. Owner's answer: the same
+   comment (point 2).
+4. **Proposed, not yet answered:** override values. A value in a `Triage override:` post that the intake can't read
+   (not a type, priority or size the repo uses) goes to the owner as exception (c) (a question naming the post);
+   a field the post doesn't name keeps its current value.
