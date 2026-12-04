@@ -104,7 +104,8 @@ The intake still never starts implementation work on an issue.
 3. WHEN `standing_triage` is `true` and the proposal is not an exception (Q1), THEN the intake posts the triage
    comment (Q2) on that issue, adds `triage-applied`, sets the fields and removes `needs-triage` last, sets no
    `needs-owner` and sends no `QUESTION`; WHEN a run finds its own triage comment newer than the last removal of
-   `needs-triage` (the resume, §3), THEN it sets the values that comment records without a new comment.
+   `needs-triage` (the resume, §3), THEN it sets the values that comment records, adds `triage-applied` and removes
+   `needs-triage` last, without a new comment or a new proposal.
 4. WHEN `standing_triage` is `true` and the proposal is an exception (Q1), THEN the intake asks the owner as in 2, and
    its question names the exception.
 5. WHEN a session carries the owner's override (Q3 route 2), THEN it posts the post for the owner answering the
