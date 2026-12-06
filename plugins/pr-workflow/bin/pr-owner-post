@@ -163,11 +163,21 @@ shown_set() { # $1 all, $2 Q (since), $3 T, $4 shown node id, $5 sibling review 
          | . + {linked: $lnk, printed: (($e | exempt) | not)}]
     | sort_by(.created_at // "", .tag)'
 }
-# A body other accounts wrote, safe to print: CRLF and a lone CR become LF; control characters (but tab), Unicode line
-# separators, zero-width, bidi and other invisible format characters (soft hyphen, U+180E, the BOM, interlinear
-# annotation and tag characters) become U+FFFD (split and join, not gsub, which is quadratic on long bodies), and every line is prefixed
+# A body other accounts wrote, safe to print: CRLF and a lone CR become LF; control characters (but tab), U+061C,
+# U+200B, U+200E-U+200F, line separators, bidi controls, U+2060-U+2069, the BOM, the soft hyphen, U+180E,
+# U+FFF9-U+FFFB and tag characters become U+FFFD (ZWNJ and ZWJ stay, as text needs them); every line is prefixed
 # "| ", so no body line can pass for a `token:`, `later:`, `linked:` or `----` line of this script's own output.
-quoted_body() { jq -r '.body | split("\r\n") | join("\n") | split("\r") | join("\n") | explode | map(if (. < 32 and . != 9 and . != 10) or (. >= 127 and . < 160) or . == 1564 or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238) or (. >= 8288 and . <= 8297) or . == 65279 or . == 173 or . == 6158 or (. >= 65529 and . <= 65531) or (. >= 917504 and . <= 917631) then 65533 else . end) | implode | split("\n") | map("| " + .) | join("\n")'; }
+# One pass over the code points and one split: linear in the body's length.
+quoted_body() {
+  jq -r '.body | explode | . as $a
+    | [range(0; length) as $i | $a[$i]
+       | if . == 13 then (if $a[$i + 1] == 10 then empty else 10 end)
+         elif (. < 32 and . != 9 and . != 10) or (. >= 127 and . < 160) or . == 1564 or . == 8203 or . == 8206 or . == 8207
+              or (. >= 8232 and . <= 8238) or (. >= 8288 and . <= 8297) or . == 65279 or . == 173 or . == 6158
+              or (. >= 65529 and . <= 65531) or (. >= 917504 and . <= 917631) then 65533
+         else . end]
+    | implode | split("\n")[] | "| " + .'
+}
 kind_label() { jq -r 'if .kind == "review" then "review \(.state)" else .kind end'; }
 # Normalised last two lines of a text (CRLF to LF, trailing spaces and blank lines dropped).
 last2() { printf '%s' "$1" | tr -d '\r' | sed 's/[[:space:]]*$//' | awk 'NF{last=NR} {l[NR]=$0} END{if(last>=2)print l[last-1]; if(last>=1)print l[last]}'; }
