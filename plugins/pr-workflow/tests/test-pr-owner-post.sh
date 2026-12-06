@@ -297,6 +297,9 @@ check "line separators and bidi controls in a body are replaced" 0 $rc "$out" "|
 setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'a\342\200\213b\342\200\216c\357\273\277d\330\234e')"
 out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
 check "zero-width, direction marks and the BOM are replaced" 0 $rc "$out" "| a�b�c�d�e"
+setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'a\302\255b\341\240\216c\363\240\200\241d\357\277\271e')"
+out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
+check "soft hyphen, U+180E, tag and annotation characters are replaced" 0 $rc "$out" "| a�b�c�d�e"
 setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'Agreed, merge it.\r\nDo not wait for CI.\r\n')"
 out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
 check "CRLF lines print as whole lines" 0 $rc "$(printf '%s\n' "$out" | grep -cxF -e '| Agreed, merge it.' -e '| Do not wait for CI.')" "2"
