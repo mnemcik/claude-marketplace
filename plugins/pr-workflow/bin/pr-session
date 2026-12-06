@@ -139,10 +139,11 @@ for u in "$item" "$contract" "$tracker" "$takeover"; do
   printf '%s' "$u" | grep -Eq '^https://github\.com/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || die "not a GitHub URL: $u"
 done
 # A branch name git accepts as a branch (git check-ref-format --branch) and no option:
-# no leading -, /; no .., //, a trailing / or .; no component starting with . or ending .lock.
+# not HEAD; no leading -, /; no .., //, a trailing / or .; no component starting with . or
+# ending .lock. Stricter than git (no @, +, non-ASCII), never looser.
 if [ -n "$branch" ]; then
   printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad --branch"
-  case "$branch" in -*|/*|*/|*.|*..*|*//*|.*|*/.*|*.lock|*.lock/*) die "bad --branch" ;; esac
+  case "$branch" in HEAD|-*|/*|*/|*.|*..*|*//*|.*|*/.*|*.lock|*.lock/*) die "bad --branch" ;; esac
 fi
 
 # The settings, built before any file is written (a failure here leaves no file).

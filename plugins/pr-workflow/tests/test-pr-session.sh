@@ -88,10 +88,12 @@ out=$(unset TMUX; run --role author --window c-5 --dir "$tmp/ws" --orchestrator 
 check "continue with any stop" 2 $rc "$(tail -1 "$st/prompts/c-5.md")" "continue: yes"
 
 # --branch must be a branch name git accepts, never option-like (#68 review).
-for b in -x --x a..b a//b a/ /a a. .a a/.b a.lock a.lock/b; do
+for b in -x a..b a//b a/ /a a. .a a/.b a.lock a.lock/b HEAD; do
   out=$(unset TMUX; run --role author --window bb --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --branch "$b"); rc=$?
-  check "bad --branch $b refused" 1 $rc "$out" ""
+  check "bad --branch $b refused" 1 $rc "$out" "bad --branch"
 done
+out=$(unset TMUX; run --role author --window bb --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --branch --x); rc=$?
+check "--branch --x refused as a missing value" 1 $rc "$out" "--branch needs a value"
 for b in gh-5-x feat/a.b v1.2 a_b; do
   out=$(unset TMUX; run --role author --window bg --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --branch "$b"); rc=$?
   check "good --branch $b accepted" 2 $rc "$out" ""
