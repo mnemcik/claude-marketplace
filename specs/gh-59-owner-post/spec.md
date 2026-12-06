@@ -31,7 +31,8 @@ question and what the question links to, and `post` refuses only what changed **
 - **Later set:** every entry of the lists from a non-bot account (`user.type != "Bot"`), not exempt, with
   `Q <= created_at < T`; plus every inline comment (non-bot, not exempt) of a review in that set, whatever its own
   `created_at` (an inline comment drafted before Q and submitted with a later review would otherwise be neither
-  printed nor blocking).
+  printed nor blocking). An inline comment whose review is still pending (no `submitted_at`) is in no set, as a
+  pending review is today.
 - **Linked set:** every entry of the lists that the shown thing's text links to (below), whatever its author or time,
   except the shown thing itself. A linked sibling or a linked own review is in the linked set (listed, its hashes
   count) but isn't printed a second time.
@@ -94,7 +95,7 @@ printed. Links inside later or linked comments aren't followed (one level only).
 3. **The shown set.** `post` recomputes the shown set from the lists with the same rules and T (empty for a shown
    body), and refuses (exit 2),
    naming each entry:
-   - an entry in the recomputed set and not in `LIST`: `not shown: <kind> by <user> at <time>: <url>` (GitHub's
+   - an entry in the recomputed set and not in `LIST`: `not shown: <kind> by <user> at <time>: <url>` (`<kind>` as `show` prints it; GitHub's
      lists hadn't returned it at the show, or it is a linked comment that wasn't found then);
    - an id in `LIST` and not in the recomputed set: `shown <id> is no longer on the item` (deleted);
    - an entry of the set edited at or after T: `a shown comment was edited at <time>, at or after the show (T): <url>`.
@@ -181,7 +182,8 @@ Times: question at second Q, show at second T.
   skipped.
 - Moving `is_owner_post` into a shared file (#55's analysis); whichever change lands second rebuilds on the other.
 - The shown-body route beyond the token format (#54's overturn uses it unchanged).
-- Siblings hit by list lag or deleted after the show: they stay exempt as today (a review is submitted as one unit).
+- Siblings the shown text doesn't link, hit by list lag or deleted after the show: they stay exempt as today (a
+  review is submitted as one unit). A linked sibling is in the linked set, so its deletion refuses (§3.3).
 
 ## Questions
 

@@ -59,8 +59,10 @@ test, and each greps its own message (`in the future`, `bad token`, `bad id`, `b
 | 13 | question links `$U/issues/5#issuecomment-404` (not in the list): `show` prints `linked comment not found:`, token lists nothing for it |
 | 14 | existing W4 tests; plus: an empty COMMENTED own review isn't printed as `later:` |
 | 15 | item body linking `$U/issues/5#issuecomment-11` (comment 11 at 10:30): `show … body` ends in `~` and prints no `later:`/`linked:`; `post` with `…:body@11:00~` succeeds; a body naming a hash only comment 11 has is refused; `…:body@11:00~c11` is `bad token` |
-| 20 | PR: review 22 submitted 10:30 (in the later set) with inline comment 32 created 09:00: `show` prints `later: review-comment …discussion_r32` and lists `rc32`; a token listing `r22` only is refused `not shown` naming it |
-| linked sibling | the shown review comment's text links its sibling 31: `show` prints it once (`same review:`), the token lists `rc31`, and a hash only in 31 is accepted |
+| 20 | PR: review 22 submitted 10:30 (in the later set) with inline comment 32 created 09:00: `show` prints `later: review-comment …discussion_r32` and lists `rc32`; a token listing `r22` only is refused `not shown` naming it; a token `~r22,rc32` posts |
+| linked sibling | the shown review comment's text links its sibling 31: `show` prints it once (`same review:`), the token lists `rc31`, and a hash only in 31 is accepted; with 31 removed from the list after the show, `post` refuses `shown rc31 is no longer on the item` |
+| linked own review | the shown review comment's text links its own review 21 (empty, `COMMENTED`): `show` prints it once (`its review:`), the token lists `r21`, `post` succeeds |
+| pending | a pending review (no `submitted_at`) with an inline comment created 10:30: neither printed nor listed; `post` with `~` succeeds |
 | 16 | bot comment at 10:30: not printed, not listed, `post` succeeds |
 | 17 | existing sibling tests with `~` tokens; `show` prints siblings as `same review:` and not as `later:` |
 | 18 | moved `--ack` tests |
