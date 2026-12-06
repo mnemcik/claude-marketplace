@@ -31,8 +31,9 @@ question and what the question links to, and `post` refuses only what changed **
 - **Later set:** every entry of the lists from a non-bot account (`user.type != "Bot"`), not exempt, with
   `Q <= created_at < T`; plus every inline comment (non-bot, not exempt) of a review in that set, whatever its own
   `created_at` (an inline comment drafted before Q and submitted with a later review would otherwise be neither
-  printed nor blocking). An inline comment whose review is still pending (no `submitted_at`) is in no set, as a
-  pending review is today.
+  printed nor blocking). A review comment is placed by its own `created_at` whatever its review's state, as
+  today (`:114`, `:204`): a comment of a pending review, if GitHub's list returns it, is in the later set before T and
+  newer at or after T. A pending review itself has no time (`:113`) and is in no set, as today.
 - **Linked set:** every entry of the lists that the shown thing's text links to (below), whatever its author or time,
   except the shown thing itself. A linked sibling or a linked own review is in the linked set (listed, its hashes
   count) but isn't printed a second time.

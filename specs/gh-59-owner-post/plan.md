@@ -62,7 +62,7 @@ test, and each greps its own message (`in the future`, `bad token`, `bad id`, `b
 | 20 | PR: review 22 submitted 10:30 (in the later set) with inline comment 32 created 09:00: `show` prints `later: review-comment …discussion_r32` and lists `rc32`; a token listing `r22` only is refused `not shown` naming it; a token `~r22,rc32` posts |
 | linked sibling | the shown review comment's text links its sibling 31: `show` prints it once (`same review:`), the token lists `rc31`, and a hash only in 31 is accepted; with 31 removed from the list after the show, `post` refuses `shown rc31 is no longer on the item` |
 | linked own review | the shown review comment's text links its own review 21 (empty, `COMMENTED`): `show` prints it once (`its review:`), the token lists `r21`, `post` succeeds |
-| pending | a pending review (no `submitted_at`) with an inline comment created 10:30: neither printed nor listed; `post` with `~` succeeds |
+| pending | a pending review 23 (no `submitted_at`) with inline comment 33: created 10:30 → printed as `later:` and listed `rc33`, review 23 neither printed nor listed, `post` with `~rc33` succeeds; created 11:30 → `post` refuses it as newer |
 | 16 | bot comment at 10:30: not printed, not listed, `post` succeeds |
 | 17 | existing sibling tests with `~` tokens; `show` prints siblings as `same review:` and not as `later:` |
 | 18 | moved `--ack` tests |
