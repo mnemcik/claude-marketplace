@@ -60,8 +60,31 @@ out=$(run s9 '' "$tmp/other" 'gh pr view 1 -R owner/beta')
 printf '%s' "$out" | grep -q 'load `pr-workflow:pr-author` (`pr-workflow:pr-orchestrator` if this session coordinates the PR flow), then' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author-only reason: $out"; }
 
 # Reset after compaction/clear: reminded again.
-printf '{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}' | "$BASH" "$reset"
+printf '{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}' | "$BASH" "$reset" >/dev/null
 expect "reminded again after reset"                   deny "$(run s1 '' "$tmp/other" 'gh pr view 1 -R owner/alpha')"
+
+# The compaction line (#68): printed on compact only; the reset runs on both.
+line='this session was just compacted'
+outc=$(printf '{"session_id":"c1","hook_event_name":"SessionStart","source":"compact"}' | "$BASH" "$reset")
+printf '%s' "$outc" | grep -qF "$line" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: compact prints the line: $outc"; }
+[ "$(printf '%s\n' "$outc" | wc -l | tr -d ' ')" = 1 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: compact prints one line: $outc"; }
+expect "first call after compact reset (c1)"          deny "$(run c1 '' "$tmp/other" 'gh pr view 1 -R owner/alpha')"
+expect "second call (c1)"                             none "$(run c1 '' "$tmp/other" 'gh pr view 1 -R owner/alpha')"
+outl=$(printf '{"session_id":"c1","hook_event_name":"SessionStart","source":"clear"}' | "$BASH" "$reset"); rc=$?
+[ -z "$outl" ] && [ "$rc" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: clear prints nothing (rc $rc): $outl"; }
+expect "reminded again after clear"                   deny "$(run c1 '' "$tmp/other" 'gh pr view 1 -R owner/alpha')"
+outn=$(printf '{"session_id":"c2","hook_event_name":"SessionStart","source":"compact"}' | CLAUDE_PLUGIN_DATA='' "$BASH" "$reset"); rc=$?
+printf '%s' "$outn" | grep -qF "$line" && [ "$rc" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: compact without data dir prints the line (rc $rc): $outn"; }
+outw=$(printf '{"session_id":"a/b c","hook_event_name":"SessionStart","source":"compact"}' | "$BASH" "$reset")
+printf '%s' "$outw" | grep -qF "$line" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: odd session id still prints the line: $outw"; }
+outs=$(printf '{"hook_event_name":"SessionStart","source":"compact"}' | "$BASH" "$reset")
+printf '%s' "$outs" | grep -qF "$line" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: no session id still prints the line: $outs"; }
+for inp in '{"session_id":"c3","source":"startup"}' '{"session_id":"c3","source":"resume"}' '{"session_id":"c3"}' 'not json'; do
+  o=$(printf '%s' "$inp" | "$BASH" "$reset"); rc=$?
+  [ -z "$o" ] && [ "$rc" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: no line for $inp (rc $rc): $o"; }
+done
+# The line is a statement, not an order (hooks docs: factual statements).
+printf '%s' "$outc" | grep -qiE '(^|[.;:] )(re-read|read|follow|send|do|run|stop) ' && { fail=$((fail+1)); echo "FAIL: line reads as an instruction: $outc"; } || pass=$((pass+1))
 
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

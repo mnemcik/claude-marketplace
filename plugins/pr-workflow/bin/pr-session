@@ -7,12 +7,14 @@
 #   pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME
 #              [--item URL] [--stop analysis|spec|implementation|spec-implementation]
 #              [--contract URL] [--checkout DIR] [--add-dir DIR]... [--branch NAME]
-#              [--tracker URL] [--take-over PR_URL] [--state-dir DIR] [--print]
+#              [--tracker URL] [--take-over PR_URL] [--continue] [--state-dir DIR] [--print]
 #
 # The session runs `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`
 # in DIR. Its first message is DIR/.claude/pr-workflow/preamble.md (if present), the
 # line "Load the `pr-workflow:pr-<role>` skill and follow it.", and one `key: value`
-# line per argument given. The settings accept messages from other sessions and
+# line per argument given (--continue, an author's fallback continuation of an ended
+# author's branch and PRs, needs --role author and --branch and adds "continue: yes"
+# last). The settings accept messages from other sessions and
 # deny delegating to the role agents as subagents. --checkout and each --add-dir must be
 # an absolute path (valid UTF-8) to an existing directory; each is resolved once (links,
 # ..) and refused if too wide (/, the home folder or an ancestor of it, an ancestor of
@@ -33,7 +35,7 @@
 
 set -u
 export LC_ALL=C
-role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover=""
+role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover="" cont=0
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
@@ -52,6 +54,7 @@ while [ $# -gt 0 ]; do
     --branch) need "$@"; branch=$2; shift 2 ;;
     --tracker) need "$@"; tracker=$2; shift 2 ;;
     --take-over) need "$@"; takeover=$2; shift 2 ;;
+    --continue) cont=1; shift ;;
     --state-dir) need "$@"; state_dir=$2; shift 2 ;;
     --print) print=1; shift ;;
     -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -70,6 +73,7 @@ if [ -n "$stop" ]; then
 fi
 if [ "$role" = author ] && { [ -z "$item" ] || [ -z "$stop" ]; }; then die "an author needs --item and --stop"; fi
 if [ -n "$takeover" ] && [ "$stop" != implementation ]; then die "--take-over needs --stop implementation"; fi
+if [ "$cont" = 1 ] && { [ "$role" != author ] || [ -z "$branch" ]; }; then die "--continue needs --role author and --branch"; fi
 # No value may carry a control character (a newline would add a line of its own):
 # C0 and DEL, and, as UTF-8 bytes, the C1 controls and U+2028/U+2029 ([[:cntrl:]]
 # under LC_ALL=C sees single bytes only).
@@ -159,6 +163,7 @@ prompt="$state_dir/prompts/$window.md"
   for kv in "item:$item" "stop:$stop" "contract:$contract" "checkout:$checkout" "branch:$branch" "tracker:$tracker" "take-over:$takeover"; do
     if [ -n "${kv#*:}" ]; then echo "${kv%%:*}: ${kv#*:}"; fi
   done
+  if [ "$cont" = 1 ]; then echo "continue: yes"; fi
 } > "$prompt" || die "can't write $prompt"
 
 args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
