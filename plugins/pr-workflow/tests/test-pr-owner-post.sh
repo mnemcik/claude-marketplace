@@ -7,17 +7,17 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # Stub gh: `gh api <path>` prints $FIX/<path with / as _>.json through --jq; graphql prints
-# $FIX/graphql.json; a POST saves its input to $FIX/posted.json. A missing fixture fails.
+# the nodes of $FIX/graphql.json whose ids were sent; a POST saves its input to $FIX/posted.json. A missing fixture fails.
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/bin/bash
 [ "$1" = api ] || exit 1; shift
-path="" jqf="" method=GET
+path="" jqf="" method=GET ids=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --jq) jqf=$2; shift 2 ;;
     --method) method=$2; shift 2 ;;
-    -f|-F) shift 2 ;;
+    -f|-F) case "$2" in 'ids[]='*) ids+=("${2#ids[]=}") ;; esac; shift 2 ;;
     --input) shift 2 ;;
     --paginate) shift ;;
     *) path=$1; shift ;;
@@ -26,7 +26,9 @@ done
 echo "$method $path" >> "$FIX/calls"
 case "$*$path" in *labels*) echo "LABEL CALL" >> "$FIX/calls" ;; esac
 if [ "$method" = POST ]; then cat > "$FIX/posted.json"; f="$FIX/post.json"
-elif [ "$path" = graphql ]; then f="$FIX/graphql.json"
+elif [ "$path" = graphql ]; then   # only the nodes asked for, as GitHub returns them
+  jq '.data.nodes |= map(. as $n | select($ARGS.positional | index($n.id)))' "$FIX/graphql.json" --args ${ids[@]+"${ids[@]}"} < /dev/null > "$FIX/graphql.sent.json" || exit 1
+  f="$FIX/graphql.sent.json"
 else f="$FIX/$(printf '%s' "$path" | tr / _).json"; fi
 [ -f "$f" ] || exit 1
 if [ -n "$jqf" ]; then jq -r "$jqf" "$f"; else cat "$f"; fi
@@ -291,7 +293,18 @@ check "a body can't print a delimiter line" 0 $rc "$out" "| ----"
 check "control characters in a body are replaced" 0 $rc "$(printf '%s' "$out" | tr -dc '\033' | wc -c | tr -d ' ')" "0"
 setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'a\342\200\250b\342\200\256c\342\200\251d\342\200\252e\342\201\247f\342\201\251g')"
 out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
-check "line separators and bidi controls in a body are replaced" 0 $rc "$out" "| a?b?c?d?e?f?g"
+check "line separators and bidi controls in a body are replaced" 0 $rc "$out" "| a�b�c�d�e�f�g"
+setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'a\342\200\213b\342\200\216c\357\273\277d\330\234e')"
+out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
+check "zero-width, direction marks and the BOM are replaced" 0 $rc "$out" "| a�b�c�d�e"
+setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'Agreed, merge it.\r\nDo not wait for CI.\r\n')"
+out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
+check "CRLF lines print as whole lines" 0 $rc "$(printf '%s\n' "$out" | grep -cxF -e '| Agreed, merge it.' -e '| Do not wait for CI.')" "2"
+check "CRLF prints no replacement character" 0 $rc "$(printf '%s\n' "$out" | grep -c '�')" "0"
+setup false; set_qbody "Question for the owner: see $U/issues/5#issuecomment-11"; add_comment 11 owner User 2026-11-30T10:30:00Z "a reply that is also linked"
+out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
+check "an entry both later and linked prints once, as linked" 0 $rc "$(printf '%s\n' "$out" | grep -c '^linked: comment\|^later: comment')" "1"
+check "and is labelled linked" 0 $rc "$out" "linked: comment $U/issues/5#issuecomment-11"
 
 # Linked comments: printed, listed, their hashes count; later ones' don't.
 setup false; set_qbody "Question for the owner: agree the text in $U/issues/5#issuecomment-8?"
