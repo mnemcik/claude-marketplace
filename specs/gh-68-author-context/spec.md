@@ -172,6 +172,10 @@ ended author's branch is on the remote:
   "item started" comment of another item with a running author; then it starts the next author on it. If no branch
   is found or the branch doesn't exist, the next author starts as the ended one did (fresh, or a fresh `--take-over`
   for a stand-in). If the branch fails the other-item check, the orchestrator asks the owner.
+  **Amendment** (agreed https://github.com/mnemcik/claude-marketplace/issues/68#issuecomment-7465865995): the
+  orchestrator also asks the owner, instead of starting the continuation, when the branch is the repo's default
+  branch or a protected branch, the head of an open PR the owner's account didn't open, or the head of an open PR
+  whose body doesn't link this item (a closing keyword for it, or its full URL).
 - **The start:** the same item, stop and contract, `--branch <that branch>`, `--continue`, and the same
   `--take-over` for a stand-in; a new window name; the checkout and folders made as for any start (`:80`), from the
   pushed branch.

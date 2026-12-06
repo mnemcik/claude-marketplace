@@ -53,6 +53,7 @@ section "$pa" "## 3. Under an orchestrator" | grep -q 'A `continue: yes` line' &
 grep -qF 'Claim it (a comment naming its branch as ``branch `<name>` ``' "$pa" && ok || no "pr-author: the claim does not name its branch"
 section "$po" "## 8. Starting sessions" | grep -qF '[--take-over <pr-url>] [--continue]`' && ok || no "pr-orchestrator section 8 command lacks --continue"
 section "$po" "## 8. Starting sessions" | grep -q '^\*\*Fallback continuation\.\*\*' && ok || no "pr-orchestrator has no fallback continuation"
+section "$po" "## 8. Starting sessions" | grep -q "the repo's default branch or a protected one, the head of an open PR the owner's account didn't open, or the head of an open PR whose body doesn't link this item" && ok || no "pr-orchestrator section 8 lacks the amended branch checks"
 grep -q 'Long sessions: compaction first' "$pi" && ok || no "pr-intake has no 'Long sessions: compaction first'"
 for f in "$pi" "$po" "$here/README.md"; do
   grep -qE '50%|70%|Rotating the session' "$f" && no "$(basename "$(dirname "$f")")/$(basename "$f") still has a context threshold or the old rule name" || ok
