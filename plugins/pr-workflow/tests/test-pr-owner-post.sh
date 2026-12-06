@@ -289,6 +289,9 @@ out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
 check "a body can't print a token line" 0 $rc "$(printf '%s\n' "$out" | grep -c '^token:')" "1"
 check "a body can't print a delimiter line" 0 $rc "$out" "| ----"
 check "control characters in a body are replaced" 0 $rc "$(printf '%s' "$out" | tr -dc '\033' | wc -c | tr -d ' ')" "0"
+setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'a\342\200\250b\342\200\256c')"
+out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
+check "line separators and bidi controls in a body are replaced" 0 $rc "$out" "| a?b?c"
 
 # Linked comments: printed, listed, their hashes count; later ones' don't.
 setup false; set_qbody "Question for the owner: agree the text in $U/issues/5#issuecomment-8?"
