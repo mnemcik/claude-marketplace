@@ -34,7 +34,7 @@
       "name": "pr-workflow",
       "source": "./plugins/pr-workflow",
       "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
-      "version": "0.11.0"
+      "version": "0.12.0"
     },
     {
       "name": "assignment-workflow",
