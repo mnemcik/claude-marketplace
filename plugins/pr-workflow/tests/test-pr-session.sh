@@ -71,6 +71,8 @@ out=$(unset TMUX; run --role author --window c-1 --dir "$tmp/ws" --orchestrator 
 check "continue: manual mode exits 2" 2 $rc "$out" ""
 check "continue: last line" 0 0 "$(tail -1 "$st/prompts/c-1.md")" "continue: yes"
 check "continue: branch line kept" 0 0 "$(cat "$st/prompts/c-1.md")" "branch: gh-5-x"
+bl=$(grep -n '^branch:' "$st/prompts/c-1.md" | cut -d: -f1); cl=$(grep -n '^continue:' "$st/prompts/c-1.md" | cut -d: -f1)
+[ -n "$bl" ] && [ -n "$cl" ] && [ "$bl" -lt "$cl" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: continue: branch line before continue line ($bl, $cl)"; }
 [ "$(grep -c '^continue:' "$st/prompts/c-1.md")" = 1 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: continue: exactly one continue line"; }
 out=$(unset TMUX; run --role author --window c-2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --branch gh-5-y --take-over https://github.com/o/r/pull/2 --continue); rc=$?
 check "continue with take-over: exits 2" 2 $rc "$out" ""
@@ -84,6 +86,23 @@ check "continue with role intake refused" 1 $rc "$out" "--continue needs --role 
 check "continue with role intake: no prompt file" 0 0 "$(ls "$st/prompts/c-4.md" 2>/dev/null | wc -l | tr -d ' ')" "0"
 out=$(unset TMUX; run --role author --window c-5 --dir "$tmp/ws" --orchestrator o --item "$I" --stop analysis --branch gh-5-z --continue); rc=$?
 check "continue with any stop" 2 $rc "$(tail -1 "$st/prompts/c-5.md")" "continue: yes"
+
+# --branch must be a branch name git accepts, never option-like (#68 review).
+for b in -x --x a..b a//b a/ /a a. .a a/.b a.lock a.lock/b; do
+  out=$(unset TMUX; run --role author --window bb --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --branch "$b"); rc=$?
+  check "bad --branch $b refused" 1 $rc "$out" ""
+done
+for b in gh-5-x feat/a.b v1.2 a_b; do
+  out=$(unset TMUX; run --role author --window bg --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --branch "$b"); rc=$?
+  check "good --branch $b accepted" 2 $rc "$out" ""
+done
+# A flag is never taken as the previous flag's value.
+out=$(unset TMUX; run --role author --window bf --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --branch --continue); rc=$?
+check "--branch --continue refused" 1 $rc "$out" "--branch needs a value"
+out=$(unset TMUX; run --role author --window --continue --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
+check "--window --continue refused" 1 $rc "$out" "--window needs a value"
+out=$(unset TMUX; run --role author --window bo --dir "$tmp/ws" --orchestrator --continue --item "$I" --stop spec); rc=$?
+check "--orchestrator --continue refused" 1 $rc "$out" "--orchestrator needs a value"
 
 # Folders (--checkout, --add-dir): absolute, existing, no control characters.
 mkdir -p "$tmp/co" "$tmp/A" "$tmp/B" "$tmp/q\"u\\o te"; : > "$tmp/afile"

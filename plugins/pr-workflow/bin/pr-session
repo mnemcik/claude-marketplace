@@ -39,7 +39,8 @@ role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch=
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
-need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
+# A value starting with -- is the next flag, not a value (--branch --continue).
+need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --role) need "$@"; role=$2; shift 2 ;;
@@ -137,7 +138,12 @@ for u in "$item" "$contract" "$tracker" "$takeover"; do
   [ -z "$u" ] && continue
   printf '%s' "$u" | grep -Eq '^https://github\.com/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || die "not a GitHub URL: $u"
 done
-if [ -n "$branch" ]; then printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad --branch"; fi
+# A branch name git accepts as a branch (git check-ref-format --branch) and no option:
+# no leading -, /; no .., //, a trailing / or .; no component starting with . or ending .lock.
+if [ -n "$branch" ]; then
+  printf '%s' "$branch" | grep -Eq '^[A-Za-z0-9._/-]+$' || die "bad --branch"
+  case "$branch" in -*|/*|*/|*.|*..*|*//*|.*|*/.*|*.lock|*.lock/*) die "bad --branch" ;; esac
+fi
 
 # The settings, built before any file is written (a failure here leaves no file).
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
