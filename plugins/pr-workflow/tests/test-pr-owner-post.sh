@@ -307,6 +307,9 @@ setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'Agreed,
 out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
 check "CRLF lines print as whole lines" 0 $rc "$(printf '%s\n' "$out" | grep -cxF -e '| Agreed, merge it.' -e '| Do not wait for CI.')" "2"
 check "CRLF prints no replacement character" 0 $rc "$(printf '%s\n' "$out" | grep -c '�')" "0"
+setup false; add_comment 11 someone User 2026-11-30T10:30:00Z "$(printf 'a\r\nb\rc\r\r\nd')"
+out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
+check "CRLF, a lone CR and CR CR LF print exactly" 0 $rc "$(printf '%s\n' "$out" | grep '^| ' | tr '\n' '/')" "| a/| b/| c/| /| d/"
 setup false; set_qbody "Question for the owner: see $U/issues/5#issuecomment-11"; add_comment 11 owner User 2026-11-30T10:30:00Z "a reply that is also linked"
 out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); rc=$?
 check "an entry both later and linked prints once, as linked" 0 $rc "$(printf '%s\n' "$out" | grep -c '^linked: comment\|^later: comment')" "1"
