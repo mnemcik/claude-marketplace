@@ -11,21 +11,32 @@
 # comment id, or the question's GitHub URL (#issuecomment-…, #pullrequestreview-…,
 # #discussion_r…, or no anchor for the body).
 #
-# `show` prints the shown text with its times and a token line. `post` refuses
-# (exit 2, naming each cause) when, since the show: a newer comment, review or
-# review comment exists from a non-bot account (created in or after the shown
-# comment's second; for a shown body, the token's second; a shown review comment's
-# own review counts unless it is an empty-bodied COMMENTED review; the other
-# inline comments of the shown review, or of the shown comment's review, which
-# `show` prints, don't count if they existed at the show, but an edit of one in or
-# after the show's second does); the shown text or the item's body was edited
-# in or after the show's second; the token's time is in the future; the body names a commit (7-40 hex characters, at least one a-f) that
-# the shown text doesn't; or the body already has an `Answers:` or "Posted for
-# the owner" line. --ack accepts one newer comment that is itself a post for the
-# owner (by the owner's account, last two lines `Answers: <url>` and the marker,
-# unquoted and never edited). On success it appends `Answers: <shown url>` and the
-# marker line, posts, and prints the comment URL and the item's updatedAt. It
-# never adds or removes labels.
+# `show` takes the show time T first, then prints the shown text with its times
+# and, for a shown comment, review or review comment (not the body), everything
+# `post` will check against: the later set (every non-bot comment, review and
+# review comment created in or after the shown thing's second and before T, plus
+# the inline comments of a review in that set) as `later:`, and the comments the
+# shown text links to on the same item as `linked:`. It ends with a token line,
+# OWNER/REPO#N:KIND[:ID]@T~LIST, LIST being those comments' ids (c<id> comment,
+# r<id> review, rc<id> review comment), empty for a shown body.
+#
+# `post` refuses (exit 2, naming each cause) when: a comment, review or review
+# comment from a non-bot account was created in or after the show's second (a
+# shown review comment's own review counts, whatever its time, unless it is an
+# empty-bodied COMMENTED review; the other inline comments of the shown review,
+# or of the shown comment's review, which `show` prints, count only when created
+# in or after the show's second); a comment of the later or linked set isn't in
+# the token's list (not shown), a listed one is gone, or one was edited in or
+# after the show's second; the shown text, a sibling or the item's body was
+# edited in or after the show's second; the token's time is in the future; the
+# body names a commit (7-40 hex characters, at least one a-f) that neither the
+# shown text nor a comment it links to names; or the body already has an
+# `Answers:` or "Posted for the owner" line. A token without the `~` list comes
+# from an older `show` and is refused (exit 1). --ack accepts one newer comment
+# that is itself a post for the owner (by the owner's account, last two lines
+# `Answers: <url>` and the marker, unquoted and never edited). On success it
+# appends `Answers: <shown url>` and the marker line, posts, and prints the
+# comment URL and the item's updatedAt. It never adds or removes labels.
 #
 # Exit codes: 0 posted (or checked, with --dry-run) / shown; 1 usage or API error;
 # 2 refused.
@@ -115,6 +126,44 @@ get_all() { # $1 = item json
   else rv="" rc=""; fi
   printf '%s\n%s\n%s\n' "$ic" "$rv" "$rc" | jq -s '[.[] | select(. != null)]'
 }
+# Links in a text to comments, reviews and review comments on this item: "TAG URL" lines, TAG c<id>, r<id> or rc<id>.
+linked_links() { # $1 = text
+  local u p r n a
+  printf '%s' "$1" | grep -oE 'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[0-9]+(/files)?#(issuecomment-|pullrequestreview-|discussion_r|r)[0-9]+' \
+    | while IFS= read -r u; do
+        p=${u#https://github.com/}; a=${u#*#}
+        r=$(printf '%s' "$p" | cut -d/ -f1-2); n=$(printf '%s' "$p" | cut -d/ -f4); n=${n%%#*}
+        [ "$(lower "$r")" = "$(lower "$repo")" ] && [ "$n" = "$num" ] || continue
+        case "$p" in
+          */pull/*/files#r[0-9]*) echo "rc${a#r} $u" ;;
+          */files#*) ;;
+          *) case "$a" in
+               issuecomment-*) echo "c${a#issuecomment-} $u" ;;
+               pullrequestreview-*) echo "r${a#pullrequestreview-} $u" ;;
+               discussion_r*) echo "rc${a#discussion_r} $u" ;;
+             esac ;;
+        esac
+      done | sort -u
+}
+# The later and linked sets (spec of #59) from the item's lists, as a JSON array of entries with tag, linked, printed.
+# A sibling or the own review is exempt from the later set; when linked it is in the set but not printed again.
+shown_set() { # $1 all, $2 Q (since), $3 T, $4 shown node id, $5 sibling review id or null, $6 own review id or null, $7 linked tags (space-separated)
+  printf '%s' "$1" | jq -c --arg q "$2" --arg t "$3" --arg sid "$4" --argjson g "$5" --argjson prr "$6" --arg lk "$7" '
+    def tag: (if .kind == "comment" then "c" elif .kind == "review" then "r" else "rc" end) + (.id | tostring);
+    def exempt: .node_id == $sid or ($g != null and .kind == "review-comment" and .review == $g) or ($prr != null and .kind == "review" and .id == $prr);
+    ($lk | split(" ") | map(select(. != ""))) as $L
+    | [.[] | select(.type != "Bot" and (exempt | not) and .created_at != null and .created_at >= $q and .created_at < $t)] as $base
+    | [$base[] | select(.kind == "review") | .id] as $R
+    | [.[] | select(.node_id != $sid) | . + {tag: tag}
+         | . as $e
+         | ($L | any(. == $e.tag)) as $lnk
+         | (($base | any(.node_id == $e.node_id))
+            or ($e.kind == "review-comment" and $e.type != "Bot" and ($e | exempt | not) and ($R | any(. == $e.review)))) as $later
+         | select($later or $lnk)
+         | . + {linked: $lnk, printed: (($e | exempt) | not)}]
+    | sort_by(.created_at // "", .tag)'
+}
+kind_label() { jq -r 'if .kind == "review" then "review \(.state)" else .kind end'; }
 # Normalised last two lines of a text (CRLF to LF, trailing spaces and blank lines dropped).
 last2() { printf '%s' "$1" | tr -d '\r' | sed 's/[[:space:]]*$//' | awk 'NF{last=NR} {l[NR]=$0} END{if(last>=2)print l[last-1]; if(last>=1)print l[last]}'; }
 is_owner_post() { # $1 body, $2 author, $3 owner login, $4 lastEditedAt
@@ -130,12 +179,12 @@ case "$cmd" in
     repo=$1 num=$2
     sk=$(parse_shown "$3") || exit 1
     check_target "$sk"
+    now=$(jq -nr 'now | todate')   # the show time T, taken before anything is read
     item=$(get_item) || exit 1
     shown=$(get_shown "$sk" "$item") || exit 1
     on_item "$shown"
     ed=$(edited "$(printf '%s' "$shown" | jq -r .node_id)") || exit 1
     ed=$(printf '%s\n' "$ed" | awk '{print $2}')
-    now=$(jq -nr 'now | todate')
     printf '%s' "$item" | jq -r '"\(.title)\n\(.html_url)"'
     printf '%s' "$shown" | jq -r --arg ed "$ed" '"shown: \(.kind) \(.html_url)\nby \(.user), created \(.created_at) (\(((now - (.created_at|fromdateiso8601))/3600*10|floor)/10) h ago), last edited \($ed)\n----\n\(.body)\n----"' \
       || die "can't show it (a review still pending has no submitted time)"
@@ -145,16 +194,40 @@ case "$cmd" in
       gh api "repos/$repo/pulls/$num/reviews/$prr" --jq '"its review: \(.state)\(if .submitted_at then ", submitted " + .submitted_at else "" end)\n\(.body // "")\n----"' \
         || die "can't read the review $prr this comment belongs to"
     fi
-    # The other inline comments of the same review were written with it: show them too (post exempts exactly these).
-    grp=$(group_of "$sk" "$shown")
-    if [ -n "$grp" ]; then
-      sibs=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {html_url, body: (.body // ""), created_at, node_id, user: .user.login, review: .pull_request_review_id}') \
-        || die "can't list the other comments of review $grp"
-      printf '%s\n' "$sibs" | jq -rs --argjson g "$grp" --arg sid "$(printf '%s' "$shown" | jq -r .node_id)" \
-        '.[] | select(.review == $g and .node_id != $sid) | "same review: \(.html_url) by \(.user), \(.created_at)\n\(.body)\n----"' \
-        || die "can't show the other comments of review $grp"
+    list=""
+    if [ "$sk" != body ]; then
+      all=$(get_all "$item") || exit 1
+      sid=$(printf '%s' "$shown" | jq -r .node_id)
+      # The other inline comments of the same review were written with it: show them too (post exempts exactly these).
+      grp=$(group_of "$sk" "$shown")
+      if [ -n "$grp" ]; then
+        printf '%s' "$all" | jq -r --argjson g "$grp" --arg sid "$sid" \
+          '.[] | select(.kind == "review-comment" and .review == $g and .node_id != $sid) | "same review: \(.html_url) by \(.user), \(.created_at)\n\(.body)\n----"' \
+          || die "can't show the other comments of review $grp"
+      fi
+      # Everything after the question, and what the question links to on this item: post checks exactly these.
+      links=$(linked_links "$(printf '%s' "$shown" | jq -r .body)")
+      ltags=$(printf '%s\n' "$links" | awk 'NF{print $1}' | tr '\n' ' ')
+      set_=$(shown_set "$all" "$(printf '%s' "$shown" | jq -r .created_at)" "$now" "$sid" "${grp:-null}" "$(printf '%s' "$shown" | jq '.review // null')" "$ltags") \
+        || die "can't compute the comments after the question"
+      nids=(); while IFS= read -r x; do [ -n "$x" ] && nids+=("$x"); done <<< "$(printf '%s' "$set_" | jq -r '.[].node_id')"
+      seds=""; [ ${#nids[@]} -gt 0 ] && { seds=$(edited "${nids[@]}") || exit 1; }
+      while IFS= read -r e; do
+        [ -n "$e" ] || continue
+        [ "$(printf '%s' "$e" | jq -r .printed)" = true ] || continue
+        le=$(printf '%s\n' "$seds" | awk -v id="$(printf '%s' "$e" | jq -r .node_id)" '$1==id{print $2; exit}')
+        lbl=later; [ "$(printf '%s' "$e" | jq -r .linked)" = true ] && lbl=linked
+        printf '%s: %s %s by %s, %s%s\n%s\n----\n' "$lbl" "$(printf '%s' "$e" | kind_label)" "$(printf '%s' "$e" | jq -r .html_url)" \
+          "$(printf '%s' "$e" | jq -r .user)" "$(printf '%s' "$e" | jq -r .created_at)" \
+          "$( [ -n "$le" ] && [ "$le" != null ] && printf ', last edited %s' "$le")" "$(printf '%s' "$e" | jq -r .body)"
+      done <<< "$(printf '%s' "$set_" | jq -c '.[]')"
+      while IFS=' ' read -r tg u; do
+        [ -n "$tg" ] || continue
+        printf '%s' "$set_" | jq -e --arg t "$tg" 'any(.[]; .tag == $t)' >/dev/null || echo "linked comment not found: $u"
+      done <<< "$links"
+      list=$(printf '%s' "$set_" | jq -r '[.[].tag] | sort | join(",")')
     fi
-    echo "token: $repo#$num:$sk@$now"
+    echo "token: $repo#$num:$sk@$now~$list"
     ;;
   post)
     token="" marker="" dry=0 acks=() body=""
@@ -172,13 +245,18 @@ case "$cmd" in
     [ -n "$token" ] && [ -n "$marker" ] && [ -n "$body" ] || die "usage: pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE"
     [ -f "$body" ] || die "no body file $body"
     case "$token" in *[[:cntrl:]]*) die "bad token" ;; esac
-    # token = OWNER/REPO#N:KIND[:ID]@TIME
+    # token = OWNER/REPO#N:KIND[:ID]@TIME~LIST
+    case "$token" in *'~'*) ;; *) die "token from an older show; run show again" ;; esac
+    list=${token##*~}; token=${token%~*}
+    lre='^((c|rc|r)[0-9]+(,(c|rc|r)[0-9]+)*)?$'   # grep matches no line on empty input, so test in bash
+    [[ "$list" =~ $lre ]] || die "bad token"
     repo=${token%%#*}; rest=${token#*#}; num=${rest%%:*}; rest=${rest#*:}; sk=${rest%@*}; t0=${rest##*@}
     case "$num" in ''|*[!0-9]*) die "bad token" ;; esac
     printf '%s' "$t0" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$' || die "bad token time"
     [[ "$t0" > "$(jq -nr 'now | todate')" ]] && die "token time $t0 is in the future"
     sk=$(parse_shown "$sk") || exit 1
     check_target "$sk"
+    [ "$sk" = body ] && [ -n "$list" ] && die "bad token"
     text=$(cat "$body")
     owner=$(gh api user --jq .login) || die "can't read the authenticated login"
     item=$(get_item) || exit 1
@@ -190,22 +268,31 @@ case "$cmd" in
     if printf '%s\n' "$text" | grep -Eq '^[[:space:]]*Answers:' || printf '%s' "$text" | grep -q 'Posted for the owner'; then
       causes+=("the body already has an Answers: or \"Posted for the owner\" line (the script adds them)")
     fi
-    # 1: newer comments from non-bot accounts.
-    since=$(printf '%s' "$shown" | jq -r .created_at); [ "$sk" = body ] && since=$t0
-    # Same-second times count as newer (timestamps are whole seconds). A shown review comment's own review is always
-    # submitted after the comment was written; it isn't newer only when it is a COMMENTED review with an empty body
-    # (it only published the comment). In any other state, or with a body, it counts (the owner's decision on #32, W4).
+    # 1: newer comments from non-bot accounts: created at or after the show (same-second times count; timestamps
+    # are whole seconds). Everything earlier was printed by `show` and is checked against the token's list (below).
+    # A shown review comment's own review is always submitted after the comment was written; it isn't newer only
+    # when it is a COMMENTED review with an empty body (it only published the comment). In any other state, or with
+    # a body, it counts whatever its time (the owner's decision on #32, W4), so it is selected apart from the cut-off.
     # The shown review's (or review comment's) siblings, the other inline comments of the same review, are shown by
     # `show`; those that existed at the show aren't newer, but an edit of one at or after the show counts (below).
     grp=$(group_of "$sk" "$shown"); gj=${grp:-null}
     sid=$(printf '%s' "$shown" | jq -r .node_id)
+    prr=$(printf '%s' "$shown" | jq '.review // null')
     sibs=$(printf '%s' "$all" | jq -r --argjson g "$gj" --arg sid "$sid" --arg t0 "$t0" '.[] | select($g != null and .kind == "review-comment" and .review == $g and .node_id != $sid and .created_at < $t0) | .node_id')
-    newer=$(printf '%s' "$all" | jq -c --arg s "$since" --arg sid "$sid" --arg t0 "$t0" --argjson g "$gj" --argjson prr "$(printf '%s' "$shown" | jq '.review // null')" \
-      '.[] | select(.type != "Bot" and .created_at >= $s and .node_id != $sid)
-           | select(.kind != "review" or .id != $prr or .state != "COMMENTED" or (.body | test("\\S")))
-           | select($g == null or .kind != "review-comment" or .review != $g or .created_at >= $t0)')
+    newer=$(printf '%s' "$all" | jq -c --arg sid "$sid" --arg t0 "$t0" --argjson prr "$prr" \
+      '.[] | select(.type != "Bot" and .created_at != null and .node_id != $sid)
+           | if .kind == "review" and $prr != null and .id == $prr
+             then select(.state != "COMMENTED" or (.body | test("\\S")))
+             else select(.created_at >= $t0) end')
+    # The later and linked sets as they are now (empty for a shown body), to compare with the token's list.
+    if [ "$sk" = body ]; then set_='[]'
+    else
+      ltags=$(linked_links "$(printf '%s' "$shown" | jq -r .body)" | awk 'NF{print $1}' | tr '\n' ' ')
+      set_=$(shown_set "$all" "$(printf '%s' "$shown" | jq -r .created_at)" "$t0" "$sid" "$gj" "$prr" "$ltags") || die "can't compute the comments after the question"
+    fi
     ids=()
     while IFS= read -r c; do [ -n "$c" ] && ids+=("$(printf '%s' "$c" | jq -r .node_id)"); done <<< "$newer"
+    while IFS= read -r x; do [ -n "$x" ] && ids+=("$x"); done <<< "$(printf '%s' "$set_" | jq -r '.[].node_id')"
     sib=(); while IFS= read -r x; do [ -n "$x" ] && sib+=("$x"); done <<< "$sibs"
     eds=$(edited "$(printf '%s' "$item" | jq -r .node_id)" "$sid" "${ids[@]+"${ids[@]}"}" "${sib[@]+"${sib[@]}"}") || exit 1
     ed_of() { printf '%s\n' "$eds" | awk -v id="$1" '$1==id{print $2; exit}'; }
@@ -238,10 +325,21 @@ case "$cmd" in
       xe=$(ed_of "$x")
       [ "$xe" != null ] && [ -n "$xe" ] && ! [[ "$xe" < "$t0" ]] && causes+=("a comment of the same review was edited at $xe, at or after the show ($t0): $(printf '%s' "$all" | jq -r --arg n "$x" '.[] | select(.node_id == $n) | .html_url')")
     done
-    # 3: commits the shown text doesn't name.
-    stext=$(printf '%s' "$shown" | jq -r .body | tr '[:upper:]' '[:lower:]')
+    # 5: the later and linked sets: each was shown (in the token's list), none is gone, none edited since the show.
+    while IFS= read -r e; do
+      [ -n "$e" ] || continue
+      tg=$(printf '%s' "$e" | jq -r .tag); url=$(printf '%s' "$e" | jq -r .html_url)
+      case ",$list," in *",$tg,"*) ;; *) causes+=("not shown: $(printf '%s' "$e" | kind_label) by $(printf '%s' "$e" | jq -r .user) at $(printf '%s' "$e" | jq -r .created_at): $url") ;; esac
+      xe=$(ed_of "$(printf '%s' "$e" | jq -r .node_id)")
+      [ "$xe" != null ] && [ -n "$xe" ] && ! [[ "$xe" < "$t0" ]] && causes+=("a shown comment was edited at $xe, at or after the show ($t0): $url")
+    done <<< "$(printf '%s' "$set_" | jq -c '.[]')"
+    for tg in $(printf '%s' "$list" | tr ',' ' '); do
+      printf '%s' "$set_" | jq -e --arg t "$tg" 'any(.[]; .tag == $t)' >/dev/null || causes+=("shown $tg is no longer on the item")
+    done
+    # 3: commits neither the shown text nor a comment it links to names.
+    stext=$( { printf '%s' "$shown" | jq -r .body; printf '%s' "$set_" | jq -r '.[] | select(.linked) | .body'; } | tr '[:upper:]' '[:lower:]')
     for h in $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]' | grep -oE '\b[0-9a-f]{7,40}\b' | grep '[a-f]' | sort -u); do
-      printf '%s' "$stext" | grep -q "${h:0:7}" || causes+=("the body names $h, which the shown text doesn't")
+      printf '%s' "$stext" | grep -q "${h:0:7}" || causes+=("the body names $h, which neither the shown text nor a comment it links to does")
     done
     if [ ${#causes[@]} -gt 0 ]; then
       echo "REFUSED: $repo#$num changed since the owner was shown $(printf '%s' "$shown" | jq -r .html_url):"

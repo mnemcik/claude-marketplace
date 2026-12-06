@@ -62,11 +62,11 @@ Opens window `NAME` in the current tmux session running `claude --agent pr-workf
 ### pr-owner-post
 
 ```sh
-pr-owner-post show OWNER/REPO NUMBER SHOWN                  # the question, its times, a token
+pr-owner-post show OWNER/REPO NUMBER SHOWN                  # the question, what came after it and what it links to, a token
 pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE
 ```
 
-The only way an agent posts the owner's answer. `post` refuses (exit 2) when anything changed on the item since `show`: a newer comment, review or review comment from a non-bot account, an edit of the shown text or the item's body, a commit the shown text doesn't name, a body that already has those lines. `--ack ID` lets through one newer comment that is itself a post for the owner (the owner's account, the two lines below, never edited). On success it adds `Answers: <question url>` and "Posted for the owner; agreed in session." (or "…said in session.") as the last two lines. It never changes labels.
+The only way an agent posts the owner's answer. For a question in a comment, review or review comment, `show` prints, besides the question, every non-bot comment, review and review comment created on the item after it (`later:`) and every comment the question links to on the same item (`linked:`), and its token lists their ids; show the owner all of it. `post` refuses (exit 2) when anything changed on the item since `show`: a comment, review or review comment from a non-bot account created at or after the show, a comment from before the show that the token doesn't list (or a listed one gone), an edit of the shown text, a shown comment or the item's body, a commit neither the question nor a comment it links to names, a body that already has those lines. A token from an older `show` (no `~` list) is refused: show again. For an answer to the item's body, `show` prints no other comments and comments before the show don't block. `--ack ID` lets through one newer comment that is itself a post for the owner (the owner's account, the two lines below, never edited). On success it adds `Answers: <question url>` and "Posted for the owner; agreed in session." (or "…said in session.") as the last two lines. It never changes labels.
 
 Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Claude Code.
 
