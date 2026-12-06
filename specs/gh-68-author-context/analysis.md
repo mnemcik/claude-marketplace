@@ -4,7 +4,7 @@ created: 2026-12-06
 item: "https://github.com/mnemcik/claude-marketplace/issues/68"
 depth: full
 change_size: M
-verdict: needs clarification
+verdict: partly valid
 ---
 
 # Analysis — an author session's context size
@@ -351,3 +351,10 @@ compaction, planning advice, version) are the owner's.
 ## Q→A log
 
 - 2026-12-06 — draft written; no questions asked yet.
+- 2026-12-06 — the owner agreed decisions 1–8 as recommended
+  (https://github.com/mnemcik/claude-marketplace/issues/68#issuecomment-7465205637).
+- 2026-12-06 — the owner amended the agreement: compaction first, with the hook line and the state on GitHub at every
+  boundary; rotation only as a fallback, with the smallest continuation start; no scheduled thresholds for authors;
+  the same approach considered for the intake and the orchestrator; decisions 6, 7 and 8 stand
+  (https://github.com/mnemcik/claude-marketplace/issues/68#issuecomment-7465258628). The spec ([spec.md](spec.md))
+  follows the amendment; the recommendation above is superseded where they differ.
