@@ -66,12 +66,12 @@ check "value with a newline" 1 "$(run --role author --window a --dir "$tmp/ws" -
 check "bad window name" 1 "$(run --role intake --window 'a b' --dir "$tmp/ws" --orchestrator o >/dev/null; echo $?)" ""
 
 # --continue (#68): an author's fallback continuation; needs --role author and --branch.
-check "no continue line without --continue" 0 0 "$(grep -c '^continue:' "$st/prompts/a-1.md")" "0"
+[ "$(grep -c '^continue:' "$st/prompts/a-1.md")" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: no continue line without --continue"; }
 out=$(unset TMUX; run --role author --window c-1 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --branch gh-5-x --continue); rc=$?
 check "continue: manual mode exits 2" 2 $rc "$out" ""
 check "continue: last line" 0 0 "$(tail -1 "$st/prompts/c-1.md")" "continue: yes"
 check "continue: branch line kept" 0 0 "$(cat "$st/prompts/c-1.md")" "branch: gh-5-x"
-check "continue: one continue line" 0 0 "$(grep -c '^continue:' "$st/prompts/c-1.md")" "1"
+[ "$(grep -c '^continue:' "$st/prompts/c-1.md")" = 1 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: continue: exactly one continue line"; }
 out=$(unset TMUX; run --role author --window c-2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --branch gh-5-y --take-over https://github.com/o/r/pull/2 --continue); rc=$?
 check "continue with take-over: exits 2" 2 $rc "$out" ""
 check "continue with take-over: take-over line" 0 0 "$(cat "$st/prompts/c-2.md")" "take-over: https://github.com/o/r/pull/2"
