@@ -176,7 +176,10 @@ if [ -n "$profile" ]; then
   case "$orch" in "$profile"-?*) ;; *) die "--orchestrator must start with $profile- (profile $profile)" ;; esac
 fi
 pfiles=()
-if [ -d "$profiles_dir" ]; then
+if [ -e "$profiles_dir" ] || [ -L "$profiles_dir" ]; then
+  # A profiles folder that can't be listed would hide its profiles, and with them every check.
+  { [ -d "$profiles_dir" ] && [ -r "$profiles_dir" ] && [ -x "$profiles_dir" ]; } \
+    || die "the profiles folder $profiles_dir isn't a folder you can list"
   for f in "$profiles_dir"/*.json; do [ -e "$f" ] || [ -L "$f" ] && pfiles+=("$f"); done
 fi
 profiled=0; { [ -n "$profile" ] || [ ${#pfiles[@]} -gt 0 ]; } && profiled=1
@@ -214,7 +217,7 @@ check_values='
           (keys[] as $k | select((keys7 | index($k)) == null) | "unknown key \($k)"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
-          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]]"))) | "\($k) has a control character")
+          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character")
         end ),
       (["author_repos","intake_repos"][] as $k | select((.[$k] | type) == "string") | entries($k)[] | select(repo_ok | not) | "bad repo \(.)"),
       (select((.tracker_repo | type) == "string" and (.tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "")) != "") | .tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "") | select(repo_ok | not) | "bad tracker_repo \(.)")
@@ -308,24 +311,43 @@ if [ "$profiled" = 1 ]; then
     [ "$n" = "$profile" ] && continue
     read_profile "$f"; others+=("profile $n"$'\t'"$VALUES")
   done
-  # The user scope's values (only read here, so a start with no profile is as in 0.12.0).
+  # The user scope's values (only read here, so a start with no profile is as in 0.12.0):
+  # the plugin id's entry and every other pr-workflow@* entry, so a wrong --plugin-id
+  # can't empty this side. Lines "<id>\t<intake>\t<tracker>".
+  ulines=$'\t\t'
   if [ -e "$user_settings" ]; then
-    uout=$(jq -r -s --arg id "$plugin_id" --argjson user true "if length > 1 then \"ERR\tnot one JSON object\" else ((.[0] // {}).pluginConfigs[\$id].options // {}) | $check_values end" "$user_settings" 2>/dev/null) \
+    ulines=$(jq -r -s --arg id "$plugin_id" --argjson user true "
+      if length > 1 then \"\tERR\tnot one JSON object\" else
+        ((.[0] // {}).pluginConfigs // {}) as \$pc |
+        if (\$pc | type) != \"object\" then \"\tERR\tpluginConfigs isn't an object\" else
+          ([\$id] + (\$pc | keys | map(select(startswith(\"pr-workflow@\"))))) | unique[] as \$k |
+          \$k + \"\t\" + ((\$pc[\$k].options // {}) | $check_values)
+        end
+      end" "$user_settings" 2>/dev/null) \
       || die "user settings: can't read $user_settings (not valid JSON, or not the shape Claude Code writes)"
-  else
-    uout=$'\t'
   fi
-  case "$uout" in ERR$'\t'*) die "user settings: ${uout#ERR$'\t'}" ;; esac
-  if [ -n "$profile" ]; then others+=("user settings"$'\t'"$uout"); else own=$uout; fi
-  own_in=${own%%$'\t'*}; own_tr=${own#*$'\t'}
-  for o in ${others[@]+"${others[@]}"}; do
-    oname=${o%%$'\t'*}; rest=${o#*$'\t'}; o_in=${rest%%$'\t'*}; o_tr=${rest#*$'\t'}
-    old_ifs=$IFS; IFS=,
-    for r in $own_in; do
-      for q in $o_in; do [ "$r" = "$q" ] && { IFS=$old_ifs; die "intake repo $r is also in $oname"; }; done
+  uvals=()
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    uid_k=${l%%$'\t'*}; uv=${l#*$'\t'}
+    case "$uv" in ERR$'\t'*) die "user settings${uid_k:+ ($uid_k)}: ${uv#ERR$'\t'}" ;; esac
+    uvals+=("user settings${uid_k:+ ($uid_k)}"$'\t'"$uv")
+  done <<< "$ulines"
+  [ ${#uvals[@]} -gt 0 ] || uvals=("user settings"$'\t\t')
+  # Profiled: the user scope is one more "other". Unprofiled: each user-scope entry is "own".
+  owns=()
+  if [ -n "$profile" ]; then owns=("profile $profile"$'\t'"$own"); others+=("${uvals[@]}"); else owns=("${uvals[@]}"); fi
+  for w in "${owns[@]}"; do
+    rest=${w#*$'\t'}; own_in=${rest%%$'\t'*}; own_tr=${rest#*$'\t'}
+    for o in ${others[@]+"${others[@]}"}; do
+      oname=${o%%$'\t'*}; rest=${o#*$'\t'}; o_in=${rest%%$'\t'*}; o_tr=${rest#*$'\t'}
+      old_ifs=$IFS; IFS=,
+      for r in $own_in; do
+        for q in $o_in; do [ "$r" = "$q" ] && { IFS=$old_ifs; die "intake repo $r is also in $oname"; }; done
+      done
+      IFS=$old_ifs
+      [ -n "$own_tr" ] && [ "$own_tr" = "$o_tr" ] && die "tracker repo $own_tr is also $oname's tracker"
     done
-    IFS=$old_ifs
-    [ -n "$own_tr" ] && [ "$own_tr" = "$o_tr" ] && die "tracker repo $own_tr is also $oname's tracker"
   done
   if [ -n "$profile" ]; then
     pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo} + {profile: $p}') \

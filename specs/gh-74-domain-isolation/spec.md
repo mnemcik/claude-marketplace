@@ -90,7 +90,9 @@ makes every role session stop at the start-time check (section 5), which fails s
 
    `author_repos` aren't compared: an author repo in two domains is allowed (the author rules carry no standing
    authorisation). Every profile it reads is checked as in 2.2; a bad one refuses the start, naming it. Only
-   the user settings file is read: managed settings are out of scope (README says so). With a profile present and no
+   the user settings file is read: managed settings are out of scope (README says so). From it, the plugin id's entry
+   and every other `pr-workflow@*` entry of `pluginConfigs` count (from the intake's review), so a wrong `--plugin-id`
+   can't hide the user scope's values. With a profile present and no
    plugin id (2.3), an unprofiled start refuses too; with no profile, nothing here runs.
 3. **Order.** All checks, including the duplicate-window check in full mode, run before any file is written. Then
    `mkdir -p <state>/prompts`, then the settings JSON is built (the deny rules use both folders as resolved now; both
@@ -113,7 +115,7 @@ the same words in all three (between `<!-- profile-check -->` markers):
 > Once, at the start of this session and before its first GitHub call (not again after a compaction), compare three values: the **last** `profile:` line of this session's first message (none:
 > empty), `${user_config.profile}`, and `printenv PR_WORKFLOW_PROFILE` (unset: empty). If they aren't all equal, stop:
 > say which values differ, and do nothing else until the owner restarts the session. If all three are empty, this run
-> uses the user-scope settings, as before.
+> uses the user-scope settings, as before. A subagent carries no role and skips this check.
 
 A subagent never carries a role (`pr-orchestrator/SKILL.md:76`, "never as a delegated subagent") and never runs
 the check. After a compaction it isn't run again. After `/clear` the first message is gone (and with it the role's
