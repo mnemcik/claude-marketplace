@@ -352,7 +352,7 @@ bad() { # label expected-substring
 bad "missing profile" "no file"
 mkprof z "$A"; mv "$P/z.json" "$tmp/zreal.json"; ln -s "$tmp/zreal.json" "$P/z.json"; bad "link" "is a link"
 mkprof z "$A"; chmod 620 "$P/z.json"; bad "group-writable" "writable by group or others; fix: chmod go-w '$P/z.json'"
-mkprof z "$A"; chmod 602 "$P/z.json"; bad "world-writable" "writable by group or others"
+mkprof z "$A"; chmod 602 "$P/z.json"; bad "world-writable" "writable by group or others; fix: chmod go-w '$P/z.json'"
 mkprof z "$A"; chmod 770 "$P"; bad "group-writable folder" "writable by group or others; fix: chmod go-w '$P'"; chmod 700 "$P"
 mkprof z 'not json'; bad "not JSON" "isn't valid JSON"
 mkprof z '[1]'; bad "not an object" "not a JSON object"
