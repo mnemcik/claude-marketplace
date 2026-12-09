@@ -24,7 +24,7 @@ a run whose values didn't arrive.
   `b-orchestrator` would be `a-b-orchestrator`, profile `a-b`'s orchestrator).
 - **The seven options:** `author_repos`, `intake_repos`, `gate_status`, `standing_merge`, `standing_triage`,
   `bot_logins`, `tracker_repo` (`plugin.json` `userConfig`).
-- **Resolved tracker:** `tracker_repo` if non-empty, else the first non-empty entry of `intake_repos`, else empty
+- **Resolved tracker:** `tracker_repo` if non-empty, else the first non-empty entry of `intake_repos` (an empty entry isn't a repo; `:43` reads the same), else empty
   (`pr-orchestrator/SKILL.md:43`).
 - **User scope values:** `.pluginConfigs["<plugin id>"].options` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`
   (missing file, key or option: the option's default). Read only when the overlap check (3.2) runs; then a file that
@@ -221,7 +221,7 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
     - a session started without the `pluginConfigs` block, or with a project `.claude/settings.json` in `--dir`
       naming `pluginConfigs` values, runs on the profile's (or stops at the Profile check), never on the project's;
     - a session whose preamble adds `profile:` while unprofiled stops at the Profile check before any GitHub call;
-    - a profiled session that reloads its skill after `/clear` stops at the Profile check.
+    - a profiled session that reloads its skill after `/clear` with no `profile:` line stops at the Profile check.
 
 ## Out of scope
 
@@ -244,3 +244,19 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
 | S5 | Start-time check | one shared "Profile check" block in the three skills, comparing the last `profile:` line, `${user_config.profile}` and `PR_WORKFLOW_PROFILE` |
 | S6 | Version and #8 | `pr-workflow` 0.13.0, not breaking; when the PR opens, the author comments on #8 that its "keeps running unchanged" is superseded by practice and points #45 at this design and trust rule (decision 6) |
 | S7 | Additions beyond the analysis | a tracker in another domain's `intake_repos` is refused; `author_repos` aren't compared; repos compared case-insensitively; deny rules on unprofiled starts while a profile exists; an unprofiled start with a profile present and no plugin id refuses; the `XDG_CONFIG_HOME` / `CLAUDE_CONFIG_DIR` redirect named as a residual, not closed; profiled runs only under an orchestrator |
+
+## Review
+
+Independent review (`independent-review`, doc-reviewer: builder check, claim check, missed option, hidden constraints,
+governing rules and faithfulness to the analysis), 2026-12-09:
+
+- **Round 1** @ spec `7277134`, plan `0abfbc1`: 0 blocker, 6 should-fix, 6 nits, 5 builder questions → all fixed
+  (literal `DONE` names; a tracker in another domain's intake repos; the folder-redirect residual named; the
+  analysis's dropped criteria restored; when the Profile check runs; no profiled run without an orchestrator, out of
+  scope; additions listed as S7).
+- **Round 2** @ `352050f` / `e324be3` (delta): 1 should-fix (user settings read only when the overlap check runs),
+  4 nits → fixed.
+- **Round 3** @ `0464e92` / `171ad4f` (delta): 1 should-fix (`/clear` prose against the quoted block), 2 nits → fixed.
+- **Round 4** @ `f4a1d65` (delta): **clean**; 2 nits fixed after the round (wording only, no re-review).
+- Not verified: whether `--settings` `pluginConfigs` and the process environment persist across `/clear` (criterion
+  13 checks it); how messaging resolves two sessions of the same name.
