@@ -76,17 +76,17 @@ A `PreToolUse` hook given in `--settings` that returns `permissionDecision: "den
 ### Recommended — a hook that turns `sed` reads of the plugin's own files into the Read tool, exact paths in the skills, and a README note
 
 - **Hook (the structural part):** a second `PreToolUse` entry on Bash in `hooks/hooks.json` with `if: "Bash(sed *)"`, and a new script.
-  - **What it denies:** a subcommand whose first word is `sed` (optionally after `VAR=value` prefixes) and one of whose file arguments names a path containing `/plugins/cache/<any>/pr-workflow/` (any version, through a link or not). The script finds subcommands in the command text after removing quoted strings (`'…'`, `"…"`) and heredoc bodies, then splitting at `;`, `&`, `|`, newlines, `(`, `$(` and backticks. So it doesn't rely on the `if` filter: the hooks docs call `if` best-effort and run the hook anyway when Claude Code can't split the command. A path given only as input redirection (`sed … < path`) isn't a file argument; that form passed in the probes.
+  - **What it denies:** a subcommand whose first word is `sed` (optionally after `VAR=value` prefixes) and one of whose file arguments names a path containing `/plugins/cache/<any>/pr-workflow/` (any version, through a link or not). The script first removes heredoc bodies (`<<`, `<<-`, quoted or bare delimiter), then splits the rest into shell words: quotes are taken off a word, not deleted, so a quoted path (`"$HOME/…/SKILL.md"`) is still one argument, and only unquoted `;`, `&`, `|`, newlines, `(`, `$(` and backticks end a subcommand. A `$(…)` or backtick inside double quotes stays quoted text (bash would run it; the hook doesn't look there, and Claude Code's own check still applies). So it doesn't rely on the `if` filter: the hooks docs call `if` best-effort and run the hook anyway when Claude Code can't split the command. A path given only as input redirection (`sed … < path`) isn't a file argument; that form passed in the probes.
   - **Why `sed` only:** it is the one read command Claude Code checks as a write (Current state 3). `cat`, `head`, `grep` and `awk` passed through the link in `auto` mode, so denying them would only add a failed call.
-  - **What passes:** everything else. `sed` inside a message body (a `gh … --body` text that quotes a `sed` command in backticks, a `git commit` heredoc) is quoted text, removed before matching. A `sed` on a repo file followed by `cat <cache path>` passes too: the path isn't that `sed`'s argument. `ls`/`diff` of the cache and running `bin/` commands (`pr-watch`, `pr-session`, `pr-owner-post`, or by full cache path) aren't `sed`.
+  - **What passes:** everything else. `sed` inside a message body (a `gh … --body` text that quotes a `sed` command in backticks, a `git commit` heredoc) is part of a quoted word of a `gh` or `git` subcommand, or a removed heredoc body, so never a `sed` subcommand. A `sed` on a repo file followed by `cat <cache path>` passes too: the path isn't that `sed`'s argument. `ls`/`diff` of the cache and running `bin/` commands (`pr-watch`, `pr-session`, `pr-owner-post`, or by full cache path) aren't `sed`.
   - **Every time, not once:** unlike `pr-guard.sh`'s reminder, a retry of the same `sed` would stop at the same dialog, so the hook denies each one. Its reason says to use the Read tool on the same path. It never returns "allow" and fails open on any error. A deny reaches the session as a tool error at once, so the cost is one call; nobody waits.
   - **Where it runs:** every session with the plugin enabled, role sessions, subagents and the owner's own sessions included. In each, the denied call would otherwise have asked.
 - **Skill text:** the cross-references (Current state 1) name the file by exact path for the Read tool, `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md` and so on, plus one sentence in each role skill: read the plugin's files (the other role skills, the README, your own skill) with the Read tool, never through a shell command. In `default` mode that Read still asks, as every read outside the working directories does (Current state 2); the sentence promises nothing more.
 - **README:** one note in "Separate domains" (which already sends readers to a second config folder): with a plugin cache linked between config folders, a `sed` of the plugin's files stops at a dialog in every mode; install the plugin in each config folder, or use the Read tool.
 - **Why:** the incident was a habit (a `sed` range). A rule in the skill alone fails on the turn it is needed. The hook catches it before the dialog.
-- **Cost:** about 40 lines of shell, one `hooks.json` entry, the path edits and three sentences in the skills, one README note, tests in `tests/test-hooks.sh`. Size S.
+- **Cost:** about 60–80 lines of shell, one `hooks.json` entry, the path edits and three sentences in the skills, one README note, tests in `tests/test-hooks.sh`. Size S.
 - **Version:** 0.14.0. A hook that denies is new behaviour, not a doc fix.
-- **Rabbit holes:** parsing shell (redirects, `$(…)`, variables). Match text, as `pr-guard.sh` does. A command that hides the path gets past the hook; Claude Code's own check then applies, so nothing is worse than today. Don't try to allow anything, and don't widen the match to other commands without evidence that they ask.
+- **Rabbit holes:** parsing shell beyond the splitting above (variable expansion, redirects other than `<`, the inside of `$(…)` in quotes). A command that hides the path (a variable holding it, `eval`) gets past the hook; Claude Code's own check then applies, so nothing is worse than today. Don't try to allow anything, and don't widen the match to other commands without evidence that they ask.
 
 ### Alternative — skill text and README only (runner-up)
 
@@ -110,7 +110,7 @@ The owner keeps answering dialogs when he sees them, and each workspace keeps it
 
 ## Acceptance criteria
 
-1. WHEN a session with the plugin enabled runs a Bash command with a `sed` subcommand (as defined above, also after `cd … &&` or a `VAR=` prefix) whose file argument names a path containing `/plugins/cache/<any>/pr-workflow/`, through a linked config folder or not, THEN the hook denies it, every time, with a reason that names the Read tool and the path, and no permission dialog appears.
+1. WHEN a session with the plugin enabled runs a Bash command with a `sed` subcommand (as defined above, also after `cd … &&` or a `VAR=` prefix) whose file argument names a path containing `/plugins/cache/<any>/pr-workflow/`, unquoted, single-quoted or double-quoted, through a linked config folder or not, THEN the hook denies it, every time, with a reason that names the Read tool and the path, and no permission dialog appears.
 2. WHEN the command runs one of the plugin's `bin/` commands, or `cat`/`ls`/`diff` on a cache path, THEN the hook lets it through.
 3. WHEN `sed` or a cache path appears only inside quoted text or a heredoc body (a `gh issue comment --body` text that quotes a `sed -n` of a cache path in backticks, a `git commit -F -` heredoc body), or the path belongs to another subcommand (`sed -n 1p README.md; cat <cache path>`), or is only `sed`'s input redirection, THEN the hook lets it through. The tests feed the script directly, without the `if` filter.
 4. WHEN `sed` names no pr-workflow cache path (a repo file, another plugin's cache), THEN the hook lets it through.
@@ -131,7 +131,7 @@ The owner keeps answering dialogs when he sees them, and each workspace keeps it
 | # | Decision | Recommended answer | Status |
 |---|---|---|---|
 | 1 | Which option | The hook that denies `sed` on pr-workflow's cache files with a Read-tool reason, plus exact `${CLAUDE_SKILL_DIR}` paths and one sentence per role skill, and the README note | open |
-| 2 | Hook scope, and whether `default`-mode role sessions are in scope | `sed` at command position on a pr-workflow cache path, denied every time; `default` mode out of scope (every read outside the working directories asks there, by design), so no shared-skill restructure | open |
+| 2 | Hook scope, and whether `default`-mode role sessions are in scope | a `sed` subcommand with a pr-workflow cache path as a file argument, denied every time; `default` mode out of scope (every read outside the working directories asks there, by design), so no shared-skill restructure | open |
 | 3 | Version | `pr-workflow` 0.14.0 (new hook behaviour), not breaking | open |
 | 4 | Whether to report the dialog's wording upstream (a read-only `sed -n` called an "edit of a sensitive file") | Yes, as Claude Code feedback by the owner; not part of this change | open |
 
@@ -150,6 +150,12 @@ The owner keeps answering dialogs when he sees them, and each workspace keeps it
 - Builder questions: 2, answered in the text (outside quotes and heredocs; the path must be that `sed`'s argument).
 - Verified true: regressions 1–5 resolved; docs quotes match.
 - Not verified: whether `${CLAUDE_SKILL_DIR}` is substituted in a plugin skill's body text in practice (documented, not run).
+
+**Review 3** — this analysis @ `1675fbb` (delta from `2e7ec41`) · 2026-12-09
+- Reviewers: doc-reviewer (delta, regression check)
+- Findings: 0 blocker, 2 should-fix, 3 nit → fixed: quotes taken off words instead of deleting quoted text (a quoted path stays an argument; criterion 1 covers quoted paths); the rabbit-holes bullet no longer points to `pr-guard.sh`'s quote-blind match; nits: heredocs removed before quotes, decision 2 wording, cost 60–80 lines. Dropped in validation: none.
+- Builder questions: 2, answered in the text (a quoted file argument counts; `$(…)`/backticks inside double quotes stay quoted text, an accepted false negative).
+- Verified true: regressions 1–3 of round 2 resolved; run i reading; no private details.
 
 ## Verdict
 
