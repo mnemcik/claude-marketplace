@@ -61,5 +61,27 @@ done
 section "$here/README.md" "### pr-session" | grep -q '\[--continue\]' && ok || no "README pr-session usage lacks --continue"
 section "$here/README.md" "### pr-session" | grep -q 'the owner starts that next author by hand and tells it, in its window' && ok || no "README lacks the hand-started continuation sentence"
 
+# Profiles (#74).
+pblock() { awk '/<!-- profile-check -->/{on=1} on{print} /<!-- \/profile-check -->/{on=0}' "$1"; }
+pref=$(pblock "$po")
+[ -n "$pref" ] && ok || no "pr-orchestrator has no Profile check block"
+for f in "$pa" "$pi"; do [ "$(pblock "$f")" = "$pref" ] && ok || no "Profile check block in $(basename "$(dirname "$f")") differs from pr-orchestrator's"; done
+printf '%s' "$pref" | grep -qF '${user_config.profile}' && ok || no "Profile check doesn't read \${user_config.profile}"
+printf '%s' "$pref" | grep -qF 'printenv PR_WORKFLOW_PROFILE' && ok || no "Profile check doesn't read PR_WORKFLOW_PROFILE"
+[ "$(jq -r '.userConfig.profile.type' "$pj")" = string ] && ok || no "profile option is not a string"
+[ "$(jq -r '.userConfig.profile.default' "$pj")" = "" ] && ok || no "profile default is not empty"
+[ "$(jq -r '.userConfig | keys_unsorted | last' "$pj")" = profile ] && ok || no "profile is not the last option"
+section "$po" "## 8. Starting sessions" | grep -qF 'add `--profile <p>` to every `pr-session` call' && ok || no "pr-orchestrator section 8 lacks --profile"
+grep -qF 'A window named `intake` (with a profile: `<p>-intake`)' "$po" && ok || no "pr-orchestrator intake detection lacks <p>-intake"
+grep -qF "whose \`orchestrator:\` line equals its \`window:\` line" "$po" && ok || no "pr-orchestrator lacks the self-naming first start"
+for f in "$pa" "$pi" "$po"; do grep -qF 'pr-workflow/profiles/' "$f" && ok || no "$(basename "$(dirname "$f")") settings rule lacks the profiles folder"; done
+for t in "waits for that session's \`DONE orchestrator\`" "signal \`DONE orchestrator\` (a message" "predecessor's \`DONE orchestrator\`" "signalled \`DONE intake\`," "sends \`DONE orchestrator\` (its window name)"; do
+  grep -qF "$t" "$po" && no "pr-orchestrator still has the literal: $t" || ok
+done
+grep -qF 'DONE intake`, "Under an orchestrator"' "$pi" && no "pr-intake still has the literal DONE intake" || ok
+section "$here/README.md" "### pr-session" | grep -q '\[--profile NAME\]' && ok || no "README pr-session usage lacks --profile"
+grep -q '^### Separate domains' "$here/README.md" && ok || no "README has no Separate domains section"
+section "$here/README.md" "## Settings" | grep -q '^| `profile` |' && ok || no "README Settings table has no profile row"
+
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
