@@ -2,7 +2,7 @@
 
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/74
 - **Analysis:** [analysis.md](analysis.md) (evidence, the `--settings` probes, alternatives; not repeated here)
-- **Owner's decisions:** analysis decisions 1–6, to be agreed on the issue together with this spec (S1–S6 below)
+- **Owner's decisions:** analysis decisions 1–6, to be agreed on the issue together with this spec (S1–S7 below)
 - **Size:** L by triage, M by the analysis (one PR)
 - **Status:** proposed, waiting on the owner's agreement
 
@@ -19,14 +19,16 @@ a run whose values didn't arrive.
 ## Terms
 
 - **Profile:** a JSON file `<profiles>/<name>.json`, where `<profiles>` is
-  `${XDG_CONFIG_HOME:-$HOME/.config}/pr-workflow/profiles`. `<name>` matches `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$` (no
-  dot, so no `..` and no clash with the window-name separator rules).
+  `${XDG_CONFIG_HOME:-$HOME/.config}/pr-workflow/profiles`. `<name>` matches `^[A-Za-z0-9][A-Za-z0-9_]{0,31}$`: no
+  dot (no `..`) and no `-`, so a qualified name `<name>-…` has one reading (with `-` allowed, profile `a`'s author
+  `b-orchestrator` would be `a-b-orchestrator`, profile `a-b`'s orchestrator).
 - **The seven options:** `author_repos`, `intake_repos`, `gate_status`, `standing_merge`, `standing_triage`,
   `bot_logins`, `tracker_repo` (`plugin.json` `userConfig`).
 - **Resolved tracker:** `tracker_repo` if non-empty, else the first entry of `intake_repos`, else empty
   (`pr-orchestrator/SKILL.md:43`).
 - **User scope values:** `.pluginConfigs["<plugin id>"].options` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`
-  (missing file, key or option: the option's default).
+  (missing file, key or option: the option's default). A file that doesn't parse, or a repo-list or tracker value
+  that fails the checks of 2.2, refuses the start, naming `user settings`.
 - **Plugin id:** `pr-workflow@<marketplace>` (section 2.3).
 - **Profiled start:** a `pr-session` call with `--profile`. **Profiled session:** one started that way.
 
@@ -42,15 +44,15 @@ makes every role session stop at the start-time check (section 5), which fails s
 
 1. **Arguments.** New flags `--profile NAME` and `--plugin-id ID` (`ID` matching `^pr-workflow@[A-Za-z0-9._-]+$`).
    Both are checked with the other values (control characters, `need`).
-2. **The profile file.** `<profiles>/<name>.json` must exist, be a regular file (not a link), not be writable by group
-   or others (nor its folder), parse as a JSON object, and hold **exactly** the seven keys: the repo lists,
+2. **The profile file.** `<profiles>/<name>.json` must exist, be a regular file (not a link), and neither it nor the
+   `<profiles>` folder itself (not its parents) may be writable by group or others; it must parse as a JSON object and hold **exactly** the seven keys: the repo lists,
    `gate_status` and `tracker_repo` strings, `standing_merge` and `standing_triage` booleans. Each repo-list entry
    (comma-separated, spaces around it trimmed) and a non-empty `tracker_repo` match `^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`.
    A missing key, an extra key (including `profile`), a wrong type or a bad entry is refused, naming the key.
 3. **Plugin id.** `--plugin-id`, else derived from the path `pr-session` runs from: its folder is `bin`, whose parent
    is a version folder, whose parent is `pr-workflow`, whose parent's name is the marketplace (the cache layout
    `…/plugins/cache/<marketplace>/pr-workflow/<version>/bin`). Needed for a profiled start and for the overlap check
-   (2.6); when it is needed and neither gives one, refuse: `can't tell the plugin id; pass --plugin-id`.
+   (3.2); when it is needed and neither gives one, refuse: `can't tell the plugin id; pass --plugin-id`.
 4. **Settings.** The settings JSON gains
    `pluginConfigs: {"<plugin id>": {"options": {<the seven values>, "profile": "<name>"}}}`, always all eight keys
    (the flag merges per key, analysis Current state 2), and two deny rules (section 6).
@@ -70,11 +72,21 @@ makes every role session stop at the start-time check (section 5), which fails s
    - a profiled start: every other profile in `<profiles>` and the user scope values;
    - an unprofiled start: every profile (its own values are the user scope values).
 
-   It refuses when the two `intake_repos` sets share a repo (non-empty sets only; compared case-insensitively), or the
-   two resolved trackers are the same repo (an empty one skipped), naming the source (`profile <p>` or `user
-   settings`) and the repo. Every profile it reads is checked as in 2.2; a bad one refuses the start, naming it. Only
-   the user settings file is read: managed settings are out of scope (README says so).
-3. **Order.** All checks, including the duplicate-window check in full mode, run before any file is written.
+   It refuses, naming the source (`profile <p>` or `user
+   settings`) and the repo, when (repos compared case-insensitively; empty values skipped):
+   - the two `intake_repos` sets share a repo;
+   - the two resolved trackers are the same repo;
+   - either side's resolved tracker is in the other side's `intake_repos` (else the other domain's orchestrator
+     sweeps its tracker's questions and its intake triages the tracker issue, `pr-orchestrator:15`, `:48`; an
+     addition to the analysis).
+
+   `author_repos` aren't compared: an author repo in two domains is allowed (the author rules carry no standing
+   authorisation). Every profile it reads is checked as in 2.2; a bad one refuses the start, naming it. Only
+   the user settings file is read: managed settings are out of scope (README says so). With a profile present and no
+   plugin id (2.3), an unprofiled start refuses too; with no profile, nothing here runs.
+3. **Order.** All checks, including the duplicate-window check in full mode, run before any file is written. Then
+   `mkdir -p <state>/prompts`, then the settings JSON is built (the deny rules use the folders as resolved now; a
+   `<profiles>` folder that doesn't exist is written as given, made absolute), then the per-start folder (4).
 
 ### 4. Per-start files (#33)
 
@@ -90,12 +102,12 @@ caller's umask, as today.
 Each role skill (`pr-author`, `pr-intake`, `pr-orchestrator`) gets one short section near its top, "Profile check",
 the same words in all three (between `<!-- profile-check -->` markers):
 
-> Before any GitHub call, compare three values: the **last** `profile:` line of this session's first message (none:
+> Once, at the start of this session and before its first GitHub call (not again after a compaction), compare three values: the **last** `profile:` line of this session's first message (none:
 > empty), `${user_config.profile}`, and `printenv PR_WORKFLOW_PROFILE` (unset: empty). If they aren't all equal, stop:
 > say which values differ, and do nothing else until the owner restarts the session. If all three are empty, this run
 > uses the user-scope settings, as before.
 
-So a Claude Code release that stops honouring `pluginConfigs` in `--settings` stops profiled runs instead of running
+A subagent never carries a role (`README.md:14`) and never runs the check. So a Claude Code release that stops honouring `pluginConfigs` in `--settings` stops profiled runs instead of running
 them on user-scope values; a preamble's own `profile:` line can only cause a stop.
 
 ### 6. Settings rule
@@ -106,6 +118,11 @@ them on user-scope values; a preamble's own `profile:` line can only cause a sto
   when the folder exists. Claude Code applies `Edit` rules to every built-in editing tool and to Bash redirects it can
   analyse (https://code.claude.com/docs/en/permissions.md); a script or `env -u` can still get past them (analysis,
   Hidden constraints).
+- **Residual named in the README:** a profiled session's Bash can also point `pr-session` at a folder it wrote itself
+  (`XDG_CONFIG_HOME=<dir> pr-session --profile <p> …`, or another `CLAUDE_CONFIG_DIR` to skip the overlap check). That
+  supplies values, not only drops them; it is the same class as the analysis's shell residual (a session's shell can
+  write the profiles folder outright), so it is named, not closed. Closing it would need the profile carried
+  somewhere no session's shell can write, which this plugin doesn't have.
 - The settings bullets (`pr-author:63`, `pr-intake:180`, `pr-orchestrator:10`) and README "Settings" also name the
   profiles folder and `pr-session`'s state folder as the owner's.
 
@@ -113,13 +130,15 @@ them on user-scope values; a preamble's own `profile:` line can only cause a sto
 
 In `pr-orchestrator`, where `${user_config.profile}` is non-empty (call it `<p>`):
 
-- **Cold start (section 3):** a first message whose `orchestrator:` line names this session itself is a first start,
-  not a successor (`:31`). Step 1's expected name is `<p>-orchestrator` (a successor `<p>-orchestrator-<n>`), started
+- **Cold start (section 3):** a first message whose `orchestrator:` line equals its `window:` line is a first start,
+  not a successor (`:31`; "waits for that session's `DONE orchestrator`" becomes "its `DONE <its window>`"). Step 1's expected name is `<p>-orchestrator` (a successor `<p>-orchestrator-<n>`), started
   with the README's `pr-session` command, not the bare `claude` one.
 - **Intake detection (`:35`):** a window named `<p>-intake` (not `intake`).
 - **Starting sessions (section 8):** every `pr-session` call adds `--profile <p>`; windows are `<p>-intake`,
   `<p>-<name>` for authors, `<p>-orchestrator-<n>` for a successor; `--orchestrator` is this session's name.
-- **Signals:** `DONE <its window>` as today; it already names the window (`:72`), which is now `<p>-orchestrator`.
+- **Literal names:** every `DONE orchestrator` and `DONE intake` (`pr-orchestrator:31`, `:72`, `:92`, `:93`, `:94`;
+  `pr-intake:147`) becomes `DONE <window>` with the window named (`orchestrator` / `intake`, or `<p>-orchestrator…` /
+  `<p>-intake` in a profiled run), so a profiled session sends and waits for its own name.
 
 Without a profile, every name is as in 0.12.0. `pr-intake:162` ("`<window>` is this session's `window:` line
 (`intake`)") becomes "(`intake`, or `<profile>-intake` in a profiled run)".
@@ -152,15 +171,17 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
 
 1. WHEN profiles `a` and `b` differ in all seven values and `pr-session --profile a` starts, THEN the settings JSON
    holds `pluginConfigs["pr-workflow@m"].options` equal to `a`'s seven values plus `profile: "a"`, the launcher
-   exports `PR_WORKFLOW_PROFILE=a`, and the prompt has `profile: a` after `orchestrator:`.
+   exports `PR_WORKFLOW_PROFILE=a`, the prompt has `profile: a` after `orchestrator:`, and `permissions.deny` holds
+   `Edit(//<profiles>/**)` and `Edit(//<state>/**)` with the resolved absolute paths.
 2. WHEN started in manual mode, THEN the printed command sets `PR_WORKFLOW_PROFILE=a` and reads its own folder's
    `prompt.md`.
 3. WHEN profile `a` is missing, a link, group- or world-writable, not JSON, lacks a key, has an extra key, has a wrong
-   type or a bad repo entry, or resolves to an empty tracker, THEN exit 1 naming the cause, nothing written or printed.
+   type or a bad repo entry, or resolves to an empty tracker, or the name has a `-` or `.`, THEN exit 1 naming the cause, nothing written or printed.
 4. WHEN `--window` or `--orchestrator` doesn't start with `a-`, THEN exit 1.
 5. WHEN `a`'s `intake_repos` share a repo with `b`'s or with the user scope's, or its resolved tracker is `b`'s or the
-   user scope's, THEN exit 1 naming `profile b` or `user settings` and the repo; WHEN the shared tracker is empty,
-   THEN no refusal.
+   user scope's, or its resolved tracker is in `b`'s `intake_repos` (or `b`'s in `a`'s), THEN exit 1 naming
+   `profile b` or `user settings` and the repo; WHEN the shared tracker is empty, or only `author_repos` overlap,
+   THEN no refusal. WHEN the user settings file doesn't parse, THEN exit 1 naming `user settings`.
 6. WHEN a profile exists and an unprofiled start's user-scope `intake_repos` or resolved tracker overlap it, THEN exit
    1 naming the profile and repo; WHEN they don't, THEN it starts, and its settings carry the deny rules but no
    `pluginConfigs`.
@@ -174,28 +195,46 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
     still reads the first prompt (closes #33).
 11. WHEN no profile exists and no `--profile` is given, THEN the settings JSON, the prompt's lines and the launcher
     are as in 0.12.0 apart from the files' folder; `test-hooks.sh` passes unchanged.
+14. WHEN the workspace preamble has its own `profile: x` line, THEN the prompt's last `profile:` line is
+    `pr-session`'s (its key lines follow the preamble), and the settings JSON is unchanged by it.
+15. WHEN `test-hooks.sh` runs the hook with `CLAUDE_PLUGIN_OPTION_INTAKE_REPOS` set to profile `a`'s repos, THEN a
+    `gh` call with `-R` on a repo only `b` lists is not reminded, and one on an `a` repo is (analysis criterion on the
+    hook, as a stubbed hook input).
 12. `test-skill-text.sh`: the Profile check block is word for word the same in the three skills; `plugin.json` has
     `profile` (string, default empty, last); `pr-orchestrator` names `<p>-intake`, `--profile` in section 8 and the
-    self-naming first start; the three settings bullets name the profiles folder.
-13. Manual check (a real run, recorded in the PR): with two profiles in one tmux session, each orchestrator finds only
-    its own intake, sweeps only its own repos, its children carry its profile, and a session started without the
-    `pluginConfigs` block (or with a preamble adding `profile:` above `pr-session`'s line) stops at the Profile check
-    before any GitHub call.
+    self-naming first start; the three settings bullets name the profiles folder; no `DONE orchestrator` or
+    `DONE intake` literal is left where spec 7 replaces it.
+13. Manual check (a real run on a scratch tmux server and scratch repos, recorded in the PR): with profiles `a` and
+    `b` in one tmux session,
+    - each owner-started orchestrator (`--orchestrator` equal to `--window`) starts at once, as a first start;
+    - each finds only its own intake, and its `needs-owner` sweep, `triage-applied` list and tracker touch only its
+      own repos;
+    - its children carry its profile and qualified windows, and their signals name only their own orchestrator;
+    - its intake reads its own `gate_status`, `standing_merge`, `standing_triage` and `bot_logins`, and its authors
+      see their part 2 rules only in its `author_repos` (read from the loaded skill text);
+    - a session started from the manual-mode command passes the Profile check;
+    - a session started without the `pluginConfigs` block, or with a project `.claude/settings.json` in `--dir`
+      naming `pluginConfigs` values, runs on the profile's (or stops at the Profile check), never on the project's;
+    - a session whose preamble adds `profile:` while unprofiled stops at the Profile check before any GitHub call.
 
 ## Out of scope
 
 - A profile chosen or supplied by a workspace, repo or preamble file (decision 3); GitHub identity in a profile
   (decision 5); managed settings.
+- Profiled sessions without an orchestrator: a stand-alone intake and a hand-started author (`pr-orchestrator:92`,
+  README "Long sessions") stay unprofiled; in a profiled domain every session starts through `pr-session`, which
+  needs `--orchestrator`. A hand-started continuation for a profiled batch is started by its orchestrator.
 - Removing old per-start folders; migrating running sessions (they keep their version until restarted).
 - Asking Claude Code to document `pluginConfigs` in `--settings` (decision 2): the owner's, outside this PR.
 
-## Decisions for the owner (S1–S6)
+## Decisions for the owner (S1–S7)
 
 | # | Decision | Proposed answer |
 |---|---|---|
-| S1 | Profile file: place, name rule, contents | `${XDG_CONFIG_HOME:-$HOME/.config}/pr-workflow/profiles/<name>.json`, name `[A-Za-z0-9][A-Za-z0-9_-]{0,31}`, exactly the seven keys; refused if a link or writable by group or others |
+| S1 | Profile file: place, name rule, contents | `${XDG_CONFIG_HOME:-$HOME/.config}/pr-workflow/profiles/<name>.json`, name `[A-Za-z0-9][A-Za-z0-9_]{0,31}` (no `-`), exactly the seven keys; refused if a link or writable by group or others |
 | S2 | #33 file layout | a `mktemp -d` folder per start (`<state>/prompts/<window>.XXXXXX/`, `prompt.md`, `launcher.sh`), nothing removed |
 | S3 | Plugin id | derived from the cache path, `--plugin-id` overrides, refuse when needed and unknown |
 | S4 | Deny rules on the profiles and state folders | added on profiled starts and on any start while a profile exists; not otherwise, so 0.12.0's settings stay unchanged |
 | S5 | Start-time check | one shared "Profile check" block in the three skills, comparing the last `profile:` line, `${user_config.profile}` and `PR_WORKFLOW_PROFILE` |
 | S6 | Version and #8 | `pr-workflow` 0.13.0, not breaking; when the PR opens, the author comments on #8 that its "keeps running unchanged" is superseded by practice and points #45 at this design and trust rule (decision 6) |
+| S7 | Additions beyond the analysis | a tracker in another domain's `intake_repos` is refused; `author_repos` aren't compared; repos compared case-insensitively; deny rules on unprofiled starts while a profile exists; an unprofiled start with a profile present and no plugin id refuses; the `XDG_CONFIG_HOME` / `CLAUDE_CONFIG_DIR` redirect named as a residual, not closed; profiled runs only under an orchestrator |
