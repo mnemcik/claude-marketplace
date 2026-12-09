@@ -24,7 +24,7 @@ a run whose values didn't arrive.
   `b-orchestrator` would be `a-b-orchestrator`, profile `a-b`'s orchestrator).
 - **The seven options:** `author_repos`, `intake_repos`, `gate_status`, `standing_merge`, `standing_triage`,
   `bot_logins`, `tracker_repo` (`plugin.json` `userConfig`).
-- **Resolved tracker:** `tracker_repo` if non-empty, else the first entry of `intake_repos`, else empty
+- **Resolved tracker:** `tracker_repo` if non-empty, else the first non-empty entry of `intake_repos`, else empty
   (`pr-orchestrator/SKILL.md:43`).
 - **User scope values:** `.pluginConfigs["<plugin id>"].options` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`
   (missing file, key or option: the option's default). Read only when the overlap check (3.2) runs; then a file that
@@ -109,7 +109,9 @@ the same words in all three (between `<!-- profile-check -->` markers):
 > uses the user-scope settings, as before.
 
 A subagent never carries a role (`pr-orchestrator/SKILL.md:76`, "never as a delegated subagent") and never runs
-the check. After `/clear` or a compaction it isn't run again. So a Claude Code release that stops honouring `pluginConfigs` in `--settings` stops profiled runs instead of running
+the check. After a compaction it isn't run again. After `/clear` the first message is gone (and with it the role's
+data), so a profiled session that loads its skill again stops at the check and is restarted; an unprofiled one
+passes, as all three values are empty. So a Claude Code release that stops honouring `pluginConfigs` in `--settings` stops profiled runs instead of running
 them on user-scope values; a preamble's own `profile:` line can only cause a stop.
 
 ### 6. Settings rule
@@ -196,7 +198,8 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
     as a duplicate), THEN each start has its own folder, the refused one writes none, and the first printed command
     still reads the first prompt (closes #33).
 11. WHEN no profile exists and no `--profile` is given, THEN the settings JSON, the prompt's lines and the launcher
-    are as in 0.12.0 apart from the files' folder; `test-hooks.sh` passes unchanged.
+    are as in 0.12.0 apart from the files' folder, even when the user `settings.json` doesn't parse (it isn't read);
+    `test-hooks.sh` passes unchanged.
 14. WHEN the workspace preamble has its own `profile: x` line, THEN the prompt's last `profile:` line is
     `pr-session`'s (its key lines follow the preamble), and the settings JSON is unchanged by it.
 15. WHEN `test-hooks.sh` runs the hook with `CLAUDE_PLUGIN_OPTION_INTAKE_REPOS` set to profile `a`'s repos, THEN a
@@ -217,7 +220,8 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
     - a session started from the manual-mode command passes the Profile check;
     - a session started without the `pluginConfigs` block, or with a project `.claude/settings.json` in `--dir`
       naming `pluginConfigs` values, runs on the profile's (or stops at the Profile check), never on the project's;
-    - a session whose preamble adds `profile:` while unprofiled stops at the Profile check before any GitHub call.
+    - a session whose preamble adds `profile:` while unprofiled stops at the Profile check before any GitHub call;
+    - a profiled session that reloads its skill after `/clear` stops at the Profile check.
 
 ## Out of scope
 
