@@ -54,7 +54,7 @@ makes every role session stop at the start-time check (section 5), which fails s
    A missing key, an extra key (including `profile`), a wrong type or a bad entry is refused, naming the key.
    Hardening from the code review, within this rule (listed in the PR): the folder is resolved once and checked
    where it points; the file and the folder must be owned by the user, and every folder above it by the user or
-   root and not writable by group or others unless sticky (the message names the `chmod`); the profile name must be the file's exact listed name; the file is read once and that copy is both checked and
+   root and not writable by group or others unless sticky (each permission refusal names the `chmod` where the user owns the path); the profile name must be the file's exact listed name; the file is read once and that copy is both checked and
    used; it must hold exactly one JSON value (an empty user settings file is no values); a profiled session runs pr-session from the plugin cache only; a `find` that fails counts as a refusal. From a profiled session,
    `--plugin-id` must equal the id derived from the script's place.
 3. **Plugin id.** `--plugin-id`, else derived from the path `pr-session` runs from: its folder is `bin`, whose parent
@@ -131,8 +131,8 @@ them on user-scope values; a preamble's own `profile:` line can only cause a sto
   Hidden constraints).
 - **Residual named in the README (from the code review):** the folder and file checks read owner and mode bits,
   not ACLs; an ACL granting another account write access isn't seen.
-  A hard link to a profile from outside the profiles folder (only the owner can make one) isn't covered by the deny
-  rules.
+  A hard link to a profile from outside the profiles folder isn't covered by the deny rules (on macOS another
+  account can make one if it can reach the file; the README advises a 700 profiles folder).
 - **Residual named in the README:** a profiled session's Bash can also point `pr-session` at a folder it wrote itself
   (`XDG_CONFIG_HOME=<dir> pr-session --profile <p> …`, or another `CLAUDE_CONFIG_DIR` to skip the overlap check). That
   supplies values, not only drops them; it is the same class as the analysis's shell residual (a session's shell can

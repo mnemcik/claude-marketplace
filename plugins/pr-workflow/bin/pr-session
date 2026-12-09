@@ -232,7 +232,13 @@ check_values='
 # profile between its check and its read.
 uid=$(id -u)
 # chmod_hint PATH: the fix to print, only where the user owns PATH (umask 002 leaves files so).
-chmod_hint() { find_hit "$1" -prune -user "$uid" && printf '; fix: chmod go-w %q' "$1"; return 0; }
+# The path in single quotes, which mean the same in bash and zsh.
+chmod_hint() {
+  local o q
+  o=$(find "$1" -prune -user "$uid" -print 2>/dev/null) && [ -n "$o" ] || return 0
+  q=$(printf '%s' "$1" | sed "s/'/'\\\\''/g")
+  printf "; fix: chmod go-w '%s'" "$q"
+}
 # find_hit FIND-ARGS: true when find prints an entry, or fails (a check that can't run refuses).
 find_hit() { local o; o=$(find "$@" -print 2>/dev/null) || return 0; [ -n "$o" ]; }
 check_profiles_dir() {
