@@ -48,10 +48,15 @@ makes every role session stop at the start-time check (section 5), which fails s
 1. **Arguments.** New flags `--profile NAME` and `--plugin-id ID` (`ID` matching `^pr-workflow@[A-Za-z0-9._-]+$`).
    Both are checked with the other values (control characters, `need`).
 2. **The profile file.** `<profiles>/<name>.json` must exist, be a regular file (not a link), and neither it nor the
-   `<profiles>` folder itself (not its parents) may be writable by group or others; it must parse as a JSON object and hold **exactly** the seven keys: the repo lists,
+   `<profiles>` folder itself may be writable by group or others; it must parse as a JSON object and hold **exactly** the seven keys: the repo lists,
    `gate_status` and `tracker_repo` strings, `standing_merge` and `standing_triage` booleans. Each repo-list entry
    (comma-separated, spaces around it trimmed; an empty entry, as from a trailing comma, is skipped) and a non-empty `tracker_repo` match `^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`.
    A missing key, an extra key (including `profile`), a wrong type or a bad entry is refused, naming the key.
+   Hardening from the code review, within this rule (listed in the PR): the folder is resolved once and checked
+   where it points; the file and the folder must be owned by the user, and every folder above it by the user or
+   root and not writable by group or others unless sticky; the file is read once and that copy is both checked and
+   used; it must hold exactly one JSON value; a `find` that fails counts as a refusal. From a profiled session,
+   `--plugin-id` must equal the id derived from the script's place.
 3. **Plugin id.** `--plugin-id`, else derived from the path `pr-session` runs from: its folder is `bin`, whose parent
    is a version folder, whose parent is `pr-workflow`, whose parent's name is the marketplace (the cache layout
    `…/plugins/cache/<marketplace>/pr-workflow/<version>/bin`). Needed for a profiled start and for the overlap check

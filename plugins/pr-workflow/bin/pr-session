@@ -97,7 +97,7 @@ has_ctl() {
   case "$1" in *[[:cntrl:]]*|*$'\xc2'[$'\x80'-$'\x9f']*|*$'\xe2\x80'[$'\xa8\xa9']*) return 0 ;; esac
   return 1
 }
-for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" "$profile" "$plugin_id" ${adddirs[@]+"${adddirs[@]}"}; do
+for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" "$profile" "$plugin_id" "$state_dir" ${adddirs[@]+"${adddirs[@]}"}; do
   has_ctl "$v" && die "a value contains a control character"
 done
 # The folders the session works in besides --dir: absolute (claude runs in --dir, not
@@ -205,13 +205,17 @@ check_values='
   def repo_ok: test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$");
   def errors:
     if type != "object" then "not a JSON object" else
-      ( if $user then empty else
+      # The user scope gets only the repo-list and tracker checks: the file belongs to
+      # Claude Code, and its other values are not for this script to judge.
+      ( if $user then
+          (["author_repos","intake_repos","tracker_repo"][] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string")
+        else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
-          (keys[] as $k | select((keys7 | index($k)) == null) | "unknown key \($k)")
+          (keys[] as $k | select((keys7 | index($k)) == null) | "unknown key \($k)"),
+          (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
+          (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
+          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]]"))) | "\($k) has a control character")
         end ),
-      (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
-      (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
-      (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]]"))) | "\($k) has a control character"),
       (["author_repos","intake_repos"][] as $k | select((.[$k] | type) == "string") | entries($k)[] | select(repo_ok | not) | "bad repo \(.)"),
       (select((.tracker_repo | type) == "string" and (.tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "")) != "") | .tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "") | select(repo_ok | not) | "bad tracker_repo \(.)")
     end;
@@ -222,16 +226,44 @@ check_values='
     ((.tracker_repo // "") | gsub("^[[:space:]]+|[[:space:]]+$"; "") | ascii_downcase) as $t |
     ($in | join(",")) + "\t" + (if $t != "" then $t else ($in[0] // "") end)
   end'
-# read_profile FILE: checks the file and its values; sets VALUES (normalised) or dies.
+# The profiles folder: resolved once; it must be the user's own and not writable by
+# group or others, and so must every folder above it (owned by the user or root;
+# group- or world-writable only with the sticky bit), so no one else can swap a
+# profile between its check and its read.
+uid=$(id -u)
+# find_hit FIND-ARGS: true when find prints an entry, or fails (a check that can't run refuses).
+find_hit() { local o; o=$(find "$@" -print 2>/dev/null) || return 0; [ -n "$o" ]; }
+check_profiles_dir() {
+  local d
+  resolve "$profiles_dir" || die "can't resolve the profiles folder $profiles_dir"
+  profiles_dir=$RESOLVED
+  find_hit "$profiles_dir" -prune ! -user "$uid" && die "the profiles folder $profiles_dir isn't owned by you"
+  find_hit "$profiles_dir" -prune \( -perm -020 -o -perm -002 \) \
+    && die "the profiles folder $profiles_dir is writable by group or others"
+  d=$(dirname "$profiles_dir")
+  while :; do
+    find_hit "$d" -prune ! -user "$uid" ! -user 0 && die "a folder above the profiles ($d) isn't owned by you or root"
+    find_hit "$d" -prune \( -perm -020 -o -perm -002 \) ! -perm -1000 \
+      && die "a folder above the profiles ($d) is writable by group or others"
+    [ "$d" = / ] && break
+    d=$(dirname "$d")
+  done
+}
+# read_profile FILE: checks the file, reads it once and checks that copy; sets VALUES
+# (normalised) and CONTENT (the copy), or dies.
 read_profile() {
   local f=$1 n out
   n=$(basename "$f" .json)
   profile_name_ok "$n" || die "profile $f: name must match [A-Za-z0-9][A-Za-z0-9_]{0,31}"
   [ -L "$f" ] && die "profile $n: $f is a link"
   [ -f "$f" ] || die "profile $n: no file $f"
-  [ -n "$(find "$f" "$profiles_dir" -prune \( -perm -020 -o -perm -002 \) -print 2>/dev/null)" ] \
+  find_hit "$f" -prune ! -user "$uid" && die "profile $n: $f isn't owned by you"
+  find_hit "$f" -prune \( -perm -020 -o -perm -002 \) \
     && die "profile $n: $f or its folder is writable by group or others"
-  out=$(jq -r --argjson user false "$check_values" "$f" 2>/dev/null) || die "profile $n: $f isn't valid JSON"
+  CONTENT=$(cat -- "$f" && echo .) || die "profile $n: can't read $f"
+  CONTENT=${CONTENT%.}
+  out=$(printf '%s' "$CONTENT" | jq -r -s --argjson user false "if length != 1 then \"ERR\tnot one JSON object\" else (.[0] | $check_values) end" 2>/dev/null) \
+    || die "profile $n: $f isn't valid JSON"
   case "$out" in ERR$'\t'*) die "profile $n: ${out#ERR$'\t'}" ;; esac
   VALUES=$out
 }
@@ -239,22 +271,31 @@ pvalues=""
 if [ "$profiled" = 1 ]; then
   command -v jq >/dev/null 2>&1 || die "jq not found (needed to read profiles)"
   command -v realpath >/dev/null 2>&1 || die "realpath not found (needed for the deny rules)"
+  if [ -n "$inherited" ] && [ -n "$plugin_id" ]; then
+    # From a profiled session, the id is the one this script's place gives, never another.
+    [ "$plugin_id" = "$(derive_plugin_id)" ] || die "a profiled session can't choose --plugin-id"
+  fi
   [ -n "$plugin_id" ] || plugin_id=$(derive_plugin_id) || die "can't tell the plugin id; pass --plugin-id"
+  check_profiles_dir
+  pfiles=()
+  for f in "$profiles_dir"/*.json; do [ -e "$f" ] || [ -L "$f" ] && pfiles+=("$f"); done
   # Own values and every other source: "<name>\t<intake>\t<tracker>" lines.
   others=() own=""
+  own_content=""
   if [ -n "$profile" ]; then
-    read_profile "$profiles_dir/$profile.json"; own=$VALUES
+    read_profile "$profiles_dir/$profile.json"; own=$VALUES; own_content=$CONTENT
     case "$own" in *$'\t') die "profile $profile: no tracker (set tracker_repo or intake_repos)" ;; esac
   fi
   for f in ${pfiles[@]+"${pfiles[@]}"}; do
     n=$(basename "$f" .json)
-    [ "$n" = "$profile" ] && continue
+    # Its own file by identity, not by name (a case-insensitive filesystem has A.json = a.json).
+    [ -n "$profile" ] && [ "$f" -ef "$profiles_dir/$profile.json" ] && continue
     read_profile "$f"; others+=("profile $n"$'\t'"$VALUES")
   done
   # The user scope's values (only read here, so a start with no profile is as in 0.12.0).
   if [ -e "$user_settings" ]; then
-    uout=$(jq -r --arg id "$plugin_id" --argjson user true "(.pluginConfigs[\$id].options // {}) | $check_values" "$user_settings" 2>/dev/null) \
-      || die "user settings: $user_settings isn't valid JSON"
+    uout=$(jq -r -s --arg id "$plugin_id" --argjson user true "if length != 1 then \"ERR\tnot one JSON object\" else (.[0].pluginConfigs[\$id].options // {}) | $check_values end" "$user_settings" 2>/dev/null) \
+      || die "user settings: can't read $user_settings (not valid JSON, or pluginConfigs isn't an object)"
   else
     uout=$'\t'
   fi
@@ -271,7 +312,7 @@ if [ "$profiled" = 1 ]; then
     [ -n "$own_tr" ] && [ "$own_tr" = "$o_tr" ] && die "tracker repo $own_tr is also $oname's tracker"
   done
   if [ -n "$profile" ]; then
-    pvalues=$(jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo} + {profile: $p}' "$profiles_dir/$profile.json") \
+    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo} + {profile: $p}') \
       || die "can't read profile $profile"
   fi
 fi

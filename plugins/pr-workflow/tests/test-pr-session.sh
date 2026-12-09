@@ -355,6 +355,8 @@ mkprof z "$A"; chmod 602 "$P/z.json"; bad "world-writable" "writable by group or
 mkprof z "$A"; chmod 770 "$P"; bad "group-writable folder" "writable by group or others"; chmod 700 "$P"
 mkprof z 'not json'; bad "not JSON" "isn't valid JSON"
 mkprof z '[1]'; bad "not an object" "not a JSON object"
+mkprof z "$A$B"; bad "two JSON values" "not one JSON object"
+mkprof z ''; bad "empty file" "not one JSON object"
 mkprof z "$(printf '%s' "$A" | jq -c 'del(.bot_logins)')"; bad "missing key" "missing key bot_logins"
 mkprof z "$(printf '%s' "$A" | jq -c '. + {profile:"z"}')"; bad "extra key" "unknown key profile"
 mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong type" "standing_merge must be true or false"
@@ -366,6 +368,24 @@ mkprof z '{"author_repos":"","intake_repos":"","gate_status":"","standing_merge"
 for n in a-b a.b; do
   out=$(pa --profile "$n" "${pid[@]}" --window "$n-x" --orchestrator "$n-o"); check "[3] profile name $n refused" 1 $? "$out" "--profile must match"
 done
+# The folders above the profiles: owned by the user or root, not writable by others
+# unless sticky; a linked profiles folder is checked where it points.
+chmod 777 "$XDG_CONFIG_HOME"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] writable folder above the profiles" 1 $? "$out" "a folder above the profiles"
+chmod 1777 "$XDG_CONFIG_HOME"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] sticky folder above is fine" 2 $? "$out" ""
+chmod 755 "$XDG_CONFIG_HOME"
+mkdir -p "$tmp/xdg2/pr-workflow" "$tmp/realprof"; chmod 700 "$tmp/realprof"; cp -p "$P/a.json" "$P/b.json" "$tmp/realprof/"
+ln -s "$tmp/realprof" "$tmp/xdg2/pr-workflow/profiles"
+out=$(XDG_CONFIG_HOME="$tmp/xdg2" pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] linked profiles folder: its target is checked" 2 $? "$out" "$(cd -P "$tmp/realprof" && pwd)/"
+chmod 777 "$tmp/realprof"
+out=$(XDG_CONFIG_HOME="$tmp/xdg2" pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] linked to a writable folder" 1 $? "$out" "the profiles folder"
+chmod 700 "$tmp/realprof"
+out=$(pa --profile a "${pid[@]}" --state-dir "$tmp/sd"$'\n'"b" --window a-x --orchestrator a-o); check "[3] state folder with a control character" 1 $? "$out" "control character"
+[ ! -e "$tmp/sd"$'\n'"b" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [3] refused start created the state folder"; }
+if [ -e "$P/A.json" ]; then  # a case-insensitive filesystem: A.json is a.json, never "another" profile
+  out=$(pa --profile A "${pid[@]}" --window A-x --orchestrator A-o); check "[3] case-insensitive name isn't its own overlap" 2 $? "$out" ""
+else echo "skip: case-sensitive filesystem (profile name case)"; fi
 # [4] names must start with the profile.
 out=$(pa --profile a "${pid[@]}" --window w1 --orchestrator a-o); check "[4] window prefix" 1 $? "$out" "--window must start with a-"
 out=$(pa --profile a "${pid[@]}" --window a-w --orchestrator orchestrator); check "[4] orchestrator prefix" 1 $? "$out" "--orchestrator must start with a-"
@@ -385,6 +405,10 @@ echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/x","tracke
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] tracker shared with user settings" 1 $? "$out" "tracker repo o/at is also user settings's tracker"
 echo '{"pluginConfigs":{"pr-workflow@other":{"options":{"intake_repos":"o/a1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] another plugin id's values don't count" 2 $? "$out" ""
+echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"standing_merge":"true","gate_status":7,"intake_repos":"o/x"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] user scope: only repo values are checked" 2 $? "$out" ""
+echo '{"pluginConfigs":7}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] user settings of another shape" 1 $? "$out" "pluginConfigs isn't an object"
 echo '{"pluginConfigs":' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] unparsable user settings" 1 $? "$out" "user settings:"
 echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"bad"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
@@ -395,6 +419,10 @@ cp "$tmp/us.json" "$CLAUDE_CONFIG_DIR/settings.json"
 mkprof c "$(printf '%s' "$B" | jq -c '.intake_repos = "o/c1, , o/c2," | .tracker_repo = ""')"
 out=$(pa --profile c "${pid[@]}" --window c-x --orchestrator c-o); check "[5] empty entries skipped; tracker = first non-empty" 2 $? "$out" ""
 rm -f "${P:?}/c.json"
+mkprof f '{"author_repos":"","intake_repos":"","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":""}'
+echo '{}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}" --print); check "[5] two empty trackers don't clash" 2 $? "$out" ""
+rm -f "${P:?}/f.json"
 # [6] an unprofiled start while a profile exists.
 echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/b1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[6] unprofiled overlap refused" 1 $? "$out" "intake repo o/b1 is also in profile b"
@@ -415,11 +443,14 @@ rm -f "${P:?}/e.json"
 # [8] an inherited profile.
 out=$(PR_WORKFLOW_PROFILE=a pa --profile b "${pid[@]}" --window b-x --orchestrator b-o); check "[8] another profile refused" 1 $? "$out" "this session runs profile a"
 out=$(PR_WORKFLOW_PROFILE=a run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[8] no profile refused" 1 $? "$out" "start children with --profile a"
-out=$(PR_WORKFLOW_PROFILE=a pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
+mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
+cps() { "$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" "$@" 2>&1; }
+out=$(PR_WORKFLOW_PROFILE=a cps --profile a --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
+out=$(PR_WORKFLOW_PROFILE=a cps --profile a --plugin-id pr-workflow@elsewhere --window a-x --orchestrator a-o); check "[8] a profiled session can't choose the plugin id" 1 $? "$out" "can't choose --plugin-id"
+out=$(PR_WORKFLOW_PROFILE=a cps --profile a --plugin-id pr-workflow@mk --window a-x --orchestrator a-o); check "[8] the derived id given again passes" 2 $? "$out" ""
 # [9] the plugin id.
 out=$(pa --profile a --window a-x --orchestrator a-o); check "[9] no id from a checkout" 1 $? "$out" "pass --plugin-id"
 out=$(pa --profile a --plugin-id other --window a-x --orchestrator a-o); check "[9] bad --plugin-id" 1 $? "$out" "--plugin-id must be"
-mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
 out=$("$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" --profile a --window a-x --orchestrator a-o 2>&1); rc=$?
 check "[9] derived id starts" 2 $rc "$out" ""
 printed a-xd "$out"
