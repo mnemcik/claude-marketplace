@@ -199,7 +199,7 @@ if [ -e "$profiles_dir" ] || [ -L "$profiles_dir" ]; then
 fi
 profiled=0; { [ -n "$profile" ] || [ ${#pfiles[@]} -gt 0 ]; } && profiled=1
 if [ -n "$plugin_id" ]; then
-  printf '%s' "$plugin_id" | grep -Eq '^pr-workflow@[A-Za-z0-9._-]+$' || die "--plugin-id must be pr-workflow@<marketplace>"
+  case "${plugin_id#pr-workflow@}" in "$plugin_id"|''|*[!A-Za-z0-9._-]*) false ;; esac || die "--plugin-id must be pr-workflow@<marketplace>"
 fi
 # The plugin id from the cache layout …/<marketplace>/pr-workflow/<version>/bin/pr-session.
 derive_plugin_id() {
@@ -209,7 +209,8 @@ derive_plugin_id() {
   v=$(dirname "$b"); p=$(dirname "$v")
   [ "$(basename "$p")" = pr-workflow ] || return 1
   m=$(basename "$(dirname "$p")")
-  printf '%s' "$m" | grep -Eq '^[A-Za-z0-9._-]+$' || return 1
+  # Whole-string test: grep matches line by line, so a name with a newline could pass it.
+  case "$m" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
   printf 'pr-workflow@%s' "$m"
 }
 # Checks a profile's values (or the user scope's repo values, $2 = user) with jq and

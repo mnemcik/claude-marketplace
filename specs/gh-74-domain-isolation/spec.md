@@ -95,7 +95,8 @@ makes every role session stop at the start-time check (section 5), which fails s
    can't hide the user scope's values; a `pr-workflow@` key that isn't `pr-workflow@<marketplace>` refuses, and so does a
    settings file that a folder above it, or a link on its path, hides. With a profile present and no
    plugin id (2.3), an unprofiled start refuses too; with no profile, nothing here runs, except that a profiles path that
-   exists but isn't a listable folder, or can't be seen because a folder above it can't be searched, refuses every
+   exists but isn't a listable folder, or can't be seen because a folder above it can't be searched or a link on its
+   path leads nowhere (a dangling `~/.config` included), refuses every
    start (from the intake's review: it would hide the profiles and with them these checks).
 3. **Order.** All checks, including the duplicate-window check in full mode, run before any file is written. Then
    `mkdir -p <state>/prompts`, then the settings JSON is built (the deny rules use both folders as resolved now; both
