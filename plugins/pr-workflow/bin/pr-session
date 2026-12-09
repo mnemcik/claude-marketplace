@@ -31,8 +31,8 @@
 # PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
 # --orchestrator must start with NAME-. Called with PR_WORKFLOW_PROFILE set, any other
 # (or no) --profile is refused. While any profile exists (or with --profile), every
-# start refuses intake repos or a resolved tracker shared with another profile or the
-# user settings, and denies Edit on the profiles and state folders. Each start writes
+# start refuses intake repos or a resolved tracker shared with another profile or any
+# pr-workflow@* entry of the user settings, and denies Edit on the profiles and state folders. Each start writes
 # its first message and launcher into a folder of its own under STATE/prompts/.
 #
 # Full mode ($TMUX set, no --print): opens window NAME in the current tmux session,
@@ -175,6 +175,17 @@ if [ -n "$profile" ]; then
   case "$window" in "$profile"-?*) ;; *) die "--window must start with $profile- (profile $profile)" ;; esac
   case "$orch" in "$profile"-?*) ;; *) die "--orchestrator must start with $profile- (profile $profile)" ;; esac
 fi
+# hidden PATH: true when PATH looks missing only because a folder above it can't be searched.
+hidden() {
+  local d=$1
+  [ -e "$d" ] || [ -L "$d" ] && return 1
+  while :; do
+    case "$d" in */*) d=${d%/*}; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
+    if [ -e "$d" ]; then [ -d "$d" ] && [ -x "$d" ] && return 1; return 0; fi
+    { [ "$d" = / ] || [ "$d" = . ]; } && return 1
+  done
+}
+hidden "$profiles_dir" && die "can't tell whether $profiles_dir exists (a folder above it can't be searched)"
 pfiles=()
 if [ -e "$profiles_dir" ] || [ -L "$profiles_dir" ]; then
   # A profiles folder that can't be listed would hide its profiles, and with them every check.
@@ -315,12 +326,13 @@ if [ "$profiled" = 1 ]; then
   # the plugin id's entry and every other pr-workflow@* entry, so a wrong --plugin-id
   # can't empty this side. Lines "<id>\t<intake>\t<tracker>".
   ulines=$'\t\t'
+  hidden "$user_settings" && die "can't tell whether $user_settings exists (a folder above it can't be searched)"
   if [ -e "$user_settings" ]; then
     ulines=$(jq -r -s --arg id "$plugin_id" --argjson user true "
       if length > 1 then \"\tERR\tnot one JSON object\" else
         ((.[0] // {}).pluginConfigs // {}) as \$pc |
         if (\$pc | type) != \"object\" then \"\tERR\tpluginConfigs isn't an object\" else
-          ([\$id] + (\$pc | keys | map(select(startswith(\"pr-workflow@\"))))) | unique[] as \$k |
+          ([\$id] + (\$pc | keys | map(select(test(\"^pr-workflow@[A-Za-z0-9._-]+$\"))))) | unique[] as \$k |
           \$k + \"\t\" + ((\$pc[\$k].options // {}) | $check_values)
         end
       end" "$user_settings" 2>/dev/null) \

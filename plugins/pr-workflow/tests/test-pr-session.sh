@@ -392,6 +392,9 @@ ln -s "$P/a.json" "$P/sl.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] a link to the own profile is refused" 1 $? "$out" "is a link"
 rm -f "${P:?}/sl.json"
 if [ "$(id -u)" != 0 ]; then
+  chmod 600 "$XDG_CONFIG_HOME/pr-workflow"
+  out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}" --print); check "[3] a folder above the profiles can't be searched" 1 $? "$out" "can't tell whether"
+  chmod 700 "$XDG_CONFIG_HOME/pr-workflow"
   chmod 000 "$P"
   out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}" --print); check "[3] a profiles folder that can't be listed" 1 $? "$out" "isn't a folder you can list"
   chmod 700 "$P"
@@ -415,6 +418,8 @@ echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/x","tracke
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] tracker shared with user settings" 1 $? "$out" "tracker repo o/at is also user settings (pr-workflow@m)'s tracker"
 echo '{"pluginConfigs":{"pr-workflow@other":{"options":{"intake_repos":"o/a1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] another pr-workflow id's values count too" 1 $? "$out" "intake repo o/a1 is also in user settings (pr-workflow@other)"
+printf '%s\n' '{"pluginConfigs":{"pr-workflow@x\to/zz":{"options":{"intake_repos":"o/x"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] a malformed pr-workflow key is no plugin id" 2 $? "$out" ""
 echo '{"pluginConfigs":{"other-plugin@m":{"options":{"intake_repos":"o/a1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] another plugin's values don't count" 2 $? "$out" ""
 # An unprofiled start with a wrong --plugin-id still sees the real entry's values.
