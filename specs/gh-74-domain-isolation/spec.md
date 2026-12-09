@@ -131,6 +131,8 @@ them on user-scope values; a preamble's own `profile:` line can only cause a sto
   Hidden constraints).
 - **Residual named in the README (from the code review):** the folder and file checks read owner and mode bits,
   not ACLs; an ACL granting another account write access isn't seen.
+  A hard link to a profile from outside the profiles folder (only the owner can make one) isn't covered by the deny
+  rules.
 - **Residual named in the README:** a profiled session's Bash can also point `pr-session` at a folder it wrote itself
   (`XDG_CONFIG_HOME=<dir> pr-session --profile <p> …`, or another `CLAUDE_CONFIG_DIR` to skip the overlap check). That
   supplies values, not only drops them; it is the same class as the analysis's shell residual (a session's shell can

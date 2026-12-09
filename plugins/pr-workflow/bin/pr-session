@@ -231,6 +231,8 @@ check_values='
 # group- or world-writable only with the sticky bit), so no one else can swap a
 # profile between its check and its read.
 uid=$(id -u)
+# chmod_hint PATH: the fix to print, only where the user owns PATH (umask 002 leaves files so).
+chmod_hint() { find_hit "$1" -prune -user "$uid" && printf '; fix: chmod go-w %q' "$1"; return 0; }
 # find_hit FIND-ARGS: true when find prints an entry, or fails (a check that can't run refuses).
 find_hit() { local o; o=$(find "$@" -print 2>/dev/null) || return 0; [ -n "$o" ]; }
 check_profiles_dir() {
@@ -240,12 +242,12 @@ check_profiles_dir() {
   profiles_dir=$RESOLVED
   find_hit "$profiles_dir" -prune ! -user "$uid" && die "the profiles folder $profiles_dir isn't owned by you"
   find_hit "$profiles_dir" -prune \( -perm -020 -o -perm -002 \) \
-    && die "the profiles folder $profiles_dir is writable by group or others"
+    && die "the profiles folder $profiles_dir is writable by group or others$(chmod_hint "$profiles_dir")"
   d=$(dirname "$profiles_dir")
   while :; do
     find_hit "$d" -prune ! -user "$uid" ! -user 0 && die "a folder above the profiles ($d) isn't owned by you or root"
     find_hit "$d" -prune \( -perm -020 -o -perm -002 \) ! -perm -1000 \
-      && die "a folder above the profiles ($d) is writable by group or others (umask 002 makes ~/.config so: chmod g-w,o-w $d)"
+      && die "a folder above the profiles ($d) is writable by group or others$(chmod_hint "$d")"
     [ "$d" = / ] && break
     d=$(dirname "$d")
   done
@@ -260,7 +262,7 @@ read_profile() {
   [ -f "$f" ] || die "profile $n: no file $f"
   find_hit "$f" -prune ! -user "$uid" && die "profile $n: $f isn't owned by you"
   find_hit "$f" -prune \( -perm -020 -o -perm -002 \) \
-    && die "profile $n: $f is writable by group or others"
+    && die "profile $n: $f is writable by group or others$(chmod_hint "$f")"
   CONTENT=$(cat -- "$f" && echo .) || die "profile $n: can't read $f"
   CONTENT=${CONTENT%.}
   out=$(printf '%s' "$CONTENT" | jq -r -s --argjson user false "if length != 1 then \"ERR\tnot one JSON object\" else (.[0] | $check_values) end" 2>/dev/null) \

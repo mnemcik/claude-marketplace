@@ -1,6 +1,7 @@
 #!/bin/bash
 # Offline tests for bin/pr-session. Run: bash plugins/pr-workflow/tests/test-pr-session.sh
 set -u
+umask 022  # the profile checks refuse group-writable folders; don't inherit a umask 002
 here=$(cd "$(dirname "$0")/.." && pwd)
 ps="$here/bin/pr-session"
 tmp=$(mktemp -d); tmp=$(cd -P "$tmp" && pwd -P)  # resolved: pr-session grants resolved paths
@@ -375,7 +376,7 @@ out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] wr
 chmod 1777 "$XDG_CONFIG_HOME"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] sticky folder above is fine" 2 $? "$out" ""
 chmod 775 "$XDG_CONFIG_HOME"
-out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above (umask 002)" 1 $? "$out" "chmod g-w,o-w $XDG_CONFIG_HOME"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above (umask 002)" 1 $? "$out" "fix: chmod go-w $XDG_CONFIG_HOME"
 chmod 755 "$XDG_CONFIG_HOME"
 mkdir -p "$tmp/xdg2/pr-workflow" "$tmp/realprof"; chmod 700 "$tmp/realprof"; cp -p "$P/a.json" "$P/b.json" "$tmp/realprof/"
 ln -s "$tmp/realprof" "$tmp/xdg2/pr-workflow/profiles"
@@ -454,6 +455,8 @@ out=$(PR_WORKFLOW_PROFILE=a run --role intake --window intake --dir "$tmp/ws" --
 mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
 cps() { "$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" "$@" 2>&1; }
 out=$(PR_WORKFLOW_PROFILE=a cps --profile a --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
+out=$(PR_WORKFLOW_PROFILE=a pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[8] a profiled session outside the plugin cache" 1 $? "$out" "plugin cache only"
+out=$(PR_WORKFLOW_PROFILE=a pa --profile a --window a-x --orchestrator a-o); check "[8] the same, without --plugin-id" 1 $? "$out" "plugin cache only"
 out=$(PR_WORKFLOW_PROFILE=a cps --profile a --plugin-id pr-workflow@elsewhere --window a-x --orchestrator a-o); check "[8] a profiled session can't choose the plugin id" 1 $? "$out" "can't choose --plugin-id"
 out=$(PR_WORKFLOW_PROFILE=a cps --profile a --plugin-id pr-workflow@mk --window a-x --orchestrator a-o); check "[8] the derived id given again passes" 2 $? "$out" ""
 # [9] the plugin id.
