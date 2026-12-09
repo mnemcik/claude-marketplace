@@ -26,7 +26,7 @@ The issue states this as a fact. So the questions are: which reads stop at a dia
 - A session can read those only from the plugin's folder on disk, which is the plugin cache, outside every working directory `pr-session` grants (the checkout and the `--add-dir` folders, `bin/pr-session:23-24`).
 - Nothing tells a session to read its *own* skill file. The version that the status blocks name comes from the "Base directory for this skill" line already in context (`pr-author:66`, `pr-intake:127`, `pr-orchestrator:104`). A long session still re-reads its own rules after a compaction or before a rare step, as the intake in #73 did. The plugin says nothing about how to read any of these files.
 
-**2. What stops at a prompt: probes.** Headless runs (`claude -p`, Haiku, 2026-12-09), started in an empty working folder. A temporary tree held `<cfgB>/plugins → <cfgA>/plugins` (no `.claude` in the name), and `<home>/.claude-B/plugins → <home>/.claude/plugins` (the #73 shape), each with a `…/plugins/cache/m/p/1/skills/s/SKILL.md`, plus a plain file outside. In `-p` an "ask" is reported as a denial, with the same text the dialog shows.
+**2. What stops at a prompt: probes.** Eight headless runs (`claude -p`, Haiku, 2026-12-09), started in an empty working folder. A temporary tree held `<cfgB>/plugins → <cfgA>/plugins` (no `.claude` in the name), and `<home>/.claude-B/plugins → <home>/.claude/plugins` (the #73 shape), each with a `…/plugins/cache/m/p/1/skills/s/SKILL.md`, plus a plain file outside. In `-p` an "ask" is reported as a denial, with the same text the dialog shows. Every row but the last two used the temporary tree; the last two used a real installed plugin under `~/.claude` (no link).
 
 | Call | `default` mode | `auto` mode (the owner's `defaultMode`) |
 |---|---|---|
@@ -37,12 +37,14 @@ The issue states this as a fact. So the questions are: which reads stop at a dia
 | Read tool, through the same link | denied | allowed |
 | `cat`, `head -3`, `grep -n`, `awk` range, `sed -n … < file`, through the same link | `cat` denied | all allowed |
 | `sed -n`, the `.claude` path itself (no link) | denied as an edit of a sensitive file | allowed |
-| Read tool / `sed` / `head` on a real installed plugin's `SKILL.md` (`~/.claude/plugins/cache/…`), before and after loading that skill with the Skill tool | all denied; loading the skill grants nothing | (not run) |
+| Read tool / `sed` / `head` on a real installed plugin's `SKILL.md` (`~/.claude/plugins/cache/…`), before and after loading that skill with the Skill tool | all denied (`sed` as "may only edit files in the allowed working directories", no sensitive-file text); loading the skill grants nothing | (not run) |
 | Skill tool, loading that skill | allowed | (not run) |
 
-Two more runs in `auto` mode tried to make the `sed` read through the link pass, and neither did:
-- `--add-dir` with the link's target folder, or with the link itself: `sed` still denied as a sensitive-file edit; the Read tool and `cat` were allowed.
-- in `default` mode, `--settings` with `Read(//<home>/.claude/plugins/**)`: the Read tool on the real path and `cat` through the link were allowed; the Read tool through the link (the allow rule must match both paths) and `sed` were still denied.
+Three more runs tried to make the `sed` read through the link pass, and none did:
+- two in `auto` mode, `--add-dir` with the link's target folder, or with the link itself: `sed` still denied as a sensitive-file edit; the Read tool and `cat` were allowed.
+- one in `default` mode, `--settings` with `Read(//<home>/.claude/plugins/**)`: the Read tool on the real path and `cat` through the link were allowed; the Read tool through the link (the allow rule must match both paths) and `sed` were still denied.
+
+No `Bash(sed …)` allow rule was tried, and no allow rule in `auto` mode; the docs below settle those cases.
 
 A `PreToolUse` hook given in `--settings` that returns `permissionDecision: "deny"` for that `sed` command made the call fail with the hook's own reason and no sensitive-file check. The next call, the Read tool on the same path, was allowed (`auto` mode).
 
@@ -52,7 +54,9 @@ A `PreToolUse` hook given in `--settings` that returns `permissionDecision: "den
 - `.claude` is a protected directory; writes to it prompt in `default` and go to the classifier in `auto`, and "`permissions.allow` rules in settings files do not pre-approve protected-path writes" (https://code.claude.com/docs/en/permission-modes.md#protected-paths).
 - Through a symlink, "the permission check covers two paths: the one Claude requested and the file it resolves to"; an allow rule must match both (https://code.claude.com/docs/en/permissions.md#symlinks).
 - No documented allowance lets a session read a loaded skill's base directory, `${CLAUDE_PLUGIN_ROOT}` or the plugin cache (https://code.claude.com/docs/en/skills.md). The probes agree.
-- Not documented: why a possible write through a link into `.claude` outside the working directories prompts even in `auto` mode, while the same `sed` on the unlinked path goes to the classifier. The probes show it does, on 2.1.340.
+- The `auto`-mode dialog through the link is documented: "Writes to protected paths route to the classifier even when an allow rule matches", and "A write that the symlink check resolves to a protected path prompts you when the path Claude requested isn't itself protected" (https://code.claude.com/docs/en/permission-modes.md, "How the classifier evaluates actions", step 1). `<config B>/plugins/…` isn't a protected path; the `.claude/…` file it resolves to is. So no allow rule or working directory can clear it, and the unlinked path goes to the classifier, as the probes show.
+- Skills get `${CLAUDE_SKILL_DIR}` substituted in their markdown: "The directory containing the skill's `SKILL.md` file. For plugin skills, this is the skill's subdirectory within the plugin" (https://code.claude.com/docs/en/skills.md, "Available string substitutions"). A skill can therefore name another role skill's file by exact path. An `allowed-tools` grant is no way round the `default`-mode prompt: "in the main conversation, the grant clears when you send a message after the turn that invokes the skill ends" (same page, "Pre-approve tools for a skill").
+- Not documented: the dialog's wording, which calls a read-only `sed -n` an "edit".
 
 **4. The hook mechanism the plugin already has.** `hooks/hooks.json` runs `pr-guard.sh` as a `PreToolUse` hook on `Bash(gh *)`. It denies once with a reason and never returns "allow" (`hooks/pr-guard.sh:1-4`). A second `PreToolUse` entry for Bash can deny a command before the permission check, as the probe shows.
 
@@ -60,30 +64,39 @@ A `PreToolUse` hook given in `--settings` that returns `permissionDecision: "den
 
 | Check | Answer | Evidence |
 |---|---|---|
-| Does the problem exist? | Yes. In `auto` mode a read-only `sed` of a plugin file through a config-folder link into `.claude` stops at a dialog that calls it an edit. Adding working directories or allow rules doesn't help. | Current state 2 |
+| Does the problem exist? | Yes. In `auto` mode a read-only `sed` of a plugin file through a config-folder link into `.claude` stops at a dialog that calls it an edit. By the documented protected-path rule, no working directory or allow rule clears it; the probes agree for the cases they tried. | Current state 2, 3 |
 | Do the skills cause such reads? | Partly. They send the orchestrator and the author to other role skills' sections and to the README, which are files only, and they give no way to read them. Re-reading one's own skill isn't asked for, but long sessions do it. | Current state 1 |
 | Is it the right problem? | Yes, but narrower than the title. Reading the plugin's files isn't the problem: in `auto` mode the Read tool and `cat`/`head`/`grep`/`awk` pass, even through the link. The trigger is a write-capable command (`sed`) on a path that resolves through a link into a `.claude` folder. In `default` mode every read outside the working directories asks, the Read tool's included. That is Claude Code's normal behaviour, not this plugin's. | Current state 2, 3 |
 | Is the dialog's wording ours to fix? | No. "edit of a sensitive file" for `sed -n` is Claude Code's text. | Current state 3 |
 
 ## Options
 
-### Recommended — a hook that turns shell reads of the plugin's own files into the Read tool, plus one line per skill and a README note
+### Recommended — a hook that turns `sed` reads of the plugin's own files into the Read tool, exact paths in the skills, and a README note
 
-- **Hook (the structural part):** a second `PreToolUse` entry on Bash in `hooks/hooks.json`, a new script. It denies a Bash command that names a path inside a pr-workflow plugin cache folder (`…/plugins/cache/<marketplace>/pr-workflow/<version>/…`, any version, through the link or not), unless the command only runs one of the plugin's `bin/` commands (`pr-session`, `pr-watch`, `pr-owner-post`). Its reason names the Read tool and the file to read with it. Like `pr-guard.sh`, it never returns "allow" and fails open on any error. A deny goes back to the session as a tool error, so it costs one call and never waits for anyone.
-- **Skill text:** one sentence in each role skill, next to the cross-references: read the plugin's files (the other role skills, the README, your own skill) with the Read tool at the base directory's path, never through a shell command. In `default` mode that Read asks too; the sentence doesn't promise otherwise.
-- **README:** one note in "Separate domains" (which already sends readers to a second config folder): a plugin cache linked between config folders makes a shell read of the plugin's files stop at a dialog; install the plugin in each config folder, or keep to the Read tool.
-- **Why:** the incident was a habit (a `sed` range). A rule in the skill alone fails on the turn it is needed; the hook catches it before the dialog in every role session and subagent that loads the plugin.
-- **Cost:** about 40 lines of shell, one `hooks.json` entry, three skill sentences, one README note, tests in `tests/test-hooks.sh` for the hook (deny on `sed`/`cat`/`awk` of a skill path, through a link and not; pass for `bin/pr-session …`, for paths outside the cache, for other plugins' caches). Size S.
+- **Hook (the structural part):** a second `PreToolUse` entry on Bash in `hooks/hooks.json` with `if: "Bash(sed *)"`, and a new script.
+  - **What it denies:** a command where `sed` is at command position (start of the command or after `;`, `&`, `|`, `(`, `$(` or a backtick, optionally after `VAR=value` prefixes: the same detection `pr-guard.sh` uses for `gh`) and a later word of the command names a path containing `/plugins/cache/<any>/pr-workflow/` (any version, through a link or not).
+  - **Why `sed` only:** it is the one read command Claude Code checks as a write (Current state 3). `cat`, `head`, `grep` and `awk` passed through the link in `auto` mode, so denying them would only add a failed call.
+  - **What passes:** everything else. `sed` inside a message body (`gh … --body`, `git commit -m`) isn't at command position. `ls`/`diff` of the cache and running `bin/` commands (`pr-watch`, `pr-session`, `pr-owner-post`, or by full cache path) aren't `sed`.
+  - **Every time, not once:** unlike `pr-guard.sh`'s reminder, a retry of the same `sed` would stop at the same dialog, so the hook denies each one. Its reason says to use the Read tool on the same path. It never returns "allow" and fails open on any error. A deny reaches the session as a tool error at once, so the cost is one call; nobody waits.
+  - **Where it runs:** every session with the plugin enabled, role sessions, subagents and the owner's own sessions included. In each, the denied call would otherwise have asked.
+- **Skill text:** the cross-references (Current state 1) name the file by exact path for the Read tool, `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md` and so on, plus one sentence in each role skill: read the plugin's files (the other role skills, the README, your own skill) with the Read tool, never through a shell command. In `default` mode that Read still asks, as every read outside the working directories does (Current state 2); the sentence promises nothing more.
+- **README:** one note in "Separate domains" (which already sends readers to a second config folder): with a plugin cache linked between config folders, a `sed` of the plugin's files stops at a dialog in every mode; install the plugin in each config folder, or use the Read tool.
+- **Why:** the incident was a habit (a `sed` range). A rule in the skill alone fails on the turn it is needed. The hook catches it before the dialog.
+- **Cost:** about 40 lines of shell, one `hooks.json` entry, the path edits and three sentences in the skills, one README note, tests in `tests/test-hooks.sh`. Size S.
 - **Version:** 0.14.0. A hook that denies is new behaviour, not a doc fix.
-- **Rabbit holes:** parsing shell (redirects, `$(…)`, variables): match the path text only, as `pr-guard.sh` does; a command that hides the path gets past it, and then Claude Code's own check still applies, so nothing is worse than today. Don't try to allow anything.
+- **Rabbit holes:** parsing shell (redirects, `$(…)`, variables). Match text, as `pr-guard.sh` does. A command that hides the path gets past the hook; Claude Code's own check then applies, so nothing is worse than today. Don't try to allow anything, and don't widen the match to other commands without evidence that they ask.
 
 ### Alternative — skill text and README only (runner-up)
 
 The same sentence and note, no hook. Smallest change (S−), no new code. It relies on each session remembering the rule at the moment it reaches for `sed`. #73 is that moment: the session knew the path and chose a shell range read.
 
-### Alternative — `pr-session` grants the plugin folder (allow rule or working directory)
+### Alternative — the cross-referenced sections in a shared skill loaded with the Skill tool
 
-`pr-session` adds the plugin root, resolved, as an additional directory or a `Read(//…/**)` allow rule. The probes show neither clears the `sed` dialog through the link (Current state 2). It would also only cover sessions `pr-session` starts, and an additional directory opens the plugin's files to edits in `auto` mode. Rejected on the evidence.
+Move the sections other roles point to (`pr-intake` "A silent author", "Long sessions", "Issues" and the rest) into a non-role skill that any role loads with the Skill tool. The Skill tool passed in `default` mode where every file read asked (Current state 2, run with a real plugin). It would remove most reads in `default` mode too. But it splits the role skills, loads text a session may not need, and still leaves the README and a session's own re-reads. Size M. Worth it only if `default`-mode role sessions are in scope (decision 2).
+
+### Alternative — `pr-session` grants the plugin folder (allow rule, working directory, or `allowed-tools`)
+
+`pr-session` adds the plugin root, resolved, as an additional directory or a `Read(//…/**)` allow rule. The documented protected-path rule says neither clears the `sed` dialog through the link, and the probes agree (Current state 2, 3). An `allowed-tools` grant in the skill clears at the next user message (Current state 3). It would also only cover sessions `pr-session` starts, and an additional directory opens the plugin's files to edits in `auto` mode. Rejected on the evidence.
 
 ### Alternative — document "don't link plugin caches" only
 
@@ -95,19 +108,20 @@ The owner keeps answering dialogs when he sees them, and each workspace keeps it
 
 ## Acceptance criteria
 
-1. WHEN a role session runs a Bash command that names a file inside a pr-workflow plugin cache folder (skills, agents, README, hooks, tests), through a linked config folder or not, THEN the hook denies it with a reason that names the Read tool and the path, and no permission dialog appears.
-2. WHEN the Bash command only runs one of the plugin's `bin/` commands from the cache, THEN the hook lets it through.
-3. WHEN the command names no pr-workflow cache path (another plugin's cache, a repo, the checkout), THEN the hook lets it through.
-4. WHEN the hook script fails (no `jq`, bad input), THEN it lets the call through.
-5. Each role skill has one sentence on reading the plugin's files with the Read tool; the README's "Separate domains" has the note on linked plugin caches.
-6. `pr-workflow` 0.14.0 in the three version places, with a CHANGELOG entry; tests for 1–4 pass in `tests/`.
+1. WHEN a session with the plugin enabled runs a Bash command with `sed` at command position (as defined above) that names a path containing `/plugins/cache/<any>/pr-workflow/`, through a linked config folder or not, THEN the hook denies it, every time, with a reason that names the Read tool and the path, and no permission dialog appears.
+2. WHEN the command runs one of the plugin's `bin/` commands, or `cat`/`ls`/`diff` on a cache path, THEN the hook lets it through.
+3. WHEN `sed` or a cache path appears only inside a quoted message (`gh issue comment --body '…sed -n … …/pr-workflow/…'`, `git commit -m '…'`), THEN the hook lets it through.
+4. WHEN `sed` names no pr-workflow cache path (a repo file, another plugin's cache), THEN the hook lets it through.
+5. WHEN the hook script fails (no `jq`, bad input), THEN it lets the call through.
+6. The role skills' cross-references give the Read tool's exact path through `${CLAUDE_SKILL_DIR}`, each role skill has the sentence on reading plugin files with the Read tool, and the README's "Separate domains" has the note on linked plugin caches.
+7. `pr-workflow` 0.14.0 in its three version places (plugin manifest, marketplace manifest, CHANGELOG entry); tests for 1–5 pass in `tests/test-hooks.sh`.
 
 ## Hidden constraints
 
 - The probes ran headless, where an "ask" becomes a denial. That interactive sessions show a dialog for the same call is inferred from the identical message text in #73, not reproduced here.
-- The `auto`-mode result through the link is undocumented Claude Code behaviour on 2.1.340. A later release may change it either way; the hook stays harmless if it does.
+- The `auto`-mode dialog through the link is documented behaviour (Current state 3). Which Bash commands Claude Code checks as writes isn't listed beyond `acceptEdits`' list; if a later release adds one that reads, the hook won't catch it.
 - A `PreToolUse` deny runs before the permission check (probe, Current state 2). The plugin relies on this already for `pr-guard.sh`.
-- Running `bin/` commands from the cache isn't affected: executing a file isn't checked as a write. All of today's role sessions do this.
+- Running `bin/` commands from the cache is inferred to be unaffected (executing a file isn't a write), not probed through a link. Most calls are bare `pr-watch` and so on, on `PATH` (README, "pr-watch"); the hook doesn't touch them either way.
 - Nothing here changes the owner's settings, and the hook adds no "allow".
 
 ## Open decisions
@@ -115,17 +129,22 @@ The owner keeps answering dialogs when he sees them, and each workspace keeps it
 | # | Decision | Recommended answer | Status |
 |---|---|---|---|
 | 1 | Which option | The hook that denies shell reads of pr-workflow's cache files with a Read-tool reason, plus one sentence per role skill and the README note | open |
-| 2 | Hook scope: which commands it denies | Any Bash command naming a pr-workflow cache path other than one that runs a `bin/` command (not only `sed`), so one plain rule: plugin files are read with the Read tool | open |
+| 2 | Hook scope, and whether `default`-mode role sessions are in scope | `sed` at command position on a pr-workflow cache path, denied every time; `default` mode out of scope (every read outside the working directories asks there, by design), so no shared-skill restructure | open |
 | 3 | Version | `pr-workflow` 0.14.0 (new hook behaviour), not breaking | open |
-| 4 | Whether to report the wording upstream (a read-only `sed -n` called an "edit of a sensitive file", and the `auto`-mode prompt through a link) | Yes, as Claude Code feedback by the owner; not part of this change | open |
+| 4 | Whether to report the dialog's wording upstream (a read-only `sed -n` called an "edit of a sensitive file") | Yes, as Claude Code feedback by the owner; not part of this change | open |
 
 ## Review
 
-(pending)
+**Review 1** — this analysis @ `9141639` · 2026-12-09
+- Reviewers: doc-reviewer (builder, claims, missed option, hidden constraints, rules)
+- Findings: 0 blocker, 4 should-fix, 3 nit → fixed: the `auto`-mode dialog is documented (quote added, decision 4 narrowed to the wording); the hook's match defined (`sed` at command position on a cache path, denied every time, message bodies pass) with criteria for false positives; `${CLAUDE_SKILL_DIR}` exact paths adopted, a shared skill and `allowed-tools` considered; probe counts and modes corrected, allow-rule coverage attributed to the docs; nits (temporary-tree rows marked, `bin/` claim marked inferred, criterion 7 no longer double-counts). Dropped in validation: none.
+- Builder questions: 5, answered in the text (deny every time; match definition; message bodies pass; `/plugins/cache/<any>/pr-workflow/` pattern, plugin data out of scope; `default` mode as decision 2).
+- Verified true: probe table against the run outputs; the cited lines; hooks docs on `deny`; 0.14.0 per the repo's SemVer guidance; no private details.
+- Not verified: interactive mode (headless probes only).
 
 ## Verdict
 
-valid: a read-only `sed` of the plugin's files through a linked config folder stops at a dialog in `auto` mode, which no working directory or allow rule clears. The skills send sessions to those files without saying how to read them. Recommended: a deny hook steering such reads to the Read tool, plus text. Size S.
+valid: a read-only `sed` of the plugin's files through a linked config folder stops at a dialog in `auto` mode. Claude Code documents this for writes resolving to a protected path, so no working directory or allow rule clears it. The skills send sessions to those files without saying how to read them. Recommended: a hook that denies such `sed` calls with a pointer to the Read tool, plus exact paths in the skills and a README note. Size S.
 
 ## Q→A log
 
