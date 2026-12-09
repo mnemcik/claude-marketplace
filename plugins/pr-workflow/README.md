@@ -63,7 +63,7 @@ Opens window `NAME` in the current tmux session running `claude --agent pr-workf
 
 ### Separate domains
 
-To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link, with no other hard link, and owned by you; the folder, checked where it points if it is a link, owned by you; neither writable by group or others; every folder above them owned by you or root and not writable by group (unless the group is your own private group) or others unless sticky; one JSON object, read once) holding exactly the seven option values:
+To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link and owned by you; the name exactly as the folder lists it; the folder, checked where it points if it is a link, owned by you; neither writable by group or others; every folder above them owned by you or root and not writable by group or others unless sticky (with umask 002, run `chmod g-w ~/.config`); one JSON object, read once) holding exactly the seven option values:
 
 ```json
 {"author_repos": "me/app", "intake_repos": "me/app, me/lib", "gate_status": "", "standing_merge": false,

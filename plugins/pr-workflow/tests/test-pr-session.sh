@@ -375,13 +375,7 @@ out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] wr
 chmod 1777 "$XDG_CONFIG_HOME"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] sticky folder above is fine" 2 $? "$out" ""
 chmod 775 "$XDG_CONFIG_HOME"
-if [ "$(id -gn)" != "$(id -un)" ]; then
-  out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above, shared group" 1 $? "$out" "a folder above the profiles"
-else echo "skip: primary group is private (shared-group case)"; fi
-# A private group (its name is the user's): group write above is fine (umask 002 setups).
-mkdir -p "$tmp/idstub"; realid=$(command -v id)
-printf '#!/bin/sh\ncase "$1" in -gn) exec %s -un ;; *) exec %s "$@" ;; esac\n' "$realid" "$realid" > "$tmp/idstub/id"; chmod +x "$tmp/idstub/id"
-out=$(PATH="$tmp/idstub:$PATH" pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above, private group" 2 $? "$out" ""
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above (umask 002)" 1 $? "$out" "chmod g-w,o-w $XDG_CONFIG_HOME"
 chmod 755 "$XDG_CONFIG_HOME"
 mkdir -p "$tmp/xdg2/pr-workflow" "$tmp/realprof"; chmod 700 "$tmp/realprof"; cp -p "$P/a.json" "$P/b.json" "$tmp/realprof/"
 ln -s "$tmp/realprof" "$tmp/xdg2/pr-workflow/profiles"
@@ -420,8 +414,8 @@ echo '{"pluginConfigs":7}' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] user settings of another shape" 1 $? "$out" "not the shape Claude Code writes"
 : > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] an empty user settings file is no values" 2 $? "$out" ""
-ln "$P/b.json" "$P/hl.json"
-out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] a hard-linked profile is refused" 1 $? "$out" "another hard link"
+ln "$P/a.json" "$P/hl.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] a hard-linked copy is another profile, so it overlaps" 1 $? "$out" "is also in profile hl"
 rm -f "${P:?}/hl.json"
 echo '{"pluginConfigs":' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] unparsable user settings" 1 $? "$out" "user settings:"

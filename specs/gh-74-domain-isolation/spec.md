@@ -54,8 +54,8 @@ makes every role session stop at the start-time check (section 5), which fails s
    A missing key, an extra key (including `profile`), a wrong type or a bad entry is refused, naming the key.
    Hardening from the code review, within this rule (listed in the PR): the folder is resolved once and checked
    where it points; the file and the folder must be owned by the user, and every folder above it by the user or
-   root and not writable by group (unless it is the user's private group) or others unless sticky; the profile name must be the file's exact listed name; the file is read once and that copy is both checked and
-   used; it must hold exactly one JSON value and have no other hard link (an empty user settings file is no values); a `find` that fails counts as a refusal. From a profiled session,
+   root and not writable by group or others unless sticky (the message names the `chmod`); the profile name must be the file's exact listed name; the file is read once and that copy is both checked and
+   used; it must hold exactly one JSON value (an empty user settings file is no values); a profiled session runs pr-session from the plugin cache only; a `find` that fails counts as a refusal. From a profiled session,
    `--plugin-id` must equal the id derived from the script's place.
 3. **Plugin id.** `--plugin-id`, else derived from the path `pr-session` runs from: its folder is `bin`, whose parent
    is a version folder, whose parent is `pr-workflow`, whose parent's name is the marketplace (the cache layout

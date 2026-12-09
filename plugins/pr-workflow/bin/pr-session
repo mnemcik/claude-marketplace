@@ -231,8 +231,6 @@ check_values='
 # group- or world-writable only with the sticky bit), so no one else can swap a
 # profile between its check and its read.
 uid=$(id -u)
-# The user's private group, if any: its name is the user's name and it is their primary group.
-priv_gid=""; [ "$(id -gn 2>/dev/null)" = "$(id -un 2>/dev/null)" ] && priv_gid=$(id -g)
 # find_hit FIND-ARGS: true when find prints an entry, or fails (a check that can't run refuses).
 find_hit() { local o; o=$(find "$@" -print 2>/dev/null) || return 0; [ -n "$o" ]; }
 check_profiles_dir() {
@@ -246,10 +244,8 @@ check_profiles_dir() {
   d=$(dirname "$profiles_dir")
   while :; do
     find_hit "$d" -prune ! -user "$uid" ! -user 0 && die "a folder above the profiles ($d) isn't owned by you or root"
-    # Group write is fine where the group is the user's own private group (umask 002 setups).
-    if [ "$priv_gid" != "" ]; then gw=(! -group "$priv_gid"); else gw=(); fi
-    find_hit "$d" -prune \( \( -perm -020 ${gw[@]+"${gw[@]}"} \) -o -perm -002 \) ! -perm -1000 \
-      && die "a folder above the profiles ($d) is writable by group or others"
+    find_hit "$d" -prune \( -perm -020 -o -perm -002 \) ! -perm -1000 \
+      && die "a folder above the profiles ($d) is writable by group or others (umask 002 makes ~/.config so: chmod g-w,o-w $d)"
     [ "$d" = / ] && break
     d=$(dirname "$d")
   done
@@ -263,7 +259,6 @@ read_profile() {
   [ -L "$f" ] && die "profile $n: $f is a link"
   [ -f "$f" ] || die "profile $n: no file $f"
   find_hit "$f" -prune ! -user "$uid" && die "profile $n: $f isn't owned by you"
-  find_hit "$f" -prune -links +1 && die "profile $n: $f has another hard link"
   find_hit "$f" -prune \( -perm -020 -o -perm -002 \) \
     && die "profile $n: $f is writable by group or others"
   CONTENT=$(cat -- "$f" && echo .) || die "profile $n: can't read $f"
@@ -279,7 +274,8 @@ if [ "$profiled" = 1 ]; then
   command -v realpath >/dev/null 2>&1 || die "realpath not found (needed for the deny rules)"
   if [ -n "$inherited" ] && [ -n "$plugin_id" ]; then
     # From a profiled session, the id is the one this script's place gives, never another.
-    [ "$plugin_id" = "$(derive_plugin_id)" ] || die "a profiled session can't choose --plugin-id"
+    d_id=$(derive_plugin_id) || die "a profiled session runs pr-session from the plugin cache only (can't tell the plugin id here)"
+    [ "$plugin_id" = "$d_id" ] || die "a profiled session can't choose --plugin-id"
   fi
   if [ -n "$inherited" ] && [ -z "$plugin_id" ]; then
     plugin_id=$(derive_plugin_id) || die "a profiled session runs pr-session from the plugin cache only (can't tell the plugin id here)"
