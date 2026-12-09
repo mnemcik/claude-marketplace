@@ -7,7 +7,8 @@
 #   pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME
 #              [--item URL] [--stop analysis|spec|implementation|spec-implementation]
 #              [--contract URL] [--checkout DIR] [--add-dir DIR]... [--branch NAME]
-#              [--tracker URL] [--take-over PR_URL] [--continue] [--state-dir DIR] [--print]
+#              [--tracker URL] [--take-over PR_URL] [--continue] [--profile NAME] [--plugin-id ID]
+#              [--state-dir DIR] [--print]
 #
 # The session runs `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`
 # in DIR. Its first message is DIR/.claude/pr-workflow/preamble.md (if present), the
@@ -23,6 +24,17 @@
 # permissions.additionalDirectories: file access only, no skills or agents load from them.
 # Only the checkout (resolved) is also written into the first message.
 #
+# --profile NAME runs the session on the profile ${XDG_CONFIG_HOME:-$HOME/.config}/
+# pr-workflow/profiles/NAME.json (the seven option values) instead of the user-scope
+# options: they go into the settings as pluginConfigs for the plugin (its id derived
+# from this script's cache path, or --plugin-id), the session's environment gets
+# PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
+# --orchestrator must start with NAME-. Called with PR_WORKFLOW_PROFILE set, any other
+# (or no) --profile is refused. While any profile exists (or with --profile), every
+# start refuses intake repos or a resolved tracker shared with another profile or the
+# user settings, and denies Edit on the profiles and state folders. Each start writes
+# its first message and launcher into a folder of its own under STATE/prompts/.
+#
 # Full mode ($TMUX set, no --print): opens window NAME in the current tmux session,
 # then watches its screen for up to PR_SESSION_WAIT seconds (default 20).
 # Manual mode (no $TMUX, or --print): prints the command; starts nothing.
@@ -36,6 +48,7 @@
 set -u
 export LC_ALL=C
 role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover="" cont=0
+profile="" plugin_id=""
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
@@ -56,6 +69,8 @@ while [ $# -gt 0 ]; do
     --tracker) need "$@"; tracker=$2; shift 2 ;;
     --take-over) need "$@"; takeover=$2; shift 2 ;;
     --continue) cont=1; shift ;;
+    --profile) need "$@"; profile=$2; shift 2 ;;
+    --plugin-id) need "$@"; plugin_id=$2; shift 2 ;;
     --state-dir) need "$@"; state_dir=$2; shift 2 ;;
     --print) print=1; shift ;;
     -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -82,7 +97,7 @@ has_ctl() {
   case "$1" in *[[:cntrl:]]*|*$'\xc2'[$'\x80'-$'\x9f']*|*$'\xe2\x80'[$'\xa8\xa9']*) return 0 ;; esac
   return 1
 }
-for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" ${adddirs[@]+"${adddirs[@]}"}; do
+for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" "$profile" "$plugin_id" ${adddirs[@]+"${adddirs[@]}"}; do
   has_ctl "$v" && die "a value contains a control character"
 done
 # The folders the session works in besides --dir: absolute (claude runs in --dir, not
@@ -146,7 +161,133 @@ if [ -n "$branch" ]; then
   case "$branch" in HEAD|-*|/*|*/|*.|*..*|*//*|.*|*/.*|*.lock|*.lock/*) die "bad --branch" ;; esac
 fi
 
-# The settings, built before any file is written (a failure here leaves no file).
+# Profiles (#74). A profile is the owner's file of the seven option values; it reaches
+# the session only through the settings JSON below, never through a workspace file.
+profiles_dir="${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles"
+user_settings="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"
+inherited=${PR_WORKFLOW_PROFILE:-}
+if [ -n "$inherited" ] && [ "$profile" != "$inherited" ]; then
+  die "this session runs profile $inherited; start children with --profile $inherited"
+fi
+profile_name_ok() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_]{0,31}$'; }
+if [ -n "$profile" ]; then
+  profile_name_ok "$profile" || die "--profile must match [A-Za-z0-9][A-Za-z0-9_]{0,31} (no - or .)"
+  case "$window" in "$profile"-?*) ;; *) die "--window must start with $profile- (profile $profile)" ;; esac
+  case "$orch" in "$profile"-?*) ;; *) die "--orchestrator must start with $profile- (profile $profile)" ;; esac
+fi
+pfiles=()
+if [ -d "$profiles_dir" ]; then
+  for f in "$profiles_dir"/*.json; do [ -e "$f" ] || [ -L "$f" ] && pfiles+=("$f"); done
+fi
+profiled=0; { [ -n "$profile" ] || [ ${#pfiles[@]} -gt 0 ]; } && profiled=1
+if [ -n "$plugin_id" ]; then
+  printf '%s' "$plugin_id" | grep -Eq '^pr-workflow@[A-Za-z0-9._-]+$' || die "--plugin-id must be pr-workflow@<marketplace>"
+fi
+# The plugin id from the cache layout …/<marketplace>/pr-workflow/<version>/bin/pr-session.
+derive_plugin_id() {
+  local b v p m
+  b=$(cd -P "$(dirname "$0")" 2>/dev/null && pwd) || return 1
+  [ "$(basename "$b")" = bin ] || return 1
+  v=$(dirname "$b"); p=$(dirname "$v")
+  [ "$(basename "$p")" = pr-workflow ] || return 1
+  m=$(basename "$(dirname "$p")")
+  printf '%s' "$m" | grep -Eq '^[A-Za-z0-9._-]+$' || return 1
+  printf 'pr-workflow@%s' "$m"
+}
+# Checks a profile's values (or the user scope's repo values, $2 = user) with jq and
+# prints them normalised: "<intake repos, lower case, comma-separated>\t<resolved tracker>".
+# shellcheck disable=SC2016
+check_values='
+  def keys7: ["author_repos","intake_repos","gate_status","standing_merge","standing_triage","bot_logins","tracker_repo"];
+  def strs: ["author_repos","intake_repos","gate_status","bot_logins","tracker_repo"];
+  def bools: ["standing_merge","standing_triage"];
+  def entries($k): (.[$k] // "") | split(",") | map(gsub("^[[:space:]]+|[[:space:]]+$"; "")) | map(select(. != ""));
+  def repo_ok: test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$");
+  def errors:
+    if type != "object" then "not a JSON object" else
+      ( if $user then empty else
+          (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
+          (keys[] as $k | select((keys7 | index($k)) == null) | "unknown key \($k)")
+        end ),
+      (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
+      (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
+      (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]]"))) | "\($k) has a control character"),
+      (["author_repos","intake_repos"][] as $k | select((.[$k] | type) == "string") | entries($k)[] | select(repo_ok | not) | "bad repo \(.)"),
+      (select((.tracker_repo | type) == "string" and (.tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "")) != "") | .tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "") | select(repo_ok | not) | "bad tracker_repo \(.)")
+    end;
+  [errors] as $e |
+  if ($e | length) > 0 then "ERR\t" + $e[0]
+  else
+    (entries("intake_repos") | map(ascii_downcase)) as $in |
+    ((.tracker_repo // "") | gsub("^[[:space:]]+|[[:space:]]+$"; "") | ascii_downcase) as $t |
+    ($in | join(",")) + "\t" + (if $t != "" then $t else ($in[0] // "") end)
+  end'
+# read_profile FILE: checks the file and its values; sets VALUES (normalised) or dies.
+read_profile() {
+  local f=$1 n out
+  n=$(basename "$f" .json)
+  profile_name_ok "$n" || die "profile $f: name must match [A-Za-z0-9][A-Za-z0-9_]{0,31}"
+  [ -L "$f" ] && die "profile $n: $f is a link"
+  [ -f "$f" ] || die "profile $n: no file $f"
+  [ -n "$(find "$f" "$profiles_dir" -prune \( -perm -020 -o -perm -002 \) -print 2>/dev/null)" ] \
+    && die "profile $n: $f or its folder is writable by group or others"
+  out=$(jq -r --argjson user false "$check_values" "$f" 2>/dev/null) || die "profile $n: $f isn't valid JSON"
+  case "$out" in ERR$'\t'*) die "profile $n: ${out#ERR$'\t'}" ;; esac
+  VALUES=$out
+}
+pvalues=""
+if [ "$profiled" = 1 ]; then
+  command -v jq >/dev/null 2>&1 || die "jq not found (needed to read profiles)"
+  command -v realpath >/dev/null 2>&1 || die "realpath not found (needed for the deny rules)"
+  [ -n "$plugin_id" ] || plugin_id=$(derive_plugin_id) || die "can't tell the plugin id; pass --plugin-id"
+  # Own values and every other source: "<name>\t<intake>\t<tracker>" lines.
+  others=() own=""
+  if [ -n "$profile" ]; then
+    read_profile "$profiles_dir/$profile.json"; own=$VALUES
+    case "$own" in *$'\t') die "profile $profile: no tracker (set tracker_repo or intake_repos)" ;; esac
+  fi
+  for f in ${pfiles[@]+"${pfiles[@]}"}; do
+    n=$(basename "$f" .json)
+    [ "$n" = "$profile" ] && continue
+    read_profile "$f"; others+=("profile $n"$'\t'"$VALUES")
+  done
+  # The user scope's values (only read here, so a start with no profile is as in 0.12.0).
+  if [ -e "$user_settings" ]; then
+    uout=$(jq -r --arg id "$plugin_id" --argjson user true "(.pluginConfigs[\$id].options // {}) | $check_values" "$user_settings" 2>/dev/null) \
+      || die "user settings: $user_settings isn't valid JSON"
+  else
+    uout=$'\t'
+  fi
+  case "$uout" in ERR$'\t'*) die "user settings: ${uout#ERR$'\t'}" ;; esac
+  if [ -n "$profile" ]; then others+=("user settings"$'\t'"$uout"); else own=$uout; fi
+  own_in=${own%%$'\t'*}; own_tr=${own#*$'\t'}
+  for o in ${others[@]+"${others[@]}"}; do
+    oname=${o%%$'\t'*}; rest=${o#*$'\t'}; o_in=${rest%%$'\t'*}; o_tr=${rest#*$'\t'}
+    old_ifs=$IFS; IFS=,
+    for r in $own_in; do
+      for q in $o_in; do [ "$r" = "$q" ] && { IFS=$old_ifs; die "intake repo $r is also in $oname"; }; done
+    done
+    IFS=$old_ifs
+    [ -n "$own_tr" ] && [ "$own_tr" = "$o_tr" ] && die "tracker repo $own_tr is also $oname's tracker"
+  done
+  if [ -n "$profile" ]; then
+    pvalues=$(jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo} + {profile: $p}' "$profiles_dir/$profile.json") \
+      || die "can't read profile $profile"
+  fi
+fi
+
+manual=0; { [ -z "${TMUX:-}" ] || [ "$print" = 1 ]; } && manual=1
+if [ "$manual" = 0 ]; then
+  session=$(tmux display -p '#S') || die "can't read the current tmux session"
+  if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$window"; then
+    die "a window named $window already exists in tmux session $session"
+  fi
+fi
+
+# Every check is done; from here on files are written.
+mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
+
+# The settings.
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
 if [ ${#folders[@]} -gt 0 ]; then
   settings=$(jq -nc --argjson base "$settings" '$base | .permissions.additionalDirectories = $ARGS.positional' --args "${folders[@]}") \
@@ -156,10 +297,26 @@ if [ ${#folders[@]} -gt 0 ]; then
     || die "can't read the settings back (jq failed)"
   [ "$back" = "$(printf '%s\n' "${folders[@]}")" ] || die "a folder's path isn't valid UTF-8"
 fi
+if [ "$profiled" = 1 ]; then
+  # Edit rules cover every editing tool; // is Claude Code's form of an absolute path.
+  deny=()
+  for d in "$profiles_dir" "$state_dir"; do
+    resolve "$d" || die "can't resolve $d"
+    has_ctl "$RESOLVED" && die "a folder resolves to a path with a control character: $d"
+    deny+=("Edit(/$RESOLVED/**)")
+  done
+  settings=$(jq -nc --argjson base "$settings" '$base | .permissions.deny += $ARGS.positional' --args "${deny[@]}") \
+    || die "can't build the settings"
+  if [ -n "$profile" ]; then
+    settings=$(jq -nc --argjson base "$settings" --arg id "$plugin_id" --argjson o "$pvalues" '$base | .pluginConfigs = {($id): {options: $o}}') \
+      || die "can't build the settings"
+  fi
+fi
 
-# The first message, in a file the session reads (never through shell quoting).
-mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
-prompt="$state_dir/prompts/$window.md"
+# The first message and the launcher, in a folder of this start's own (#33), which the
+# session reads (never through shell quoting).
+run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
+prompt="$run_dir/prompt.md"
 {
   if [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
   echo "Load the \`pr-workflow:pr-$role\` skill and follow it."
@@ -167,6 +324,7 @@ prompt="$state_dir/prompts/$window.md"
   echo "role: $role"
   echo "window: $window"
   echo "orchestrator: $orch"
+  if [ -n "$profile" ]; then echo "profile: $profile"; fi
   for kv in "item:$item" "stop:$stop" "contract:$contract" "checkout:$checkout" "branch:$branch" "tracker:$tracker" "take-over:$takeover"; do
     if [ -n "${kv#*:}" ]; then echo "${kv%%:*}: ${kv#*:}"; fi
   done
@@ -174,19 +332,18 @@ prompt="$state_dir/prompts/$window.md"
 } > "$prompt" || die "can't write $prompt"
 
 args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
+envp=""; [ -n "$profile" ] && envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") "
 
-if [ -z "${TMUX:-}" ] || [ "$print" = 1 ]; then
-  printf 'cd %q && %s -- "$(cat %q)"\n' "$dir" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
+if [ "$manual" = 1 ]; then
+  printf 'cd %q && %s%s -- "$(cat %q)"\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
   exit 2
 fi
 
-session=$(tmux display -p '#S') || die "can't read the current tmux session"
-if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$window"; then
-  die "a window named $window already exists in tmux session $session"
-fi
-launcher="$state_dir/prompts/$window.sh"
+launcher="$run_dir/launcher.sh"
 {
   echo '#!/bin/bash'
+  # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
+  if [ -n "$profile" ]; then printf 'export PR_WORKFLOW_PROFILE=%q\n' "$profile"; fi
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \

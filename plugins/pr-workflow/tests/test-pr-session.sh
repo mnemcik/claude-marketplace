@@ -13,7 +13,7 @@ cat > "$tmp/bin/tmux" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "$LOG"
 case "$1" in
-  display) echo sess ;;
+  display) echo "${FAKE_SESSION:-sess}" ;;
   list-windows)
     case "$*" in
       *window_name*) printf '%s\n' ${FAKE_WINDOWS:-} ;;
@@ -25,6 +25,8 @@ esac
 EOF
 chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" LOG="$tmp/log" PR_SESSION_WAIT=0
+# Never the real profiles or user settings (#74).
+export XDG_CONFIG_HOME="$tmp/xdg" CLAUDE_CONFIG_DIR="$tmp/claude-config"; unset PR_WORKFLOW_PROFILE
 echo "Workspace preamble line." > "$tmp/ws/.claude/pr-workflow/preamble.md"
 st="$tmp/state"
 I=https://github.com/o/r/issues/5
@@ -35,6 +37,13 @@ check() { # name expected-exit actual-exit output [grep]
   else fail=$((fail+1)); echo "FAIL: $1 (exit $3, want $2): $4"; fi
 }
 run() { "$BASH" "$ps" --state-dir "$st" "$@" 2>&1; }
+# Each start writes into a folder of its own (#33); find it from the start's own output:
+# pm OUTPUT gives the prompt a manual-mode start printed; pl the launcher of the last
+# full-mode start (from the tmux stub's log); none() counts the folders for a window.
+pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))"$/\1/p' | tail -1; }
+pl() { sed -n 's/.* bash \(.*launcher\.sh\)$/\1/p' "$LOG" | tail -1; }
+plp() { printf '%s/prompt.md' "$(dirname "$(pl)")"; }
+none() { ls -d "$st/prompts/$1".* 2>/dev/null | wc -l | tr -d ' '; }
 
 # Manual mode (no TMUX): prints the command, exit 2.
 out=$(unset TMUX; run --role author --window a-1 --dir "$tmp/ws" --orchestrator orchestrator --item "$I" --stop spec); rc=$?
@@ -44,7 +53,7 @@ check "settings accept messages" 2 $rc "$out" 'crossSessionInbound'
 check "settings deny delegation (scoped)" 2 $rc "$out" 'Agent\(pr-workflow:pr-author\)'
 check "settings deny delegation (bare)" 2 $rc "$out" 'Agent\(pr-orchestrator\)'
 check "no --disallowedTools (it is in the agent)" 0 0 "$(printf '%s' "$out" | grep -c disallowedTools)" "0"
-p="$st/prompts/a-1.md"
+p=$(pm "$out"); p1=$p
 check "prompt starts with the preamble" 0 0 "$(head -1 "$p")" "Workspace preamble line."
 check "prompt has the fixed skill line" 0 0 "$(cat "$p")" 'Load the `pr-workflow:pr-author` skill and follow it.'
 check "prompt has item and stop" 0 0 "$(cat "$p")" "item: $I"
@@ -52,7 +61,7 @@ check "prompt has stop" 0 0 "$(cat "$p")" "stop: spec"
 check "prompt has orchestrator" 0 0 "$(cat "$p")" "orchestrator: orchestrator"
 check "prompt leaves out unset keys" 0 0 "$(grep -c '^branch:' "$p")" "0"
 out=$(unset TMUX; run --role intake --window intake --dir "$tmp/bare" --orchestrator orchestrator); rc=$?
-check "intake without preamble" 2 $rc "$(head -1 "$st/prompts/intake.md")" 'Load the `pr-workflow:pr-intake` skill'
+check "intake without preamble" 2 $rc "$(head -1 "$(pm "$out")")" 'Load the `pr-workflow:pr-intake` skill'
 check "--print forces manual mode" 2 "$(TMUX=x run --print --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator >/dev/null; echo $?)" ""
 
 # Refusals.
@@ -66,26 +75,28 @@ check "value with a newline" 1 "$(run --role author --window a --dir "$tmp/ws" -
 check "bad window name" 1 "$(run --role intake --window 'a b' --dir "$tmp/ws" --orchestrator o >/dev/null; echo $?)" ""
 
 # --continue (#68): an author's fallback continuation; needs --role author and --branch.
-[ "$(grep -c '^continue:' "$st/prompts/a-1.md")" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: no continue line without --continue"; }
+[ "$(grep -c '^continue:' "$p1")" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: no continue line without --continue"; }
 out=$(unset TMUX; run --role author --window c-1 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --branch gh-5-x --continue); rc=$?
 check "continue: manual mode exits 2" 2 $rc "$out" ""
-check "continue: last line" 0 0 "$(tail -1 "$st/prompts/c-1.md")" "continue: yes"
-check "continue: branch line kept" 0 0 "$(cat "$st/prompts/c-1.md")" "branch: gh-5-x"
-bl=$(grep -n '^branch:' "$st/prompts/c-1.md" | cut -d: -f1); cl=$(grep -n '^continue:' "$st/prompts/c-1.md" | cut -d: -f1)
+c1=$(pm "$out")
+check "continue: last line" 0 0 "$(tail -1 "$c1")" "continue: yes"
+check "continue: branch line kept" 0 0 "$(cat "$c1")" "branch: gh-5-x"
+bl=$(grep -n '^branch:' "$c1" | cut -d: -f1); cl=$(grep -n '^continue:' "$c1" | cut -d: -f1)
 [ -n "$bl" ] && [ -n "$cl" ] && [ "$bl" -lt "$cl" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: continue: branch line before continue line ($bl, $cl)"; }
-[ "$(grep -c '^continue:' "$st/prompts/c-1.md")" = 1 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: continue: exactly one continue line"; }
+[ "$(grep -c '^continue:' "$c1")" = 1 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: continue: exactly one continue line"; }
 out=$(unset TMUX; run --role author --window c-2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --branch gh-5-y --take-over https://github.com/o/r/pull/2 --continue); rc=$?
 check "continue with take-over: exits 2" 2 $rc "$out" ""
-check "continue with take-over: take-over line" 0 0 "$(cat "$st/prompts/c-2.md")" "take-over: https://github.com/o/r/pull/2"
-check "continue with take-over: last line" 0 0 "$(tail -1 "$st/prompts/c-2.md")" "continue: yes"
+c2=$(pm "$out")
+check "continue with take-over: take-over line" 0 0 "$(cat "$c2")" "take-over: https://github.com/o/r/pull/2"
+check "continue with take-over: last line" 0 0 "$(tail -1 "$c2")" "continue: yes"
 out=$(unset TMUX; run --role author --window c-3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --continue); rc=$?
 check "continue without --branch refused" 1 $rc "$out" "--continue needs --role author and --branch"
-check "continue without --branch: no prompt file" 0 0 "$(ls "$st/prompts/c-3.md" 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "continue without --branch: no prompt file" 0 0 "$(none c-3)" "0"
 out=$(unset TMUX; run --role intake --window c-4 --dir "$tmp/ws" --orchestrator o --branch gh-5-x --continue); rc=$?
 check "continue with role intake refused" 1 $rc "$out" "--continue needs --role author and --branch"
-check "continue with role intake: no prompt file" 0 0 "$(ls "$st/prompts/c-4.md" 2>/dev/null | wc -l | tr -d ' ')" "0"
+check "continue with role intake: no prompt file" 0 0 "$(none c-4)" "0"
 out=$(unset TMUX; run --role author --window c-5 --dir "$tmp/ws" --orchestrator o --item "$I" --stop analysis --branch gh-5-z --continue); rc=$?
-check "continue with any stop" 2 $rc "$(tail -1 "$st/prompts/c-5.md")" "continue: yes"
+check "continue with any stop" 2 $rc "$(tail -1 "$(pm "$out")")" "continue: yes"
 
 # --branch must be a branch name git accepts, never option-like (#68 review).
 for b in -x a..b a//b a/ /a a. .a a/.b a.lock a.lock/b HEAD; do
@@ -142,7 +153,7 @@ export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
 setting() { awk 'p{print; exit} $0=="--settings"{p=1}' "$1"; }
 today='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
 launch() { # window; runs the written launcher (the stub tmux runs nothing)
-  ARGS_OUT="$tmp/args-$1" bash "$st/prompts/$1.sh" </dev/null >/dev/null 2>&1
+  ARGS_OUT="$tmp/args-$1" bash "$(pl)" </dev/null >/dev/null 2>&1
 }
 printed() { # window, manual-mode output; runs the printed command
   ( ARGS_OUT="$tmp/args-$1-manual"; export ARGS_OUT; eval "$2" ) </dev/null >/dev/null 2>&1
@@ -158,7 +169,7 @@ out=$(run --role author --window a-2 --dir "$tmp/ws" --orchestrator o --item "$I
 check "full mode starts" 0 $rc "$out" "started @9 a-2"
 check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window -d -P -F #{window_id} -t sess: -n a-2 -c $tmp/ws"
 check "never new-session" 0 0 "$(grep -c new-session "$LOG")" "0"
-check "launcher runs the agent" 0 0 "$(cat "$st/prompts/a-2.sh")" "--agent pr-workflow:pr-author"
+check "launcher runs the agent" 0 0 "$(cat "$(pl)")" "--agent pr-workflow:pr-author"
 out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you trust?' run --role author --window a-3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
 check "trust prompt exits 5" 5 $rc "$out" "TRUST PROMPT in window a-3 (@9): the owner must answer it there (an added-folder prompt can follow)"
 out=$(FAKE_GONE=1 run --role author --window a-4 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
@@ -171,14 +182,14 @@ launch a-6; s=$(setting "$tmp/args-a-6")
 check "checkout: additionalDirectories" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\"]"
 check "checkout: keeps the deny list" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.deny' )" "$(printf '%s' "$today" | jq -c '.permissions.deny')"
 check "checkout: keeps crossSessionInbound" 0 0 "$(printf '%s' "$s" | jq -r '.crossSessionInbound')" "accept"
-check "checkout: prompt keeps checkout line" 0 0 "$(cat "$st/prompts/a-6.md")" "checkout: $tmp/co"
+check "checkout: prompt keeps checkout line" 0 0 "$(cat "$(plp)")" "checkout: $tmp/co"
 check "checkout: agent still passed" 0 0 "$(sed -n 2p "$tmp/args-a-6")" "pr-workflow:pr-author"
 check "checkout: first message after '--'" 0 0 "$(awk 'p{print} $0=="--"{p=1}' "$tmp/args-a-6")" "checkout: $tmp/co"
 out=$(run --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co" --add-dir "$tmp/A" --add-dir "$tmp/B"); rc=$?
 check "folders: full mode starts" 0 $rc "$out" "started @9 a-7"
 launch a-7
 check "folders: checkout first, then in order" 0 0 "$(setting "$tmp/args-a-7" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\",\"$tmp/A\",\"$tmp/B\"]"
-check "folders: --add-dir not in the first message" 0 0 "$(grep -cE "$tmp/(A|B)" "$st/prompts/a-7.md")" "0"
+check "folders: --add-dir not in the first message" 0 0 "$(grep -cE "$tmp/(A|B)" "$(plp)")" "0"
 out=$(unset TMUX; run --role author --window a-7m --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co" --add-dir "$tmp/A" --add-dir "$tmp/B"); rc=$?
 printed a-7m "$out"
 m=$(setting "$tmp/args-a-7m-manual" 2>/dev/null); f=$(setting "$tmp/args-a-7" 2>/dev/null)
@@ -192,12 +203,12 @@ check "odd path: JSON holds it unchanged" 0 0 "$(setting "$tmp/args-a-8" | jq -r
 ln -s "$tmp/co" "$tmp/colink"
 out=$(run --role author --window a-13 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/colink" --add-dir "$tmp/A/../B"); launch a-13
 check "link and .. resolved in the settings" 0 0 "$(setting "$tmp/args-a-13" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\",\"$tmp/B\"]"
-check "checkout line holds the resolved path" 0 0 "$(grep '^checkout:' "$st/prompts/a-13.md")" "checkout: $tmp/co"
-[ "$(grep -c colink "$st/prompts/a-13.md")" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: link name left in the first message"; }
+check "checkout line holds the resolved path" 0 0 "$(grep '^checkout:' "$(plp)")" "checkout: $tmp/co"
+[ "$(grep -c colink "$(plp)")" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: link name left in the first message"; }
 wide() { # expected-substring, then pr-session folder args; HOME and --dir set by the caller's env
   out=$(run --role author --window a-14 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec "${@:2}"); rc=$?
   check "too wide: ${*:2}" 1 $rc "$out" "$1"
-  [ ! -e "$st/prompts/a-14.md" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: too-wide refusal wrote a prompt"; rm -f "$st/prompts/a-14.md"; }
+  [ "$(none a-14)" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: too-wide refusal wrote a prompt"; rm -rf "$st/prompts/a-14".*; }
 }
 mkdir -p "$tmp/hh/home" "$tmp/ws/inside"
 wide "too wide to grant: /" --add-dir /
@@ -221,7 +232,7 @@ if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
 fi
 chmod 700 "$tmp/noenter"
 out=$(HOME="$tmp/missinghome" run --role intake --window intake-h --dir "$tmp/ws" --orchestrator o --print); check "no folders: an unresolvable home doesn't matter" 2 $? "$out" "pr-workflow:pr-intake"
-mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir tr; do ln -sf "$(command -v $c)" "$tmp/norp/$c"; done
+mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir mktemp tr; do ln -sf "$(command -v $c)" "$tmp/norp/$c"; done
 out=$(PATH="$tmp/norp" au --add-dir "$tmp/A"); check "folders without realpath refused" 1 $? "$out" "realpath not found"
 out=$(PATH="$tmp/norp" run --role intake --window intake-r --dir "$tmp/ws" --orchestrator o --print); check "no folders: realpath not needed" 2 $? "$out" "pr-workflow:pr-intake"
 # A realpath that keeps a leading // (as busybox does for some paths): still folded.
@@ -290,6 +301,157 @@ printf '%s\n' "$cmds" | while IFS= read -r c; do
   [ "$rc" = 2 ] || { echo "FAIL: skill command (groups kept) refused (exit $rc): $c"; exit 1; }
 done && pass=$((pass+1)) || fail=$((fail+1))
 printf '%s\n' "$cmds" | grep -q -- '--add-dir <dir>' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: the skill's author command lacks [--add-dir <dir>]"; }
+
+# Profiles (#74). Spec criteria numbers in brackets.
+P="$XDG_CONFIG_HOME/pr-workflow/profiles"; mkdir -p "$P" "$CLAUDE_CONFIG_DIR"; chmod 700 "$P"
+mkprof() { printf '%s\n' "$2" > "${P:?}/$1.json"; chmod 600 "${P:?}/$1.json"; }
+A='{"author_repos":"o/a1","intake_repos":"o/a1, o/a2","gate_status":"ga","standing_merge":true,"standing_triage":true,"bot_logins":"ba[bot]","tracker_repo":"o/at"}'
+B='{"author_repos":"o/b1","intake_repos":"o/b1","gate_status":"gb","standing_merge":false,"standing_triage":false,"bot_logins":"bb[bot]","tracker_repo":""}'
+mkprof a "$A"; mkprof b "$B"
+echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/u1","tracker_repo":"o/ut","standing_merge":true}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+pid=(--plugin-id pr-workflow@m)
+pa() { run --role author --item "$I" --stop spec --dir "$tmp/ws" "$@"; }
+cat > "$tmp/bin/claude-stub" <<'EOF2'
+#!/bin/bash
+printf '%s\n' "$@" > "$ARGS_OUT"
+printf '%s' "${PR_WORKFLOW_PROFILE-unset}" > "$ARGS_OUT.env"
+EOF2
+export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
+pres=$(cd -P "$P" && pwd); sres=$(cd -P "$st" && pwd)
+
+# [1] full mode: pluginConfigs, deny rules, the variable, the profile line.
+export TMUX=fake; : > "$LOG"
+out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
+check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
+launch a-w1; s=$(setting "$tmp/args-a-w1")
+check "[1] pluginConfigs = a's values + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {profile:"a"}')"
+check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
+check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
+check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
+check "[1] deny keeps the agent rules" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[0]')" "Agent(pr-workflow:pr-author)"
+check "[1] launcher exports the variable" 0 0 "$(cat "$(pl)")" "export PR_WORKFLOW_PROFILE=a"
+check "[1] the session gets the variable" 0 0 "$(cat "$tmp/args-a-w1.env")" "a"
+check "[1] profile line after orchestrator" 0 0 "$(grep -A1 '^orchestrator:' "$(plp)")" "profile: a"
+check "[1] no tmux set-environment" 0 0 "$(grep -c set-environment "$LOG")" "0"
+# [2] manual mode.
+unset TMUX
+out=$(pa --profile a "${pid[@]}" --window a-m1 --orchestrator a-orchestrator); rc=$?
+check "[2] manual mode sets the variable" 2 $rc "$out" "PR_WORKFLOW_PROFILE=a "
+case "$(pm "$out")" in "$st"/prompts/a-m1.??????/prompt.md) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: [2] manual prompt not in its own folder: $(pm "$out")" ;; esac
+printed a-m1 "$out"
+check "[2] the printed command passes the variable" 0 0 "$(cat "$tmp/args-a-m1-manual.env")" "a"
+check "[2] same pluginConfigs as full mode" 0 0 "$(setting "$tmp/args-a-m1-manual" | jq -c .pluginConfigs)" "$(printf '%s' "$s" | jq -c .pluginConfigs)"
+# [3] bad profiles: nothing written.
+bad() { # label expected-substring
+  out=$(pa --profile z "${pid[@]}" --window z-x --orchestrator z-o); rc=$?
+  check "[3] $1" 1 $rc "$out" "$2"
+  [ "$(none z-x)" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [3] $1 wrote a prompt"; }
+  rm -f "${P:?}/z.json"
+}
+bad "missing profile" "no file"
+mkprof z "$A"; mv "$P/z.json" "$tmp/zreal.json"; ln -s "$tmp/zreal.json" "$P/z.json"; bad "link" "is a link"
+mkprof z "$A"; chmod 620 "$P/z.json"; bad "group-writable" "writable by group or others"
+mkprof z "$A"; chmod 602 "$P/z.json"; bad "world-writable" "writable by group or others"
+mkprof z "$A"; chmod 770 "$P"; bad "group-writable folder" "writable by group or others"; chmod 700 "$P"
+mkprof z 'not json'; bad "not JSON" "isn't valid JSON"
+mkprof z '[1]'; bad "not an object" "not a JSON object"
+mkprof z "$(printf '%s' "$A" | jq -c 'del(.bot_logins)')"; bad "missing key" "missing key bot_logins"
+mkprof z "$(printf '%s' "$A" | jq -c '. + {profile:"z"}')"; bad "extra key" "unknown key profile"
+mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong type" "standing_merge must be true or false"
+mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = 7')"; bad "repo list not a string" "intake_repos must be a string"
+mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = "o/z1, not a repo"')"; bad "bad repo entry" "bad repo not a repo"
+mkprof z "$(printf '%s' "$A" | jq -c '.tracker_repo = "x"')"; bad "bad tracker" "bad tracker_repo x"
+mkprof z "$(printf '%s' "$A" | jq -c '.gate_status = "a\nb"')"; bad "control character" "gate_status has a control character"
+mkprof z '{"author_repos":"","intake_repos":"","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":""}'; bad "empty tracker" "no tracker"
+for n in a-b a.b; do
+  out=$(pa --profile "$n" "${pid[@]}" --window "$n-x" --orchestrator "$n-o"); check "[3] profile name $n refused" 1 $? "$out" "--profile must match"
+done
+# [4] names must start with the profile.
+out=$(pa --profile a "${pid[@]}" --window w1 --orchestrator a-o); check "[4] window prefix" 1 $? "$out" "--window must start with a-"
+out=$(pa --profile a "${pid[@]}" --window a-w --orchestrator orchestrator); check "[4] orchestrator prefix" 1 $? "$out" "--orchestrator must start with a-"
+out=$(pa --profile a "${pid[@]}" --window a- --orchestrator a-o); check "[4] bare prefix" 1 $? "$out" "--window must start with a-"
+# [5] overlap with other sources.
+mkprof c "$(printf '%s' "$B" | jq -c '.intake_repos = "O/A2"')"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] intake shared with a profile" 1 $? "$out" "intake repo o/a2 is also in profile c"
+mkprof c "$(printf '%s' "$B" | jq -c '.intake_repos = "o/c1" | .tracker_repo = "o/AT"')"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] tracker shared with a profile" 1 $? "$out" "tracker repo o/at is also profile c's tracker"
+mkprof c "$(printf '%s' "$B" | jq -c '.intake_repos = "" | .tracker_repo = "o/c1" | .author_repos = "o/a1"')"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] author_repos may overlap" 2 $? "$out" ""
+rm -f "${P:?}/c.json"
+cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/us.json"
+echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/x, o/a1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] intake shared with user settings" 1 $? "$out" "intake repo o/a1 is also in user settings"
+echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/x","tracker_repo":"o/at"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] tracker shared with user settings" 1 $? "$out" "tracker repo o/at is also user settings's tracker"
+echo '{"pluginConfigs":{"pr-workflow@other":{"options":{"intake_repos":"o/a1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] another plugin id's values don't count" 2 $? "$out" ""
+echo '{"pluginConfigs":' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] unparsable user settings" 1 $? "$out" "user settings:"
+echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"bad"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] bad user-scope repo" 1 $? "$out" "user settings: bad repo bad"
+rm -f "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile b "${pid[@]}" --window b-x --orchestrator b-o); check "[5] no user settings file" 2 $? "$out" ""
+cp "$tmp/us.json" "$CLAUDE_CONFIG_DIR/settings.json"
+mkprof c "$(printf '%s' "$B" | jq -c '.intake_repos = "o/c1, , o/c2," | .tracker_repo = ""')"
+out=$(pa --profile c "${pid[@]}" --window c-x --orchestrator c-o); check "[5] empty entries skipped; tracker = first non-empty" 2 $? "$out" ""
+rm -f "${P:?}/c.json"
+# [6] an unprofiled start while a profile exists.
+echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"o/b1"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[6] unprofiled overlap refused" 1 $? "$out" "intake repo o/b1 is also in profile b"
+cp "$tmp/us.json" "$CLAUDE_CONFIG_DIR/settings.json"
+export TMUX=fake; : > "$LOG"
+out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[6] unprofiled start, no overlap" 0 $? "$out" "started @9 intake"
+launch intake; s=$(setting "$tmp/args-intake")
+check "[6] unprofiled: no pluginConfigs" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs')" "null"
+check "[6] unprofiled: deny rules" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
+check "[6] unprofiled: no variable" 0 0 "$(cat "$tmp/args-intake.env")" "unset"
+check "[6] unprofiled: no profile line" 0 0 "$(grep -c '^profile:' "$(plp)")" "0"
+unset TMUX
+out=$(run --role intake --window intake --dir "$tmp/ws" --orchestrator o); check "[6] unprofiled, profiles, no plugin id" 1 $? "$out" "pass --plugin-id"
+# [7] an author-only profile.
+mkprof e '{"author_repos":"o/e1","intake_repos":"","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":"o/et"}'
+out=$(pa --profile e "${pid[@]}" --window e-x --orchestrator e-o); check "[7] author-only profile starts" 2 $? "$out" ""
+rm -f "${P:?}/e.json"
+# [8] an inherited profile.
+out=$(PR_WORKFLOW_PROFILE=a pa --profile b "${pid[@]}" --window b-x --orchestrator b-o); check "[8] another profile refused" 1 $? "$out" "this session runs profile a"
+out=$(PR_WORKFLOW_PROFILE=a run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[8] no profile refused" 1 $? "$out" "start children with --profile a"
+out=$(PR_WORKFLOW_PROFILE=a pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
+# [9] the plugin id.
+out=$(pa --profile a --window a-x --orchestrator a-o); check "[9] no id from a checkout" 1 $? "$out" "pass --plugin-id"
+out=$(pa --profile a --plugin-id other --window a-x --orchestrator a-o); check "[9] bad --plugin-id" 1 $? "$out" "--plugin-id must be"
+mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
+out=$("$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" --profile a --window a-x --orchestrator a-o 2>&1); rc=$?
+check "[9] derived id starts" 2 $rc "$out" ""
+printed a-xd "$out"
+check "[9] derived id pr-workflow@mk" 0 0 "$(setting "$tmp/args-a-xd-manual" | jq -c '.pluginConfigs | keys')" '["pr-workflow@mk"]'
+# [10] the same window name twice (#33).
+out1=$(pa --window same --orchestrator o --item https://github.com/o/r/issues/1 "${pid[@]}")
+out2=$(pa --window same --orchestrator o --item https://github.com/o/r/issues/2 "${pid[@]}")
+p1=$(pm "$out1"); p2=$(pm "$out2")
+[ -n "$p1" ] && [ "$p1" != "$p2" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [10] manual starts share a prompt ($p1, $p2)"; }
+check "[10] the first printed command keeps its message" 0 0 "$(cat "$p1")" "item: https://github.com/o/r/issues/1"
+export TMUX=fake; : > "$LOG"
+FAKE_SESSION=s1 pa --window same2 --orchestrator o "${pid[@]}" >/dev/null; l1=$(pl)
+FAKE_SESSION=s2 pa --window same2 --orchestrator o "${pid[@]}" >/dev/null; l2=$(pl)
+[ -n "$l1" ] && [ "$l1" != "$l2" ] && [ -f "$l1" ] && [ -f "$l2" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [10] full starts share a launcher ($l1, $l2)"; }
+n=$(none same2)
+out=$(FAKE_WINDOWS=same2 pa --window same2 --orchestrator o "${pid[@]}"); check "[10] duplicate refused" 1 $? "$out" "already exists"
+check "[10] a refused duplicate writes no folder" 0 0 "$(none same2)" "$n"
+unset TMUX
+# [14] a preamble's own profile line comes first; the last one is pr-session's.
+mkdir -p "$tmp/ws2/.claude/pr-workflow"; printf 'profile: x\n' > "$tmp/ws2/.claude/pr-workflow/preamble.md"
+out=$(run --role author --item "$I" --stop spec --dir "$tmp/ws2" --profile a "${pid[@]}" --window a-p --orchestrator a-o)
+check "[14] last profile line is pr-session's" 0 0 "$(grep '^profile:' "$(pm "$out")" | tail -1)" "profile: a"
+printed a-p "$out"
+check "[14] the preamble doesn't change the settings" 0 0 "$(setting "$tmp/args-a-p-manual" | jq -r '.pluginConfigs["pr-workflow@m"].options.profile')" "a"
+# [11] no profile: the user settings file isn't read, the settings are 0.12.0's.
+rm -f "${P:?}"/*.json; echo 'not json' > "$CLAUDE_CONFIG_DIR/settings.json"
+export TMUX=fake; : > "$LOG"
+out=$(run --role intake --window intake-n --dir "$tmp/ws" --orchestrator o); check "[11] no profile, broken user settings: starts" 0 $? "$out" "started @9 intake-n"
+launch intake-n
+[ "$(setting "$tmp/args-intake-n")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
+check "[11] no variable in the launcher" 0 0 "$(grep -c PR_WORKFLOW_PROFILE "$(pl)")" "0"
+unset TMUX PR_SESSION_CLAUDE
 
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
