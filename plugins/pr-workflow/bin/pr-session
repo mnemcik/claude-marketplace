@@ -231,11 +231,14 @@ check_values='
 # group- or world-writable only with the sticky bit), so no one else can swap a
 # profile between its check and its read.
 uid=$(id -u)
+# The user's private group, if any: its name is the user's name and it is their primary group.
+priv_gid=""; [ "$(id -gn 2>/dev/null)" = "$(id -un 2>/dev/null)" ] && priv_gid=$(id -g)
 # find_hit FIND-ARGS: true when find prints an entry, or fails (a check that can't run refuses).
 find_hit() { local o; o=$(find "$@" -print 2>/dev/null) || return 0; [ -n "$o" ]; }
 check_profiles_dir() {
   local d
   resolve "$profiles_dir" || die "can't resolve the profiles folder $profiles_dir"
+  has_ctl "$RESOLVED" && die "the profiles folder resolves to a path with a control character"
   profiles_dir=$RESOLVED
   find_hit "$profiles_dir" -prune ! -user "$uid" && die "the profiles folder $profiles_dir isn't owned by you"
   find_hit "$profiles_dir" -prune \( -perm -020 -o -perm -002 \) \
@@ -243,7 +246,9 @@ check_profiles_dir() {
   d=$(dirname "$profiles_dir")
   while :; do
     find_hit "$d" -prune ! -user "$uid" ! -user 0 && die "a folder above the profiles ($d) isn't owned by you or root"
-    find_hit "$d" -prune \( -perm -020 -o -perm -002 \) ! -perm -1000 \
+    # Group write is fine where the group is the user's own private group (umask 002 setups).
+    if [ "$priv_gid" != "" ]; then gw=(! -group "$priv_gid"); else gw=(); fi
+    find_hit "$d" -prune \( \( -perm -020 ${gw[@]+"${gw[@]}"} \) -o -perm -002 \) ! -perm -1000 \
       && die "a folder above the profiles ($d) is writable by group or others"
     [ "$d" = / ] && break
     d=$(dirname "$d")
@@ -258,8 +263,9 @@ read_profile() {
   [ -L "$f" ] && die "profile $n: $f is a link"
   [ -f "$f" ] || die "profile $n: no file $f"
   find_hit "$f" -prune ! -user "$uid" && die "profile $n: $f isn't owned by you"
+  find_hit "$f" -prune -links +1 && die "profile $n: $f has another hard link"
   find_hit "$f" -prune \( -perm -020 -o -perm -002 \) \
-    && die "profile $n: $f or its folder is writable by group or others"
+    && die "profile $n: $f is writable by group or others"
   CONTENT=$(cat -- "$f" && echo .) || die "profile $n: can't read $f"
   CONTENT=${CONTENT%.}
   out=$(printf '%s' "$CONTENT" | jq -r -s --argjson user false "if length != 1 then \"ERR\tnot one JSON object\" else (.[0] | $check_values) end" 2>/dev/null) \
@@ -275,6 +281,9 @@ if [ "$profiled" = 1 ]; then
     # From a profiled session, the id is the one this script's place gives, never another.
     [ "$plugin_id" = "$(derive_plugin_id)" ] || die "a profiled session can't choose --plugin-id"
   fi
+  if [ -n "$inherited" ] && [ -z "$plugin_id" ]; then
+    plugin_id=$(derive_plugin_id) || die "a profiled session runs pr-session from the plugin cache only (can't tell the plugin id here)"
+  fi
   [ -n "$plugin_id" ] || plugin_id=$(derive_plugin_id) || die "can't tell the plugin id; pass --plugin-id"
   check_profiles_dir
   pfiles=()
@@ -283,19 +292,22 @@ if [ "$profiled" = 1 ]; then
   others=() own=""
   own_content=""
   if [ -n "$profile" ]; then
+    # The name as the folder lists it (a case-insensitive filesystem would read a.json for A).
+    found=0
+    for f in ${pfiles[@]+"${pfiles[@]}"}; do [ "$(basename "$f")" = "$profile.json" ] && found=1; done
+    [ "$found" = 1 ] || die "no profile $profile (no file $profiles_dir/$profile.json with that exact name)"
     read_profile "$profiles_dir/$profile.json"; own=$VALUES; own_content=$CONTENT
     case "$own" in *$'\t') die "profile $profile: no tracker (set tracker_repo or intake_repos)" ;; esac
   fi
   for f in ${pfiles[@]+"${pfiles[@]}"}; do
     n=$(basename "$f" .json)
-    # Its own file by identity, not by name (a case-insensitive filesystem has A.json = a.json).
-    [ -n "$profile" ] && [ "$f" -ef "$profiles_dir/$profile.json" ] && continue
+    [ "$n" = "$profile" ] && continue
     read_profile "$f"; others+=("profile $n"$'\t'"$VALUES")
   done
   # The user scope's values (only read here, so a start with no profile is as in 0.12.0).
   if [ -e "$user_settings" ]; then
-    uout=$(jq -r -s --arg id "$plugin_id" --argjson user true "if length != 1 then \"ERR\tnot one JSON object\" else (.[0].pluginConfigs[\$id].options // {}) | $check_values end" "$user_settings" 2>/dev/null) \
-      || die "user settings: can't read $user_settings (not valid JSON, or pluginConfigs isn't an object)"
+    uout=$(jq -r -s --arg id "$plugin_id" --argjson user true "if length > 1 then \"ERR\tnot one JSON object\" else ((.[0] // {}).pluginConfigs[\$id].options // {}) | $check_values end" "$user_settings" 2>/dev/null) \
+      || die "user settings: can't read $user_settings (not valid JSON, or not the shape Claude Code writes)"
   else
     uout=$'\t'
   fi

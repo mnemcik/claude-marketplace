@@ -63,7 +63,7 @@ Opens window `NAME` in the current tmux session running `claude --agent pr-workf
 
 ### Separate domains
 
-To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link and owned by you; the folder, checked where it points if it is a link, owned by you; neither writable by group or others; every folder above them owned by you or root and not writable by group or others unless sticky; one JSON object, read once) holding exactly the seven option values:
+To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link, with no other hard link, and owned by you; the folder, checked where it points if it is a link, owned by you; neither writable by group or others; every folder above them owned by you or root and not writable by group (unless the group is your own private group) or others unless sticky; one JSON object, read once) holding exactly the seven option values:
 
 ```json
 {"author_repos": "me/app", "intake_repos": "me/app, me/lib", "gate_status": "", "standing_merge": false,
@@ -83,7 +83,7 @@ Start the domain's orchestrator yourself, inside tmux, with `pr-session` from th
 - **Moving a domain out of your user settings:** wait until no unprofiled batch runs, remove its repos from the user-scope options, then write its profile. Change a profile only between runs: a session keeps the values it started with.
 - **Not covered:** a stand-alone intake or an author you start by hand runs on your user settings; GitHub identity per domain is `GH_CONFIG_DIR` or a `gh` account switcher, not the profile.
 - **Undocumented behaviour.** That Claude Code takes `pluginConfigs` from `--settings` was tested (2.1.337), not documented. If a release stops honouring it, profiled sessions stop at their profile check instead of running on your user settings.
-- **Limits.** The settings deny `Edit` on the profiles and state folders, but a session's shell can still get past that (a script, `env -u PR_WORKFLOW_PROFILE`, or pointing `XDG_CONFIG_HOME` or `CLAUDE_CONFIG_DIR` at a folder it wrote). The launcher holds the profile's values in plain text under the state folder.
+- **Limits.** The settings deny `Edit` on the profiles and state folders, but a session's shell can still get past that (a script, `env -u PR_WORKFLOW_PROFILE`, or pointing `XDG_CONFIG_HOME` or `CLAUDE_CONFIG_DIR` at a folder it wrote). The launcher holds the profile's values in plain text under the state folder. A profiled session runs `pr-session` from the plugin cache only (its plugin id comes from there). The folder checks read owner and mode bits only, not ACLs: an ACL that lets another account write there isn't seen.
 
 ### pr-owner-post
 

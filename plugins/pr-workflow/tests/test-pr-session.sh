@@ -374,6 +374,14 @@ chmod 777 "$XDG_CONFIG_HOME"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] writable folder above the profiles" 1 $? "$out" "a folder above the profiles"
 chmod 1777 "$XDG_CONFIG_HOME"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] sticky folder above is fine" 2 $? "$out" ""
+chmod 775 "$XDG_CONFIG_HOME"
+if [ "$(id -gn)" != "$(id -un)" ]; then
+  out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above, shared group" 1 $? "$out" "a folder above the profiles"
+else echo "skip: primary group is private (shared-group case)"; fi
+# A private group (its name is the user's): group write above is fine (umask 002 setups).
+mkdir -p "$tmp/idstub"; realid=$(command -v id)
+printf '#!/bin/sh\ncase "$1" in -gn) exec %s -un ;; *) exec %s "$@" ;; esac\n' "$realid" "$realid" > "$tmp/idstub/id"; chmod +x "$tmp/idstub/id"
+out=$(PATH="$tmp/idstub:$PATH" pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] group-writable folder above, private group" 2 $? "$out" ""
 chmod 755 "$XDG_CONFIG_HOME"
 mkdir -p "$tmp/xdg2/pr-workflow" "$tmp/realprof"; chmod 700 "$tmp/realprof"; cp -p "$P/a.json" "$P/b.json" "$tmp/realprof/"
 ln -s "$tmp/realprof" "$tmp/xdg2/pr-workflow/profiles"
@@ -383,9 +391,10 @@ out=$(XDG_CONFIG_HOME="$tmp/xdg2" pa --profile a "${pid[@]}" --window a-x --orch
 chmod 700 "$tmp/realprof"
 out=$(pa --profile a "${pid[@]}" --state-dir "$tmp/sd"$'\n'"b" --window a-x --orchestrator a-o); check "[3] state folder with a control character" 1 $? "$out" "control character"
 [ ! -e "$tmp/sd"$'\n'"b" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [3] refused start created the state folder"; }
-if [ -e "$P/A.json" ]; then  # a case-insensitive filesystem: A.json is a.json, never "another" profile
-  out=$(pa --profile A "${pid[@]}" --window A-x --orchestrator A-o); check "[3] case-insensitive name isn't its own overlap" 2 $? "$out" ""
-else echo "skip: case-sensitive filesystem (profile name case)"; fi
+out=$(pa --profile A "${pid[@]}" --window A-x --orchestrator A-o); check "[3] a name differing only in case is no profile" 1 $? "$out" "no profile A"
+ln -s "$P/a.json" "$P/sl.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] a link to the own profile is refused" 1 $? "$out" "is a link"
+rm -f "${P:?}/sl.json"
 # [4] names must start with the profile.
 out=$(pa --profile a "${pid[@]}" --window w1 --orchestrator a-o); check "[4] window prefix" 1 $? "$out" "--window must start with a-"
 out=$(pa --profile a "${pid[@]}" --window a-w --orchestrator orchestrator); check "[4] orchestrator prefix" 1 $? "$out" "--orchestrator must start with a-"
@@ -408,7 +417,12 @@ out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] an
 echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"standing_merge":"true","gate_status":7,"intake_repos":"o/x"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] user scope: only repo values are checked" 2 $? "$out" ""
 echo '{"pluginConfigs":7}' > "$CLAUDE_CONFIG_DIR/settings.json"
-out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] user settings of another shape" 1 $? "$out" "pluginConfigs isn't an object"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] user settings of another shape" 1 $? "$out" "not the shape Claude Code writes"
+: > "$CLAUDE_CONFIG_DIR/settings.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] an empty user settings file is no values" 2 $? "$out" ""
+ln "$P/b.json" "$P/hl.json"
+out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[3] a hard-linked profile is refused" 1 $? "$out" "another hard link"
+rm -f "${P:?}/hl.json"
 echo '{"pluginConfigs":' > "$CLAUDE_CONFIG_DIR/settings.json"
 out=$(pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[5] unparsable user settings" 1 $? "$out" "user settings:"
 echo '{"pluginConfigs":{"pr-workflow@m":{"options":{"intake_repos":"bad"}}}}' > "$CLAUDE_CONFIG_DIR/settings.json"
