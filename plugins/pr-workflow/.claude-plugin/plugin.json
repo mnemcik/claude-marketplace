@@ -1,6 +1,6 @@
 {
   "name": "pr-workflow",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
@@ -52,6 +52,12 @@
       "type": "string",
       "title": "Tracker repo",
       "description": "owner/repo holding the orchestrator's batch tracker issues (empty: the first intake repo).",
+      "default": ""
+    },
+    "profile": {
+      "type": "string",
+      "title": "Profile",
+      "description": "Set only by pr-session --profile for one run (the run's option values come from that profile's file); leave it empty here. A value set here makes every role session stop at its profile check.",
       "default": ""
     }
   }

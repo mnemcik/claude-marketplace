@@ -52,14 +52,38 @@ A workspace can add its own session-start steps (project, worktree, what not to 
 pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME \
            [--item URL] [--stop analysis|spec|implementation|spec-implementation] [--contract URL] \
            [--checkout DIR] [--add-dir DIR]... [--branch NAME] [--tracker URL] [--take-over PR_URL] \
-           [--continue] [--state-dir DIR] [--print]
+           [--continue] [--profile NAME] [--plugin-id ID] [--state-dir DIR] [--print]
 ```
 
-Opens window `NAME` in the current tmux session running `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`, with a first message of the preamble, the line that loads the role's skill, and the given data as `key: value` lines. `--checkout` and each `--add-dir` (repeatable) must be an absolute path to an existing folder, in valid UTF-8. Each is resolved once (links and `..`), and the resolved paths become working directories of the session, the checkout first. A folder that is `/`, the home folder, an ancestor of the home folder or an ancestor of `--dir` is too wide and refused. Only the checkout (resolved) is also a line of the first message. Exit 0 started; 1 refused (bad arguments, a relative, missing, non-UTF-8 or too-wide folder, a window of that name exists); 2 manual mode (no tmux, or `--print`: the command is printed); 5 the session stopped at a trust prompt, the start folder's or an added folder's (the owner answers it); 6 the window closed at once.
+Opens window `NAME` in the current tmux session running `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`, with a first message of the preamble, the line that loads the role's skill, and the given data as `key: value` lines. `--checkout` and each `--add-dir` (repeatable) must be an absolute path to an existing folder, in valid UTF-8. Each is resolved once (links and `..`), and the resolved paths become working directories of the session, the checkout first. A folder that is `/`, the home folder, an ancestor of the home folder or an ancestor of `--dir` is too wide and refused. Only the checkout (resolved) is also a line of the first message. Each start writes its first message (and in tmux its launcher) into a folder of its own, `<state>/prompts/<window>.XXXXXX/`, so two starts with the same window name never share a file (#33); nothing removes old folders. Exit 0 started; 1 refused (bad arguments, a relative, missing, non-UTF-8 or too-wide folder, a window of that name exists, a profile refusal below); 2 manual mode (no tmux, or `--print`: the command is printed); 5 the session stopped at a trust prompt, the start folder's or an added folder's (the owner answers it); 6 the window closed at once.
 
 **Long sessions.** Every role carries on through Claude Code's auto-compaction; there are no context thresholds. After a compaction the role skill's rule has the session re-read its state from GitHub and git, and an author keeps where it stands on GitHub at every boundary (an `Author status` comment on the issue where nothing else shows the next step). A session that can't recover ends early (an author) or rotates (the intake, the orchestrator). The next author for an author that ended early starts with `--continue` and `--branch <its branch>` (author only; it adds a `continue: yes` line) and carries that branch and its PRs. Without an orchestrator, the owner starts that next author by hand and tells it, in its window, the item, the branch and the stop point it continues.
 
 **Trust.** The folders are added, as resolved at the start, through `permissions.additionalDirectories` in the settings JSON `pr-session` passes: file access only, so no skills, commands or agents load from them (a PR branch's own ones never run in the author session), and no one-time trust per repo is needed. Whether Claude Code asks to trust folders given this way isn't documented; it didn't ask on 2.1.336. The start folder (`--dir`) needs its trust, as before. If an added-folder prompt appears anyway, `pr-session` exits 5 and the owner answers it in that window; nothing answers it automatically.
+
+### Separate domains
+
+To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link, neither it nor the folder writable by group or others) holding exactly the seven option values:
+
+```json
+{"author_repos": "me/app", "intake_repos": "me/app, me/lib", "gate_status": "", "standing_merge": false,
+ "standing_triage": false, "bot_logins": "dependabot[bot]", "tracker_repo": ""}
+```
+
+Start the domain's orchestrator yourself, inside tmux, with `pr-session` from the plugin's folder:
+
+```sh
+~/.claude/plugins/cache/<marketplace>/pr-workflow/<version>/bin/pr-session --role orchestrator --profile a \
+  --window a-orchestrator --orchestrator a-orchestrator --dir <workspace>
+```
+
+`pr-session --profile <name>` passes the profile's values as `pluginConfigs` in the session's `--settings` JSON (the plugin id from the folder it runs from, or `--plugin-id pr-workflow@<marketplace>`), sets `PR_WORKFLOW_PROFILE=<name>` for that session only, writes a `profile: <name>` line into its first message, and requires `--window` and `--orchestrator` to start with `<name>-`. The orchestrator passes the profile to every session it starts (`<name>-intake`, `<name>-<author>`, `<name>-orchestrator-<n>`), and `pr-session` refuses another profile, or none, from a profiled session. Each role skill compares the three at its start and stops when they differ.
+
+- **No overlap.** While any profile exists, every start (profiled or not) refuses intake repos, or a resolved tracker (`tracker_repo`, else the first intake repo), that another profile or your user settings also have, naming which. Author repos may be shared. Only your user settings file (`${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`) is read; managed settings aren't.
+- **Moving a domain out of your user settings:** wait until no unprofiled batch runs, remove its repos from the user-scope options, then write its profile. Change a profile only between runs: a session keeps the values it started with.
+- **Not covered:** a stand-alone intake or an author you start by hand runs on your user settings; GitHub identity per domain is `GH_CONFIG_DIR` or a `gh` account switcher, not the profile.
+- **Undocumented behaviour.** That Claude Code takes `pluginConfigs` from `--settings` was tested (2.1.337), not documented. If a release stops honouring it, profiled sessions stop at their profile check instead of running on your user settings.
+- **Limits.** The settings deny `Edit` on the profiles and state folders, but a session's shell can still get past that (a script, `env -u PR_WORKFLOW_PROFILE`, or pointing `XDG_CONFIG_HOME` or `CLAUDE_CONFIG_DIR` at a folder it wrote). The launcher holds the profile's values in plain text under the state folder.
 
 ### pr-owner-post
 
@@ -94,8 +118,9 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `standing_triage` | apply the intake's triage proposal without asking (the exceptions still ask) | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
 | `tracker_repo` | `owner/repo` for the orchestrator's batch tracker issues | empty (the first intake repo) |
+| `profile` | set by `pr-session --profile` for one run; leave it empty ("Separate domains") | empty |
 
-The settings carry permissions, so agents are told never to change them. The plugin can't enforce that; your permission mode and settings can.
+The settings carry permissions, so agents are told never to change them, nor the profile files and `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`). The plugin can't enforce that; your permission mode and settings can.
 
 In a permission mode that checks each action (auto mode), two of the intake's steps need your own authorisation, which the plugin never adds: resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. The choices, from narrowest:
 - a line in the intake workspace's `CLAUDE.md` stating the standing rule (project-scoped; whether the auto-mode check accepts it as enough for these actions isn't documented, so check it);

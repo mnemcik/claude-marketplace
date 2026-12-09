@@ -86,5 +86,12 @@ done
 # The line is a statement, not an order (hooks docs: factual statements).
 printf '%s' "$outc" | grep -qiE '(^|[.;:] )(re-read|read|follow|send|do|run|stop) ' && { fail=$((fail+1)); echo "FAIL: line reads as an instruction: $outc"; } || pass=$((pass+1))
 
+# A profiled session (#74): the hook reads its run's values from CLAUDE_PLUGIN_OPTION_*,
+# which carry profile a's repos; a repo only profile b lists is unconfigured there.
+pa() { CLAUDE_PLUGIN_OPTION_AUTHOR_REPOS="o/a1" CLAUDE_PLUGIN_OPTION_INTAKE_REPOS="o/a1, o/a2" run "$@"; }
+expect "profile a: a's repo reminded"                 deny "$(pa p1 '' "$tmp/other" 'gh pr view 1 -R o/a2')"
+expect "profile a: b's repo not configured"           none "$(pa p1 '' "$tmp/other" 'gh pr view 1 -R o/b1')"
+expect "profile a: user-scope repo not configured"    none "$(pa p2 '' "$tmp/other" 'gh pr view 1 -R owner/alpha')"
+
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]

@@ -76,7 +76,7 @@ makes every role session stop at the start-time check (section 5), which fails s
    - an unprofiled start: every profile (its own values are the user scope values).
 
    It refuses, naming the source (`profile <p>` or `user
-   settings`) and the repo, when (repos compared case-insensitively, lowered with `tr` for bash 3.2; empty values skipped):
+   settings`) and the repo, when (repos compared case-insensitively, lowered with jq `ascii_downcase`, which bash 3.2 lacks a builtin for; empty values skipped):
    - the two `intake_repos` sets share a repo;
    - the two resolved trackers are the same repo.
 

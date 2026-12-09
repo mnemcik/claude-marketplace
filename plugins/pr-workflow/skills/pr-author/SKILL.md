@@ -11,6 +11,10 @@ The repos where **part 2** applies: `${user_config.author_repos}` (if this is em
 
 Before working in a repo, read its `CONTRIBUTING.md` (and `MAINTAINING.md` / `ARCHITECTURE.md` if present) from the default branch. Repo-specific steps live there, not here.
 
+<!-- profile-check -->
+**Profile check.** Once, at the start of this session and before its first GitHub call (not again after a compaction), compare three values: the **last** `profile:` line of this session's first message (none: empty), `${user_config.profile}`, and `printenv PR_WORKFLOW_PROFILE` (unset: empty). If they aren't all equal, stop: say which values differ, and do nothing else until the owner restarts the session. If all three are empty, this run uses the user-scope settings, as before. A subagent carries no role and skips this check.
+<!-- /profile-check -->
+
 ## 1. Habits (any PR you author, any repo)
 
 - **Watch the PR until it merges or closes, and react to everything relevant on it**: review comments, review-bot messages, CI results, the branch falling behind, the maintainer's requests. *Why: nobody else carries your PR; a quiet author is treated as gone after a week.* Review bots edit messages in place: CodeRabbit often reports a rate limit by **editing its first comment**, so a watcher that reads only the newest comment misses it.
@@ -60,7 +64,7 @@ In these repos every change starts as an issue. The maintainer side triages it; 
 
   Any other author behaves as before. Continuing is only the fallback: a later stage started on an earlier stage's branch gets a `branch:` line and claims as usual.
 - **End every message to the user with a status block**: the PR's state, what you do next, what you wait for and from whom, and any action the user must take. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`).
-- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json` or the plugin's files to change them.
+- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/` and `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`) to change them.
 
 ## 3. Under an orchestrator
 
