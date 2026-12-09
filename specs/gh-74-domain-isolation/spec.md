@@ -2,9 +2,11 @@
 
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/74
 - **Analysis:** [analysis.md](analysis.md) (evidence, the `--settings` probes, alternatives; not repeated here)
-- **Owner's decisions:** analysis decisions 1–6, to be agreed on the issue together with this spec (S1–S7 below)
+- **Owner's decisions:** analysis decisions 1–6 and S1–S7 below, agreed with two changes (decision 2 without the
+  documentation request; S7 without the tracker-in-intake rule),
+  https://github.com/mnemcik/claude-marketplace/issues/74#issuecomment-7547473744
 - **Size:** L by triage, M by the analysis (one PR)
-- **Status:** proposed, waiting on the owner's agreement
+- **Status:** agreed (text below updated to the agreement)
 
 Line references are to `main` at `4389edb` (`pr-workflow` 0.12.0).
 
@@ -76,10 +78,10 @@ makes every role session stop at the start-time check (section 5), which fails s
    It refuses, naming the source (`profile <p>` or `user
    settings`) and the repo, when (repos compared case-insensitively, lowered with `tr` for bash 3.2; empty values skipped):
    - the two `intake_repos` sets share a repo;
-   - the two resolved trackers are the same repo;
-   - either side's resolved tracker is in the other side's `intake_repos` (else the other domain's orchestrator
-     sweeps its tracker's questions and its intake triages the tracker issue, `pr-orchestrator:15`, `:48`; an
-     addition to the analysis).
+   - the two resolved trackers are the same repo.
+
+   A tracker inside another domain's `intake_repos` isn't refused (the owner's change: the batch tracker is being
+   reconsidered in #77).
 
    `author_repos` aren't compared: an author repo in two domains is allowed (the author rules carry no standing
    authorisation). Every profile it reads is checked as in 2.2; a bad one refuses the start, naming it. Only
@@ -183,7 +185,7 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
    type or a bad repo entry, or resolves to an empty tracker, or the name has a `-` or `.`, THEN exit 1 naming the cause, nothing written or printed.
 4. WHEN `--window` or `--orchestrator` doesn't start with `a-`, THEN exit 1.
 5. WHEN `a`'s `intake_repos` share a repo with `b`'s or with the user scope's, or its resolved tracker is `b`'s or the
-   user scope's, or its resolved tracker is in `b`'s `intake_repos` (or `b`'s in `a`'s), THEN exit 1 naming
+   user scope's, THEN exit 1 naming
    `profile b` or `user settings` and the repo; WHEN the shared tracker is empty, or only `author_repos` overlap,
    THEN no refusal. WHEN the user settings file doesn't parse, THEN exit 1 naming `user settings`.
 6. WHEN a profile exists and an unprofiled start's user-scope `intake_repos` or resolved tracker overlap it, THEN exit
@@ -231,7 +233,8 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
   README "Long sessions") stay unprofiled; in a profiled domain every session starts through `pr-session`, which
   needs `--orchestrator`. A hand-started continuation for a profiled batch is started by its orchestrator.
 - Removing old per-start folders; migrating running sessions (they keep their version until restarted).
-- Asking Claude Code to document `pluginConfigs` in `--settings` (decision 2): the owner's, outside this PR.
+- Asking Claude Code to document `pluginConfigs` in `--settings`: dropped by the owner (decision 2 as agreed).
+- Any rule built on the batch tracker's place across domains (#77).
 
 ## Decisions for the owner (S1–S7)
 
@@ -243,7 +246,7 @@ Shell tests with stubbed `claude`, `tmux` and a temporary `XDG_CONFIG_HOME`, `CL
 | S4 | Deny rules on the profiles and state folders | added on profiled starts and on any start while a profile exists; not otherwise, so 0.12.0's settings stay unchanged |
 | S5 | Start-time check | one shared "Profile check" block in the three skills, comparing the last `profile:` line, `${user_config.profile}` and `PR_WORKFLOW_PROFILE` |
 | S6 | Version and #8 | `pr-workflow` 0.13.0, not breaking; when the PR opens, the author comments on #8 that its "keeps running unchanged" is superseded by practice and points #45 at this design and trust rule (decision 6) |
-| S7 | Additions beyond the analysis | a tracker in another domain's `intake_repos` is refused; `author_repos` aren't compared; repos compared case-insensitively; deny rules on unprofiled starts while a profile exists; an unprofiled start with a profile present and no plugin id refuses; the `XDG_CONFIG_HOME` / `CLAUDE_CONFIG_DIR` redirect named as a residual, not closed; profiled runs only under an orchestrator |
+| S7 | Additions beyond the analysis (as agreed: without the tracker-in-intake rule) | `author_repos` aren't compared; repos compared case-insensitively; deny rules on unprofiled starts while a profile exists; an unprofiled start with a profile present and no plugin id refuses; the `XDG_CONFIG_HOME` / `CLAUDE_CONFIG_DIR` redirect named as a residual, not closed; profiled runs only under an orchestrator |
 
 ## Review
 
