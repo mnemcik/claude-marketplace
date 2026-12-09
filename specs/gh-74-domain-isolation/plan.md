@@ -15,7 +15,7 @@ One PR on branch `gh-74-domain-isolation`, `pr-workflow` 0.13.0. It closes #74 a
 | `plugins/pr-workflow/skills/pr-intake/SKILL.md` | Profile check block; `:147` `DONE intake`; `:162` window name; Settings (`:180`) |
 | `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | Profile check block; section 1 settings sentence (`:10`); section 3 first start and step 1 name, step 3 intake window (`:31-35`); section 7 `DONE` name (`:72`); section 8 `--profile` and qualified names (`:78-80`); section 10 successor and intake starts and `DONE` names (`:92-94`) (spec 7) |
 | `plugins/pr-workflow/README.md` | Spec 8 |
-| `plugins/pr-workflow/tests/test-pr-session.sh` | Tests below; existing reads of `prompts/<window>.md` / `.sh` move to the per-start folder, taken from the start's own output (the printed command in manual mode, the stub's recorded launcher argument in full mode), never by a glob or mtime |
+| `plugins/pr-workflow/tests/test-pr-session.sh` | Tests below; existing reads of `prompts/<window>.md` / `.sh` move to the per-start folder, taken from the start's own output (the printed command in manual mode, the launcher path in the tmux stub's log in full mode), never by a glob or mtime; the tests that check nothing was written (`:83`, `:86`, `:200`) check that no `<state>/prompts/<window>.*` exists |
 | `plugins/pr-workflow/tests/test-hooks.sh` | Spec criterion 15 (added cases; existing ones unchanged) |
 | `plugins/pr-workflow/tests/test-skill-text.sh` | Checks below |
 | `.claude-plugin/marketplace.json` | `pr-workflow` entry `0.13.0`; top-level version unchanged |

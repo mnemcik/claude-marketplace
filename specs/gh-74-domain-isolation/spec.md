@@ -27,8 +27,9 @@ a run whose values didn't arrive.
 - **Resolved tracker:** `tracker_repo` if non-empty, else the first entry of `intake_repos`, else empty
   (`pr-orchestrator/SKILL.md:43`).
 - **User scope values:** `.pluginConfigs["<plugin id>"].options` in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`
-  (missing file, key or option: the option's default). A file that doesn't parse, or a repo-list or tracker value
-  that fails the checks of 2.2, refuses the start, naming `user settings`.
+  (missing file, key or option: the option's default). Read only when the overlap check (3.2) runs; then a file that
+  doesn't parse, or a repo-list or tracker value that fails the checks of 2.2, refuses the start, naming `user
+  settings`. With no profile and no `--profile` the file isn't read, as in 0.12.0.
 - **Plugin id:** `pr-workflow@<marketplace>` (section 2.3).
 - **Profiled start:** a `pr-session` call with `--profile`. **Profiled session:** one started that way.
 
@@ -47,7 +48,7 @@ makes every role session stop at the start-time check (section 5), which fails s
 2. **The profile file.** `<profiles>/<name>.json` must exist, be a regular file (not a link), and neither it nor the
    `<profiles>` folder itself (not its parents) may be writable by group or others; it must parse as a JSON object and hold **exactly** the seven keys: the repo lists,
    `gate_status` and `tracker_repo` strings, `standing_merge` and `standing_triage` booleans. Each repo-list entry
-   (comma-separated, spaces around it trimmed) and a non-empty `tracker_repo` match `^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`.
+   (comma-separated, spaces around it trimmed; an empty entry, as from a trailing comma, is skipped) and a non-empty `tracker_repo` match `^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`.
    A missing key, an extra key (including `profile`), a wrong type or a bad entry is refused, naming the key.
 3. **Plugin id.** `--plugin-id`, else derived from the path `pr-session` runs from: its folder is `bin`, whose parent
    is a version folder, whose parent is `pr-workflow`, whose parent's name is the marketplace (the cache layout
@@ -73,7 +74,7 @@ makes every role session stop at the start-time check (section 5), which fails s
    - an unprofiled start: every profile (its own values are the user scope values).
 
    It refuses, naming the source (`profile <p>` or `user
-   settings`) and the repo, when (repos compared case-insensitively; empty values skipped):
+   settings`) and the repo, when (repos compared case-insensitively, lowered with `tr` for bash 3.2; empty values skipped):
    - the two `intake_repos` sets share a repo;
    - the two resolved trackers are the same repo;
    - either side's resolved tracker is in the other side's `intake_repos` (else the other domain's orchestrator
@@ -85,8 +86,8 @@ makes every role session stop at the start-time check (section 5), which fails s
    the user settings file is read: managed settings are out of scope (README says so). With a profile present and no
    plugin id (2.3), an unprofiled start refuses too; with no profile, nothing here runs.
 3. **Order.** All checks, including the duplicate-window check in full mode, run before any file is written. Then
-   `mkdir -p <state>/prompts`, then the settings JSON is built (the deny rules use the folders as resolved now; a
-   `<profiles>` folder that doesn't exist is written as given, made absolute), then the per-start folder (4).
+   `mkdir -p <state>/prompts`, then the settings JSON is built (the deny rules use both folders as resolved now; both
+   exist, since deny rules are added only when a profile exists), then the per-start folder (4).
 
 ### 4. Per-start files (#33)
 
@@ -107,7 +108,8 @@ the same words in all three (between `<!-- profile-check -->` markers):
 > say which values differ, and do nothing else until the owner restarts the session. If all three are empty, this run
 > uses the user-scope settings, as before.
 
-A subagent never carries a role (`README.md:14`) and never runs the check. So a Claude Code release that stops honouring `pluginConfigs` in `--settings` stops profiled runs instead of running
+A subagent never carries a role (`pr-orchestrator/SKILL.md:76`, "never as a delegated subagent") and never runs
+the check. After `/clear` or a compaction it isn't run again. So a Claude Code release that stops honouring `pluginConfigs` in `--settings` stops profiled runs instead of running
 them on user-scope values; a preamble's own `profile:` line can only cause a stop.
 
 ### 6. Settings rule
