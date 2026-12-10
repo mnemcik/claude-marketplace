@@ -53,20 +53,22 @@ The sources are compared in [analysis.md](analysis.md). In short:
   `_` between them or in scientific notation (`200_000`, `2e5`: "Numeric variables … accept scientific notation and
   digit-separator spellings"), or digits followed by `k` or `M` (thousands, millions); a result from 1 to 99,999
   counts as 100,000 (the documented minimum). Anything else (`0`, `auto`, other suffixes or case) is no value.
-- **The model** is the newest main-thread entry's `message.model`. A **200K model** is one whose id starts with
-  `claude-opus-4-6` or `claude-sonnet-4-6` (the docs' "Sonnet 4.6 and Opus 4.6 without extended context compact at
+- **The model** is the newest main-thread entry's `message.model`. A **200K model** is one whose id contains
+  `claude-opus-4-6` or `claude-sonnet-4-6` (so provider ids such as `us.anthropic.claude-opus-4-6…` count too) (the docs' "Sonnet 4.6 and Opus 4.6 without extended context compact at
   the 200K boundary"; their `[1m]` variants aren't told apart in the transcript, see "Not seen").
+- **The override** is `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` when it is a whole number from 1 to 100; any other value is
+  no override.
 - **The window** (decision R1), the first that applies:
   1. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the hook's environment, if it is a size value.
   2. `autoCompactWindow` in the user settings (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`), if a size value
      (a number, or a string read as above): under `modelSettings.<model>` first (the docs: it "takes precedence over
      this key in the same file for that model"), else at the top level.
-  3. The default: 200,000 for a 200K model; otherwise 1,000,000 when `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is set (on
+  3. The default: 200,000 for a 200K model; otherwise 1,000,000 with the override (on
      native 1M models it "makes the default window 1M"), else 400,000 (the `auto` window).
 
   Then at most 200,000 for a 200K model or when `CLAUDE_CODE_DISABLE_1M_CONTEXT` is `1`.
-- **The measure:** the window, except when `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is a whole number from 1 to 100: then
-  that percentage of the window, the point where Claude Code compacts ("Lower values compact earlier in that
+- **The measure:** the window, or with the override that percentage of the window (also for a 200K model, where it
+  may not apply: then the session rotates early, the safe side), the point where Claude Code compacts ("Lower values compact earlier in that
   window"), so the drain and rotation levels always come before compaction.
 - **Not seen by the hook**, so measured against the wrong size: a window set by `--autocompact` or in project or
   managed settings; a `[1m]` variant of a 200K model; sessions Claude Code runs past 400K by default (resumed past
@@ -187,10 +189,12 @@ rule is `pr-intake`'s:
 
 - README: "Long sessions" (`README.md:60`) says authors carry on through compaction and the intake and the
   orchestrator rotate at the drain and rotation levels, told by the hook from the session's transcript, measured
-  against the auto-compact window (400,000 tokens unless configured); that it relies on the transcript's internal format
+  against the auto-compact window as Terms give it (400,000 tokens by default, 200,000 for Opus 4.6 and Sonnet 4.6,
+  the compaction point under the percentage override); that it relies on the transcript's internal format
   (checked on 2.1.319–2.1.341) and says so in the session when it can't read it; that a session without `--agent`
-  isn't covered (R4); how the window is found and that a 200K model, `--autocompact` or a project or managed
-  window needs `CLAUDE_CODE_AUTO_COMPACT_WINDOW` set. The hook paragraph (`:14`) names the new hook. The
+  isn't covered (R4); how the window is found and that the cases the hook doesn't see (Terms, "Not seen by the
+  hook": `--autocompact`, project or managed windows, `[1m]` variants of the 200K models, sessions run past 400K) need
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` set. The hook paragraph (`:14`) names the new hook. The
   requirements lines (`:43`, `:106`) and the orchestrator's environment check (`skills/pr-orchestrator/SKILL.md:38`)
   say Claude Code 2.1.334.
 - The plugin is grepped for `compaction first`, `rotat`, `50%`, `70%`, `drain`, `context`; any text that
@@ -205,7 +209,7 @@ is removed behaviour (`CLAUDE.md`'s SemVer guidance; below 1.0 the minor bumps).
 
 | # | Decision | Proposed answer |
 |---|---|---|
-| R1 | The numbers | Drain from 50%, rotate by 70% of the auto-compact window as Claude Code's documented rules give it (the variable, else the user setting, else the 400K `auto` default; at most 200K with `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`): 200,000 and 280,000 tokens by default, the 50% and 70% the owner sees elsewhere; a line at every 5 points from 50 ([analysis.md](analysis.md), "The window", option 3) |
+| R1 | The numbers | Drain from 50%, rotate by 70% of the auto-compact window as Claude Code's documented rules give it (Terms: the variable, else the user setting, else the default: 400K, 200K for Opus 4.6 and Sonnet 4.6, 1M with the percentage override; at most 200K with `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`; with the override, measured against its compaction point): 200,000 and 280,000 tokens by default, the 50% and 70% the owner sees elsewhere; a line at every 5 points from 50 ([analysis.md](analysis.md), "The window", option 3) |
 | R2 | The source of the level | The session's transcript: the last main-thread API usage, the same number the status line shows, read by a `PostToolBatch` hook that tells only intake and orchestrator sessions. Not OpenTelemetry (a collector per user), not the Agent SDK (a different way to run sessions), not `/context` (no caller), not the status line ([analysis.md](analysis.md), "Options") |
 | R3 | The transcript format risk | Accepted: the format is internal to Claude Code. A role session that can't get a reading is told so once (section 1), the parser is tested on fixture transcripts of the shapes seen, and a compaction still makes the session rotate, so a broken reading costs a late rotation, not a lost one |
 | R4 | Sessions without `--agent` | Not covered: a stand-alone intake started without `--agent` has no `agent_type` and gets nothing; it rotates on the owner's word or after a compaction. Any session started with `--agent` (by `pr-session` or the README's plain orchestrator command) is covered |
@@ -218,7 +222,8 @@ is removed behaviour (`CLAUDE.md`'s SemVer guidance; below 1.0 the minor bumps).
 Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 
 - WHEN `context-level.sh` runs for a `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator` session (bare names
-  too), with no window variable or setting, and a fixture transcript whose last main-thread usage sums to 196,000
+  too), with no window variable, setting or override, and a fixture transcript of model `claude-opus-5-5` (the
+  fixture model wherever no other is named) whose last main-thread usage sums to 196,000
   tokens, THEN nothing; 208,000, THEN the drain line (52% of 400000); 212,000, nothing; 220,000, the drain line
   again; 280,000, THEN the rotation line; 296,000 nothing new; 300,000 the line again; after a drop to 80,000 and a
   rise to 200,000, THEN the drain line again; after 288,000 then 244,000, THEN the drain line at once; WITH a
@@ -227,7 +232,8 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 - Window: WITH `CLAUDE_CODE_AUTO_COMPACT_WINDOW` `200k`, `1M`, `250000` and `50000`, THEN 200,000, 1,000,000,
   250,000 and 100,000; WITH `200_000` and `2e5`, THEN 200,000; WITH `abc`, `0` or `1m`, THEN ignored; WITH a user setting `"500k"`, THEN 500,000,
   and `"auto"`, ignored; WITH `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60` and nothing else, THEN a measure of 600,000; with it and a
-  `claude-opus-4-6` fixture model, 120,000; WITH a `claude-sonnet-4-6` model and nothing else, THEN 200,000; WITH a user setting
+  `claude-opus-4-6` fixture model, 120,000; WITH it `abc` or `0`, THEN no override (400,000); WITH a model
+  `us.anthropic.claude-opus-4-6-v1` and nothing else, THEN 200,000; WITH a `claude-sonnet-4-6` model and nothing else, THEN 200,000; WITH a user setting
   `modelSettings.<the fixture's model>.autoCompactWindow` 1000000 and a top-level 300000, THEN 1,000,000; WITH only
   the top-level one, 300,000; WITH the variable and a setting, THEN the variable; WITH
   `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` and no other, THEN 200,000 (all in a temp `CLAUDE_CONFIG_DIR`).
@@ -249,7 +255,10 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 - That `agent_type` in hook input is the namespaced name (the transcript's `agentSetting` is, and the hooks docs give
   the plugin-scoped form for plugin subagents; both forms are accepted).
 - Whether Claude Code accepts a string for the `autoCompactWindow` setting (the docs show a number); the hook reads
-  one if present.
+  one if present, without the `/autocompact` command's "100 to 1000 means thousands" form.
+- Whether the percentage override applies on a 200K model, and how Claude Code treats an invalid override value
+  (the hook: applied, and no override).
+- The form of `message.model` in Bedrock and Vertex transcripts (the hook matches by "contains").
 - The transcript format beyond 2.1.341: a change shows as the can't-read line.
 
 ## Review

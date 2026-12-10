@@ -80,7 +80,7 @@ against something the hook knows.
    percentage override, the levels are measured against the compaction point it sets. Not visible to the hook: a
    window set by `--autocompact` or in project or managed settings, `[1m]` variants of the 200K models, and the
    sessions Claude Code runs past 400K by default (resumed past 400K, more than about 180K of system prompt and
-   tools, scheduled or self-hosted sessions). For those the owner sets the variable, and the compaction backstop
+   tools, scheduled or self-hosted sessions), and a cloud session with the percentage override. For those the owner sets the variable, and the compaction backstop
    applies.
 4. **A full model table** in the hook: goes stale with every model; 3 needs only the documented defaults and the
    two 200K models the docs name.
