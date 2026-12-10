@@ -11,10 +11,10 @@ One PR on branch `gh-81-role-rotation`, `pr-workflow` 0.14.0 (spec section 8).
 |---|---|
 | `plugins/pr-workflow/bin/pr-context-record` (new) | Spec section 1: read stdin JSON, write the record atomically, prune old records, run the user's `statusLine` command or print the default line; exit 0 always |
 | `plugins/pr-workflow/hooks/context-level.sh` (new) | Spec section 3 |
-| `plugins/pr-workflow/hooks/hooks.json` | `PostToolUse` entry, no matcher, `context-level.sh` |
+| `plugins/pr-workflow/hooks/hooks.json` | `PostToolBatch` entry, no matcher, `context-level.sh` |
 | `plugins/pr-workflow/bin/pr-session` | `statusLine` in the settings JSON (every role); usage header |
 | `plugins/pr-workflow/skills/pr-intake/SKILL.md` | Spec section 4 |
-| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | Spec section 5 (section 10, section 3 step 3) |
+| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | Spec section 5 (section 10, section 3 step 3); section 3 step 2: Claude Code 2.1.336 |
 | `plugins/pr-workflow/README.md` | Spec section 7 |
 | `plugins/pr-workflow/tests/test-pr-context-record.sh` (new) | Spec acceptance criteria 1 |
 | `plugins/pr-workflow/tests/test-hooks.sh` | Criteria 2 |
