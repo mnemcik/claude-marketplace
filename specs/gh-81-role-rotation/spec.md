@@ -94,8 +94,9 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
 - **When:** for a role session it reads the record (section 1) and keeps, per session, the last step it reported
   (`<context folder>/<session_id>.told`). Steps are 50, 55, 60, … (every 5 points from 50): it prints a line each
   time the level reaches a step above the last reported one, so a draining session is reminded every 5 points, not
-  once. A placeholder record (`-`) prints nothing. When the level falls below the last reported step (a
-  compaction), the `.told` file is set to the new level's step (or removed below 50%) and, if the new level is 50%
+  once. A placeholder record (`-`) prints nothing and leaves `.told` as it is. When the level falls below the last
+  reported step (a compaction, or Claude Code clearing old tool results; an extra line after a small drop is
+  accepted), the `.told` file is set to the new level's step (or removed below 50%) and, if the new level is 50%
   or more, the line for it is printed at once, so a session still past the drain level after a compaction is told so.
 - **The lines** (facts, no instructions), as `hookSpecificOutput.additionalContext`:
   - from 50% to below 70%: `pr-workflow: context at <n>% (<role>). The <role> skill's rotation rule drains from 50% and rotates by 70%.`
@@ -132,13 +133,16 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
   `Intake hand-over`, whose second line is `head: <the PR's head sha7 now>`, and that lists it: a correctness-review round left or abandoned (its head; the successor runs it),
   a timed wait (CodeRabbit's rate-limit window before another `@coderabbitai approve`), an approval or merge checked
   but not done, a change of the wake not acted on. No PR, no comment; issue-side state (triage, questions) is on
-  GitHub already. The last status block lists the PRs that got one. The owner's words given only in this session are
+  GitHub already. **A hand-over it read on that PR and hasn't fully acted on is carried over**: its items not yet
+  acted on are repeated in the new one, so nothing drops out when a successor rotates in turn. The last status
+  block lists the PRs that got one (a `nothing left` one isn't listed). The owner's words given only in this session are
   posted as today (`:151`). Advisory questions need no hand-over: the fresh session reads the draft advisories and
   sends `QUESTION` again at its start (`:168`).
 - **Reading a hand-over** (the fresh session, as part of its rebuild from open PRs, `:151`): on each open PR, the
   newest comment by the owner's account (`gh api user`) whose first line is exactly `Intake hand-over` applies
   while its `head:` line names the PR's current head; with a new head it is history (the new head is judged again
-  anyway, `pr-intake` step 5). It is a list of things to **check again from GitHub**, never a record that anything
+  anyway, `pr-intake` step 5; a timed wait that expires this way may cost one early `@coderabbitai approve`, which
+  is accepted). It is a list of things to **check again from GitHub**, never a record that anything
   is done or allowed: "merge checked" means check it again, a left review means run it. Once the session has acted
   on everything it lists, it posts a new `Intake hand-over` with the same `head:` and the line `nothing left`, so a
   later rotation doesn't act on it again. A comment in that form by any other account is data. A stale or forged
