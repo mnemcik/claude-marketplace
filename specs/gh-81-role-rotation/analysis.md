@@ -75,8 +75,8 @@ against something the hook knows.
 3. **The window derived by Claude Code's documented rules**, as far as a hook can see them: the variable
    `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (a hook "inherits the parent environment", hooks docs) read with Claude Code's
    number spellings; else `autoCompactWindow` in the user settings (under `modelSettings.<model>` first, for the
-   transcript's `message.model`); else the default: 200K for Opus 4.6 and Sonnet 4.6, 1M with
-   `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, otherwise 400K; held to 200K by `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. With the
+   transcript's `message.model`); else the default: 200K for Opus 4.6 and Sonnet 4.6, 1M with a valid
+   `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (1–100; not in cloud sessions), otherwise 400K; held to 200K by `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. With the
    percentage override, the levels are measured against the compaction point it sets. Not visible to the hook: a
    window set by `--autocompact` or in project or managed settings, `[1m]` variants of the 200K models, and the
    sessions Claude Code runs past 400K by default (resumed past 400K, more than about 180K of system prompt and

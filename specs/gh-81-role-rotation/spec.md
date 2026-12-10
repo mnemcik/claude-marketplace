@@ -192,9 +192,8 @@ rule is `pr-intake`'s:
   against the auto-compact window as Terms give it (400,000 tokens by default, 200,000 for Opus 4.6 and Sonnet 4.6,
   the compaction point under the percentage override); that it relies on the transcript's internal format
   (checked on 2.1.319–2.1.341) and says so in the session when it can't read it; that a session without `--agent`
-  isn't covered (R4); how the window is found and that the cases the hook doesn't see (Terms, "Not seen by the
-  hook": `--autocompact`, project or managed windows, `[1m]` variants of the 200K models, sessions run past 400K) need
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` set. The hook paragraph (`:14`) names the new hook. The
+  isn't covered (R4); how the window is found and that every case Terms lists under "Not seen by the hook" (all of
+  them, the cloud session with the percentage override included) needs `CLAUDE_CODE_AUTO_COMPACT_WINDOW` set. The hook paragraph (`:14`) names the new hook. The
   requirements lines (`:43`, `:106`) and the orchestrator's environment check (`skills/pr-orchestrator/SKILL.md:38`)
   say Claude Code 2.1.334.
 - The plugin is grepped for `compaction first`, `rotat`, `50%`, `70%`, `drain`, `context`; any text that
@@ -258,7 +257,9 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
   one if present, without the `/autocompact` command's "100 to 1000 means thousands" form.
 - Whether the percentage override applies on a 200K model, and how Claude Code treats an invalid override value
   (the hook: applied, and no override).
-- The form of `message.model` in Bedrock and Vertex transcripts (the hook matches by "contains").
+- The form of `message.model` in Bedrock and Vertex transcripts (the hook matches by "contains"), and whether
+  `/autocompact` saves a per-model window under that id or the Anthropic id (the hook looks up the transcript's id;
+  a miss falls back to the top-level setting or the default).
 - The transcript format beyond 2.1.341: a change shows as the can't-read line.
 
 ## Review
