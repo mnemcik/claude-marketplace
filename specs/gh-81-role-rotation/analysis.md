@@ -73,15 +73,17 @@ against something the hook knows.
 2. **The configured window, else a 200k default**: right when `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set, half the
    real window otherwise.
 3. **The window derived by Claude Code's documented rules**, as far as a hook can see them: the variable
-   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (a hook "inherits the parent environment", hooks docs) parsed as Claude Code
-   parses it; else `autoCompactWindow` in the user settings (under `modelSettings.<model>` for the transcript's
-   `message.model` first, as `/autocompact` saves it, then at the top level); else the documented `auto` default,
-   400,000 (1,000,000 with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` set); held to 200,000 when
-   `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. Also not visible: a session resumed past 400K or with more than about 180K of
-   system prompt and tools, which Claude Code runs past 400K. Not visible to the hook: a window set by
-   `--autocompact` or in project or managed settings, and the 200K models (Opus 4.6, Sonnet 4.6 without `[1m]`),
-   which are measured against 400,000. For those the owner sets the variable, and the compaction backstop applies.
-4. **A full model table** in the hook: goes stale with every model; 3 needs only the documented default.
+   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (a hook "inherits the parent environment", hooks docs) read with Claude Code's
+   number spellings; else `autoCompactWindow` in the user settings (under `modelSettings.<model>` first, for the
+   transcript's `message.model`); else the default: 200K for Opus 4.6 and Sonnet 4.6, 1M with
+   `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`, otherwise 400K; held to 200K by `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. With the
+   percentage override, the levels are measured against the compaction point it sets. Not visible to the hook: a
+   window set by `--autocompact` or in project or managed settings, `[1m]` variants of the 200K models, and the
+   sessions Claude Code runs past 400K by default (resumed past 400K, more than about 180K of system prompt and
+   tools, scheduled or self-hosted sessions). For those the owner sets the variable, and the compaction backstop
+   applies.
+4. **A full model table** in the hook: goes stale with every model; 3 needs only the documented defaults and the
+   two 200K models the docs name.
 
 ## Recommendation
 
