@@ -113,7 +113,8 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
 
 "Long sessions: compaction first" (`skills/pr-intake/SKILL.md:145-153`) becomes **"Rotating the session"**:
 
-- **The trigger is the hook's line** (or the owner's word): the session doesn't measure context itself.
+- **The trigger is the hook's line** (or the owner's word): the session doesn't measure context itself. Once
+  draining or rotating, a later line with a lower level changes nothing: the session goes on to its rotation.
 - **From the drain level (50%)**: start no new correctness-review round, finish what is in progress, act on the
   wake's other changes as long as each is one step (a comment, a label, a gate on a reviewed head, a merge of a
   ready PR), then rotate. Not one step, so left to the successor like a review round: a new PR's impact analysis,
@@ -133,7 +134,7 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
   `Intake hand-over`, whose second line is `head: <the PR's head sha7 now>`, and that lists it: a correctness-review round left or abandoned (its head; the successor runs it),
   a timed wait (CodeRabbit's rate-limit window before another `@coderabbitai approve`), an approval or merge checked
   but not done, a change of the wake not acted on. No PR, no comment; issue-side state (triage, questions) is on
-  GitHub already. **A hand-over it read on that PR and hasn't fully acted on is carried over**: its items not yet
+  GitHub already. **A hand-over it read on that PR that still applies (its `head:` is the current head) and that it hasn't fully acted on is carried over**: its items not yet
   acted on are repeated in the new one, so nothing drops out when a successor rotates in turn. The last status
   block lists the PRs that got one (a `nothing left` one isn't listed). The owner's words given only in this session are
   posted as today (`:151`). Advisory questions need no hand-over: the fresh session reads the draft advisories and
@@ -236,3 +237,25 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 - That the status line runs in `--agent` sessions in a tmux window (the docs list `agent.name` "when running with
   the `--agent` flag", which suggests it does). Checked on the first real run; if it doesn't, the hook's "isn't
   recorded" line shows it at once.
+
+## Review
+
+Independent review (`independent-review` 0.4.1, `doc-reviewer`, design template), four rounds on 2026-12-10,
+sources pinned at `8da6abf`, the issue's comments and the Claude Code hooks, status line and settings docs read that
+day; rounds 2–4 were delta rounds with a regression check.
+
+- **Round 1 @ `96dc111`**: 7 should-fix: `used_percentage` changed meaning at Claude Code 2.1.336 (minimum raised);
+  a stand-alone intake has no `agent_type` (R4 restated); the drain rule could never reach a wake boundary (left
+  work goes to the successor without `--handled`); the hand-over had no reader contract; a pasted versioned path in
+  the README would go stale; the status line can be cancelled mid-run (record first); the hook ran file reads on
+  every tool call (`PostToolBatch`, early exit). Nits: the context folder, pruning, repeated reminders, tests. All
+  fixed.
+- **Round 2 @ `f9b2a3c`**: 2 should-fix: the hand-over freshness test couldn't tell the intake's comments from the
+  owner's (bound to `head:` instead, with a `nothing left` follow-up); a false "isn't recorded" line before the first
+  status-line run (placeholder record, third-batch rule). 3 nits fixed.
+- **Round 3 @ `aec9d31`**: 1 should-fix: a partial successor dropped the predecessor's items (carried over). 2 nits
+  fixed (timed-wait cost accepted; drops not only from compaction).
+- **Round 4 @ `4470b0b`**: clean. Its nit (carry over only a hand-over that still applies) and builder question (a
+  later, lower line doesn't undo a rotation) are settled in the text after the round.
+- Not verified: the `agent_type` value for a plugin agent started with `--agent`; that the status line runs in an
+  `--agent` session in a tmux window (both checked on the first real run).
