@@ -72,8 +72,8 @@ The sources are compared in [analysis.md](analysis.md). In short:
   window"), so the drain and rotation levels always come before compaction.
 - **Not seen by the hook**, so measured against the wrong size: a window set by `--autocompact` or in project or
   managed settings; a `[1m]` variant of a 200K model; sessions Claude Code runs past 400K by default (resumed past
-  400K, more than about 180K of system prompt and tools, scheduled or self-hosted sessions); a cloud session with the
-  percentage override (there it doesn't make the window 1M). Too small a measure makes a session rotate early, which
+  400K, more than about 180K of system prompt and tools, scheduled or self-hosted sessions); a per-model window on Bedrock or Vertex if `/autocompact` saved it under another id than
+  the transcript's; a cloud session with the percentage override (there it doesn't make the window 1M). Too small a measure makes a session rotate early, which
   costs a rotation; too large leaves the compaction backstop. The README says to set the variable where it matters.
 - **Context level:** context tokens as a whole percentage of the measure (it can pass 100 on a larger real window).
 - **Role session:** a session whose hook input has `agent_type` `pr-workflow:pr-intake` or
@@ -282,3 +282,18 @@ day; rounds 2–4 were delta rounds with a regression check.
 - **Round 4 @ `4470b0b`**: clean. Its nit (carry over only a hand-over that still applies) and builder question (a
   later, lower line doesn't undo a rotation) are settled in the text after the round.
 - The first proposal (status-line recorder) was not agreed; rounds after it review this version (below).
+
+**This proposal** (transcript reading, after the owner's answer). Six rounds on 2026-12-10, same reviewer and
+template; round 1 full, rounds 2–6 delta with a regression check.
+
+- **Round 1 @ `5f7ec1f`**: 1 blocker: the levels were measured against a 200k fallback while current sessions default
+  to a 400K auto-compact window (compaction at about 367K) → the window follows Claude Code's documented rules. 4
+  should-fix (variable parsing, section references, the minimum version unverified, environment inheritance
+  documented) fixed; nits fixed.
+- **Rounds 2–5 @ `6eef8ab`, `517e712`, `48df239`, `f6e234a`**: the window rules completed against the docs: the
+  percentage override (default 1M, measured at its compaction point, only for 1–100), digit separators and
+  exponents, the 200K models matched by "contains", the cases the hook can't see listed in one place and in the
+  README, tests pinned to a named fixture model. All fixed.
+- **Round 6 @ `48ee28a`**: clean. Its nit (a per-model window saved under another id on Bedrock or Vertex) is added to
+  "Not seen by the hook" after the round.
+- Not verified: listed under "Not verified" above.
