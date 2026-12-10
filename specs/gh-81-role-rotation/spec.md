@@ -50,17 +50,23 @@ The sources are compared in [analysis.md](analysis.md). In short:
 - **Context tokens:** the sum above, from the newest main-thread assistant entry (`isSidechain` not true) with a
   usage block in the session's transcript.
 - **The window** (decision R1), the first that applies:
-  1. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the hook's environment, parsed as Claude Code documents it: a whole
-     number is tokens, a `k` or `M` suffix (any case) multiplies by 1,000 or 1,000,000, a value below 100,000 counts
-     as 100,000; anything else is ignored.
-  2. `autoCompactWindow` in the user settings (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`): first under
-     `modelSettings.<model>`, `<model>` the newest main-thread entry's `message.model`, then at the top level; a
-     number of at least 100,000, else ignored.
-  3. 400,000, the documented `auto` window.
+  1. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the hook's environment: a whole number (digits only) is tokens, digits
+     followed by `k` or `M` (as documented) multiply by 1,000 or 1,000,000; a result from 1 to 99,999 counts as
+     100,000 (the documented minimum). Anything else (`0`, other suffixes or case, separators, exponents) is ignored,
+     so the next step applies.
+  2. `autoCompactWindow` in the user settings (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`): under
+     `modelSettings.<model>` (`<model>` the newest main-thread entry's `message.model`), which the docs say "takes
+     precedence over this key in the same file for that model", else at the top level; a number, or a string read
+     as in step 1. `"auto"` or anything unreadable is ignored.
+  3. The `auto` default: 1,000,000 when `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is set (on native 1M models it "makes the
+     default window 1M"), else 400,000.
 
-  Then, when `CLAUDE_CODE_DISABLE_1M_CONTEXT` is `1`, the window is at most 200,000. Not seen by the hook: a window
-  set by `--autocompact` or in project or managed settings, and 200K models (Opus 4.6, Sonnet 4.6 without `[1m]`),
-  which it measures against 400,000; the README says to set the variable for those.
+  Then, when `CLAUDE_CODE_DISABLE_1M_CONTEXT` is `1`, the window is at most 200,000. **Not seen by the hook**, so
+  measured too low or too high: a window set by `--autocompact` or in project or managed settings; 200K models (Opus
+  4.6, Sonnet 4.6 without `[1m]`); a session resumed past 400K or sending more than about 180K of system prompt and
+  tools, which Claude Code runs past 400K (the docs' "Sessions that run past 400K by default"). Too low a window makes
+  a session rotate early, which costs a rotation; too high leaves the compaction backstop. The README says to set the
+  variable where it matters.
 - **Context level:** context tokens as a whole percentage of the window (it can pass 100 on a larger real window).
 - **Role session:** a session whose hook input has `agent_type` `pr-workflow:pr-intake` or
   `pr-workflow:pr-orchestrator` (the bare names `pr-intake`, `pr-orchestrator` count too) and no `agent_id` (not a
@@ -212,8 +218,9 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
   rise to 200,000, THEN the drain line again; after 288,000 then 244,000, THEN the drain line at once; WITH a
   `compact_boundary` after the last usage, THEN nothing; WITH a newer sidechain entry after the main-thread one,
   THEN the main-thread value counts; WITH the last usage entry 6 MiB before the end, THEN it is still found.
-- Window: WITH `CLAUDE_CODE_AUTO_COMPACT_WINDOW` `200k`, `1M`, `1m`, `250000` and `50000`, THEN 200,000, 1,000,000,
-  1,000,000, 250,000 and 100,000; WITH `abc`, THEN ignored; WITH a user setting
+- Window: WITH `CLAUDE_CODE_AUTO_COMPACT_WINDOW` `200k`, `1M`, `250000` and `50000`, THEN 200,000, 1,000,000,
+  250,000 and 100,000; WITH `abc`, `0`, `1m` or `200_000`, THEN ignored; WITH a user setting `"500k"`, THEN 500,000,
+  and `"auto"`, ignored; WITH `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` set and nothing else, THEN 1,000,000; WITH a user setting
   `modelSettings.<the fixture's model>.autoCompactWindow` 1000000 and a top-level 300000, THEN 1,000,000; WITH only
   the top-level one, 300,000; WITH the variable and a setting, THEN the variable; WITH
   `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` and no other, THEN 200,000 (all in a temp `CLAUDE_CONFIG_DIR`).
@@ -234,8 +241,9 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 
 - That `agent_type` in hook input is the namespaced name (the transcript's `agentSetting` is, and the hooks docs give
   the plugin-scoped form for plugin subagents; both forms are accepted).
-- Which of `modelSettings.<model>.autoCompactWindow` and the top-level `autoCompactWindow` Claude Code prefers when
-  both are set (the docs show `/autocompact` saving under the model; the spec takes that one first).
+- Whether Claude Code also accepts other spellings of the variable (lowercase suffix, digit separators, exponents);
+  the hook ignores them and falls back, which can only make it measure against the wrong window, not miss the
+  backstop.
 - The transcript format beyond 2.1.341: a change shows as the can't-read line.
 
 ## Review
