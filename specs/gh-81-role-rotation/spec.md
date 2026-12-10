@@ -5,8 +5,11 @@
   compaction first; the intake and the orchestrator rotate fully, draining from about 50% and rotating by about 70%;
   the trigger is structural; the hand-over carries what only the running session holds). It partly reverses the
   #68 agreement for these two roles only.
+- **First proposal not agreed:** https://github.com/mnemcik/claude-marketplace/issues/81#issuecomment-7598809427 (no
+  dependency on the status line; compare the options for getting the context size). The options are compared in
+  [analysis.md](analysis.md); this spec follows its recommendation.
 - **Size:** M
-- **Status:** proposed, waiting on the owner's agreement (decisions R1–R7 below)
+- **Status:** proposed again, waiting on the owner's agreement (decisions R1–R7 below)
 
 Line references are to `main` at `8da6abf` (`pr-workflow` 0.13.0).
 
@@ -19,97 +22,74 @@ the rule; this spec settles the numbers and the mechanism that tells the session
 
 ## What Claude Code offers (checked 2026-12-10)
 
-- **No hook input carries context usage.** The common hook fields are `session_id`, `transcript_path`, `cwd`,
-  `permission_mode`, `hook_event_name`, `agent_id`/`agent_type` and a few others; token counts appear only on
-  `SessionStart` for `resume`/`fork`. A hook can't read the model's context-window size either.
-  https://code.claude.com/docs/en/hooks#common-input-fields
-- **The status line does.** Its JSON has `session_id`, `agent.name` ("when running with the `--agent` flag") and
-  `context_window.used_percentage`: "`total_input_tokens` as a percentage of your auto-compact window, or of
-  `context_window_size` when auto-compact is off"; it "may be `null`" early. It runs again on each new assistant
-  message and when `/compact` finishes; a new update cancels a run still in progress. Before Claude Code 2.1.336,
-  `used_percentage` was a percentage of the full `context_window_size`. https://code.claude.com/docs/en/statusline
-- **`--settings` wins over user settings** ("applies it above your user, project, and local files and below managed
-  settings"), so `pr-session`'s settings JSON can set a role window's `statusLine`.
-  https://code.claude.com/docs/en/settings#settings-precedence
+The sources are compared in [analysis.md](analysis.md). In short:
+
+- **No hook input carries context usage**, but every hook gets `transcript_path`
+  (https://code.claude.com/docs/en/hooks#common-input-fields). The transcript's main-thread assistant entries carry
+  the API response's `message.usage`; the sum of its `input_tokens`, `cache_creation_input_tokens` and
+  `cache_read_input_tokens` is what the status line reports as `total_input_tokens`
+  (https://code.claude.com/docs/en/statusline). A compaction writes a `compact_boundary` entry. The entry format is
+  "internal to Claude Code and changes between versions" (https://code.claude.com/docs/en/sessions): checked in
+  transcripts of 2.1.319–2.1.341.
+- **No hook can read the window.** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets the auto-compact window and "takes
+  precedence" over `/autocompact`, the `autoCompactWindow` setting and `--autocompact`
+  (https://code.claude.com/docs/en/model-config, https://code.claude.com/docs/en/env-vars).
 - **A `PostToolBatch` hook** "runs once after every tool call in a batch has resolved", takes no matcher, and its
-  `additionalContext` is "injected once before the next model call" (fewer runs than `PostToolUse`, one line per
-  batch). `agent_type` is in a hook's input only "when the session uses `--agent`" or inside a subagent. Hook context
-  should be "factual statements rather than imperative system instructions" (as for #68's compaction line).
-  https://code.claude.com/docs/en/hooks
-- `PreCompact` can block compaction but can't add context, and fires only at the compaction point: too late for a
-  70% rule. The transcript's per-message usage isn't documented, and the window size isn't known to a hook, so
-  reading the transcript is not proposed.
+  `additionalContext` is "injected once before the next model call". `agent_type` is in a hook's input only "when the
+  session uses `--agent`" or inside a subagent (`agent_id` then present). Hook context should be "factual statements
+  rather than imperative system instructions" (as for #68's compaction line). https://code.claude.com/docs/en/hooks
+- A session started with `--agent` by `pr-session` records `"agentSetting": "pr-workflow:pr-author"` in its
+  transcript: the agent name is namespaced.
 
 ## Terms
 
-- **Context level:** the status line's `context_window.used_percentage` for the session, a percentage of the
-  auto-compact window from Claude Code 2.1.336 (so 70% is well before auto-compaction). The orchestrator's
-  environment check (`skills/pr-orchestrator/SKILL.md:38`) and the README's requirement rise from 2.1.281 to 2.1.336,
-  so the numbers mean the same in every role session.
+- **Context tokens:** the sum above, from the newest main-thread assistant entry (`isSidechain` not true) with a
+  usage block in the session's transcript.
+- **The window:** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the hook's environment when it is a whole number of at least
+  100,000 (or such a number with a `k` suffix), else 200,000 (decision R1).
+- **Context level:** context tokens as a whole percentage of the window (it can pass 100 on a larger real window).
 - **Role session:** a session whose hook input has `agent_type` `pr-workflow:pr-intake` or
-  `pr-workflow:pr-orchestrator` (the bare names `pr-intake`, `pr-orchestrator` count too: how Claude Code names a
-  plugin agent started with `--agent` isn't documented) and no `agent_id` (not a subagent). Authors are not role
-  sessions here. A session started without `--agent` is never one (decision R4).
-- **Drain level** 50%, **rotation level** 70% (decision R1).
-- **The context folder:** `${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/context/`, a fixed path of its own
-  (not `pr-session`'s `--state-dir`). Not `$CLAUDE_PLUGIN_DATA`, which the other hooks use: a status-line command
-  isn't documented to get it.
+  `pr-workflow:pr-orchestrator` (the bare names `pr-intake`, `pr-orchestrator` count too) and no `agent_id` (not a
+  subagent). Authors are not role sessions here. A session started without `--agent` is never one (decision R4).
+- **Drain level** 50%, **rotation level** 70% (decision R1): with the default window, 100,000 and 140,000 tokens.
+- **The context folder:** `$CLAUDE_PLUGIN_DATA/context/`, as the other hooks keep their records (without it the hook
+  keeps no state and prints nothing).
 
 ## Behaviour
 
-### 1. The recorder: `bin/pr-context-record` (new)
-
-The status-line command of every window `pr-session` starts (all three roles; the hook decides who is told).
-
-- Reads the status line's JSON from stdin. If `session_id` is a safe name (letters, digits, `-`, `_`) and
-  `context_window.used_percentage` is a number, writes the integer percent to `<context folder>/<session_id>`,
-  atomically (temp file, then `mv`), **before** anything else, so a run cancelled by the next update has already
-  recorded. A `null` level writes the placeholder `-` (so a record means "the recorder runs", even before a level
-  is known). It then removes every file in the folder (records and the hook's
-  per-session files) older than 7 days.
-- **The owner's own status line keeps working:** if the user settings
-  (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`) have a `statusLine` of type `command` whose command isn't
-  `pr-context-record` itself, the recorder runs it with `sh -c`, gives it the same JSON on stdin and prints its
-  output. Otherwise it prints one short line: `<agent name without the plugin prefix> · ctx <n>%`.
-- Never fails the status line: any error (unreadable JSON, unwritable folder) is ignored and it exits 0.
-
-### 2. `pr-session` sets it
-
-The settings JSON (`bin/pr-session:391`) gains `"statusLine": {"type": "command", "command": "<absolute path of
-this script's folder>/pr-context-record"}` for every role. The manual-mode command carries it the same way. Nothing
-else changes.
-
-The README's plain `claude --agent pr-workflow:pr-orchestrator …` start command (README "The orchestrator") stays
-as it is, without a `statusLine` (a pasted path to the versioned plugin folder would break after an update), and
-the README says that only a session started by `pr-session` (`pr-session --role orchestrator` for the orchestrator,
-as "Separate domains" already shows) has its level reported. An orchestrator started with `--agent` but without the
-recorder gets the hook's "isn't recorded" line (section 3); a session started without `--agent` gets nothing
-(decision R4).
-
-### 3. The hook: `hooks/context-level.sh` (new), on `PostToolBatch`
+### 1. The hook: `hooks/context-level.sh` (new), on `PostToolBatch`
 
 - **Who is told:** first, from the input alone: if `agent_id` is present, or `agent_type` is absent or not a role
   (Terms), it exits at once, before reading any file. So authors, subagents and sessions without `--agent` cost one
   `jq` call per batch and get nothing.
-- **When:** for a role session it reads the record (section 1) and keeps, per session, the last step it reported
-  (`<context folder>/<session_id>.told`). Steps are 50, 55, 60, … (every 5 points from 50): it prints a line each
-  time the level reaches a step above the last reported one, so a draining session is reminded every 5 points, not
-  once. A placeholder record (`-`) prints nothing and leaves `.told` as it is. When the level falls below the last
-  reported step (a compaction, or Claude Code clearing old tool results; an extra line after a small drop is
-  accepted), the `.told` file is set to the new level's step (or removed below 50%) and, if the new level is 50%
-  or more, the line for it is printed at once, so a session still past the drain level after a compaction is told so.
+- **Reading the level:** for a role session it reads the last 4 MiB of `transcript_path` and takes, from the end,
+  the first line that parses as JSON and is either a main-thread assistant entry whose three usage fields are
+  numbers (context tokens) or a `compact_boundary` entry (level unknown until the next response: nothing printed,
+  `.told` reset as for a drop below 50%). Lines that don't parse, or other entries, are skipped.
+- **When:** it keeps, per session, the last step it reported (`<context folder>/<session_id>.told`). Steps are 50,
+  55, 60, … (every 5 points from 50): it prints a line each time the level reaches a step above the last reported
+  one, so a draining session is reminded every 5 points, not once. When the level falls below the last reported
+  step (a compaction, or Claude Code clearing old tool results; an extra line after a small drop is accepted), the
+  `.told` file is set to the new level's step (or removed below 50%) and, if the new level is 50% or more, the line
+  for it is printed at once, so a session still past the drain level after a compaction is told so.
 - **The lines** (facts, no instructions), as `hookSpecificOutput.additionalContext`:
-  - from 50% to below 70%: `pr-workflow: context at <n>% (<role>). The <role> skill's rotation rule drains from 50% and rotates by 70%.`
-  - from 70%: `pr-workflow: context at <n>% (<role>), at or past the 70% rotation level of the <role> skill.`
-- **No record:** a role session that still has no record (not even a placeholder) at its third batch gets one
-  line, once per session (the marker `<context folder>/<session_id>.norecord` counts the batches; pruned with the
-  rest), so the first batches before the status line's first run don't raise it:
-  `pr-workflow: this <role> session's context level isn't recorded (its status line isn't pr-context-record), so no rotation level can be reported.`
-- Exit 0 always; any error prints nothing.
+  - from 50% to below 70%: `pr-workflow: context at <n>% of <window> tokens (<role>). The <role> skill's rotation rule drains from 50% and rotates by 70%.`
+  - from 70%: `pr-workflow: context at <n>% of <window> tokens (<role>), at or past the 70% rotation level of the <role> skill.`
+- **No reading:** a role session whose transcript is missing, or yields neither a usage entry nor a boundary, at
+  its third such batch gets one line, once per session (the marker `<context folder>/<session_id>.noread` counts the
+  batches), so the first batches before the first response don't raise it:
+  `pr-workflow: this <role> session's context level can't be read from its transcript (the transcript format may have changed in this Claude Code version), so no rotation level can be reported.`
+- Files in the context folder older than 7 days are removed on each run that writes one.
+- Exit 0 always; any other error prints nothing.
 
 `hooks.json` gains a `PostToolBatch` entry (no matcher). The `SessionStart` compaction line (#68) stays.
 
-### 4. `pr-intake`: "Rotating the session" again
+### 2. Nothing else is started differently
+
+`pr-session`, its settings and the README's start commands are unchanged: any role session started with `--agent`
+is covered, whoever started it (decision R4).
+
+### 3. `pr-intake`: "Rotating the session" again
 
 "Long sessions: compaction first" (`skills/pr-intake/SKILL.md:145-153`) becomes **"Rotating the session"**:
 
@@ -153,7 +133,7 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
   block says it is safe to restart, `DONE intake` under an orchestrator.
 - `:46`, `:119` ("when it rotates, after a compaction or at a wake boundary") are unchanged.
 
-### 5. `pr-orchestrator` section 10 and the hand-over
+### 4. `pr-orchestrator` section 10 and the hand-over
 
 Section 10 (`skills/pr-orchestrator/SKILL.md:94-100`) becomes the threshold rule for this session; the intake's
 rule is `pr-intake`'s:
@@ -171,22 +151,21 @@ rule is `pr-intake`'s:
 - Section 9 is unchanged; section 3 step 3's "telling it to rotate (`pr-intake` 'Long sessions: compaction first',
   the fallback rotation)" names "Rotating the session".
 
-### 6. `pr-author` is unchanged
+### 5. `pr-author` is unchanged
 
-#68's "Long items: compaction, not rotation" stays. The hook never speaks to an author (section 3).
+#68's "Long items: compaction, not rotation" stays. The hook never speaks to an author (section 1).
 
-### 7. Documentation
+### 6. Documentation
 
 - README: "Long sessions" (`README.md:60`) says authors carry on through compaction and the intake and the
-  orchestrator rotate at the drain and rotation levels, told by the hook from the recorder; the roles paragraph
-  (`:12`) and the hook paragraph (`:14`) name the recorder and the new hook; the `pr-session` text names the
-  `statusLine` it sets and that it passes through the owner's own status line; the orchestrator start command and
-  the sessions not covered (section 2, R4); the requirements lines (`:43`, `:106`) and the orchestrator's environment
-  check say Claude Code 2.1.336.
+  orchestrator rotate at the drain and rotation levels, told by the hook from the session's transcript, measured
+  against `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or 200,000 tokens; that it relies on the transcript's internal format
+  (checked on 2.1.319–2.1.341) and says so in the session when it can't read it; that a session without `--agent`
+  isn't covered (R4). The hook paragraph (`:14`) names the new hook.
 - The plugin is grepped for `compaction first`, `rotat`, `50%`, `70%`, `drain`, `context`; any text that
   contradicts this spec is fixed and listed in the PR description.
 
-### 8. Version
+### 7. Version
 
 `pr-workflow` 0.14.0, marked "(breaking)" in the changelog: the intake's and orchestrator's compaction-first rule
 is removed behaviour (`CLAUDE.md`'s SemVer guidance; below 1.0 the minor bumps).
@@ -195,52 +174,48 @@ is removed behaviour (`CLAUDE.md`'s SemVer guidance; below 1.0 the minor bumps).
 
 | # | Decision | Proposed answer |
 |---|---|---|
-| R1 | The numbers | Drain from 50%, rotate by 70% of the status line's `used_percentage` (of the auto-compact window); reminders at 50, 70 and every 5 points above |
-| R2 | The trigger | A status-line recorder (`pr-context-record`, set by `pr-session`) plus a `PostToolBatch` hook that tells only intake and orchestrator sessions. Not the transcript (undocumented format, unknown window size) and not `PreCompact` (fires only at compaction) |
-| R3 | The owner's status line in role windows | Kept: the recorder runs the user settings' `statusLine` command with the same input and prints its output; without one, a one-line default |
-| R4 | Sessions not started by `pr-session` | Not covered. An orchestrator started with the README's plain `--agent` command gets one "isn't recorded" line; a session started without `--agent` (the usual stand-alone intake, which has no start command of its own) gets nothing. Both then rotate only on the owner's word or after a compaction, so for them the rule is in effect "the owner's word, or compaction then rotate". The README says so. Covering them would need a stand-alone start through `pr-session`, which is a separate change |
+| R1 | The numbers | Drain from 50%, rotate by 70% of the window: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when set, else 200,000 tokens (so 100,000 and 140,000 by default; auto-compactions seen at 225k and 296k); a line at every 5 points from 50 ([analysis.md](analysis.md), "The window", option 2) |
+| R2 | The source of the level | The session's transcript: the last main-thread API usage, the same number the status line shows, read by a `PostToolBatch` hook that tells only intake and orchestrator sessions. Not OpenTelemetry (a collector per user), not the Agent SDK (a different way to run sessions), not `/context` (no caller), not the status line ([analysis.md](analysis.md), "Options") |
+| R3 | The transcript format risk | Accepted: the format is internal to Claude Code. A role session that can't get a reading is told so once (section 1), the parser is tested on fixture transcripts of the shapes seen, and a compaction still makes the session rotate, so a broken reading costs a late rotation, not a lost one |
+| R4 | Sessions without `--agent` | Not covered: a stand-alone intake started without `--agent` has no `agent_type` and gets nothing; it rotates on the owner's word or after a compaction. Any session started with `--agent` (by `pr-session` or the README's plain orchestrator command) is covered |
 | R5 | What the intake does at each level | Section 4: 50% → no new review round, finish one-step changes, rotate (a left review goes to the hand-over, no `--handled`); 70% → finish the step in progress and rotate even mid-wake; a compaction → rotate at the next boundary |
 | R6 | The hand-overs | The intake: one `Intake hand-over` comment per open PR it holds unpublished state for, read by the successor only as things to re-check, only from the owner's account (section 4); the orchestrator: today's `Orchestrator hand-over` with the list in section 5 |
-| R7 | Version | 0.14.0, "(breaking)"; Claude Code 2.1.336 or newer (was 2.1.281) |
+| R7 | Version | 0.14.0, "(breaking)"; the Claude Code minimum stays 2.1.281 |
 
 ## Acceptance criteria
 
 Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 
-- WHEN `pr-context-record` gets status-line JSON with a session id and a numeric `used_percentage`, THEN it writes
-  `<n>` to the session's record and prints the default line; WITH a user `statusLine` command, THEN the record is
-  written and it prints that command's output; WITH a user `statusLine` that is `pr-context-record` itself, THEN it
-  doesn't run it and prints the default line; WITH a `null` level, THEN it writes `-`; WITH an unsafe session id or
-  bad JSON, THEN it writes nothing and exits 0; files older than 7 days are removed (`tests/test-pr-context-record.sh`, new, in a temp
-  `XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR`).
 - WHEN `context-level.sh` runs for a `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator` session (bare names
-  too) at 49%, THEN nothing; at 52%, THEN the drain line; again at 53%, nothing; at 55%, the drain line again; at
-  70%, THEN the rotation line; at 74% nothing new; at 75% the line again; after the level drops to 20% and rises to
-  50%, THEN the drain line again; after 72% then a drop to 61%, THEN the drain line at once; WITH a `-` record,
-  THEN nothing; FOR an author, a subagent (`agent_id`) or input with no `agent_type`, THEN nothing
-  and no file read or written; FOR a role session with no record, THEN nothing at its first two batches and the
-  not-recorded line once at the third
-  (`tests/test-hooks.sh`). `hooks.json` has the `PostToolBatch` entry naming `context-level.sh`.
-- WHEN `pr-session` starts any role, THEN the settings JSON has `statusLine.command` ending in
-  `/pr-context-record` (`tests/test-pr-session.sh`).
+  too) with a fixture transcript whose last main-thread usage sums to 98,000 tokens, THEN nothing; 104,000, THEN the
+  drain line (52% of 200000); 106,000, nothing; 110,000, the drain line again; 140,000, THEN the rotation line;
+  148,000 nothing new; 150,000 the line again; after a drop to 40,000 and a rise to 100,000, THEN the drain line
+  again; after 144,000 then 122,000, THEN the drain line at once; WITH a `compact_boundary` after the last usage,
+  THEN nothing; WITH a newer sidechain entry after the main-thread one, THEN the main-thread value counts; WITH
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400k` and 200,000 tokens, THEN the drain line (50% of 400000); WITH an invalid
+  value, THEN the 200,000 default; FOR an author, a subagent (`agent_id`) or input with no `agent_type`, THEN nothing
+  and no file read or written; FOR a role session whose transcript is missing or has no usage entry, THEN nothing at
+  its first two batches and the can't-read line once at the third; WITHOUT `CLAUDE_PLUGIN_DATA`, THEN nothing
+  (`tests/test-hooks.sh`, fixtures in a temp folder). `hooks.json` has the `PostToolBatch` entry naming
+  `context-level.sh`.
 - `tests/test-skill-text.sh`: `pr-intake` has "Rotating the session", `50%`, `70%`, `Intake hand-over` and no
-  "compaction first"; `pr-orchestrator` section 10 has `50%` and `70%` and the hand-over list, and section 3 step 2
-  says `2.1.336`; `pr-author` still has "Long items: compaction, not rotation".
+  "compaction first"; `pr-orchestrator` section 10 has `50%` and `70%` and the hand-over list; `pr-author` still has "Long items: compaction, not rotation".
 - WHEN an intake under an orchestrator gets the 50% line, THEN it rotates at its next wake boundary and the
   orchestrator starts a fresh one (manual).
-- **Unchanged:** authors' rules; signals; `pr-session`'s options and exit codes; the compaction line; the rotation
+- **Unchanged:** authors' rules; signals; `pr-session` and its settings; the compaction line; the rotation
   procedures themselves apart from their triggers and the hand-over contents.
 
 ## Not verified
 
-- The exact `agent_type` / `agent.name` value for a plugin agent started with `--agent` (both forms are accepted).
-- That the status line runs in `--agent` sessions in a tmux window (the docs list `agent.name` "when running with
-  the `--agent` flag", which suggests it does). Checked on the first real run; if it doesn't, the hook's "isn't
-  recorded" line shows it at once.
+- That a hook's environment carries `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when it is set for the session (a hook runs as
+  Claude Code's child process; if it doesn't, the 200,000 default applies).
+- That `agent_type` in hook input is the namespaced name (the transcript's `agentSetting` is; both forms are
+  accepted).
+- The transcript format beyond 2.1.341: a change shows as the can't-read line.
 
 ## Review
 
-Independent review (`independent-review` 0.4.1, `doc-reviewer`, design template), four rounds on 2026-12-10,
+**First proposal** (status-line recorder, not agreed). Independent review (`independent-review` 0.4.1, `doc-reviewer`, design template), four rounds on 2026-12-10,
 sources pinned at `8da6abf`, the issue's comments and the Claude Code hooks, status line and settings docs read that
 day; rounds 2–4 were delta rounds with a regression check.
 
@@ -257,5 +232,4 @@ day; rounds 2–4 were delta rounds with a regression check.
   fixed (timed-wait cost accepted; drops not only from compaction).
 - **Round 4 @ `4470b0b`**: clean. Its nit (carry over only a hand-over that still applies) and builder question (a
   later, lower line doesn't undo a rotation) are settled in the text after the round.
-- Not verified: the `agent_type` value for a plugin agent started with `--agent`; that the status line runs in an
-  `--agent` session in a tmux window (both checked on the first real run).
+- The first proposal (status-line recorder) was not agreed; rounds after it review this version (below).
