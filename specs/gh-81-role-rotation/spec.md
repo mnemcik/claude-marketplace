@@ -31,9 +31,13 @@ The sources are compared in [analysis.md](analysis.md). In short:
   (https://code.claude.com/docs/en/statusline). A compaction writes a `compact_boundary` entry. The entry format is
   "internal to Claude Code and changes between versions" (https://code.claude.com/docs/en/sessions): checked in
   transcripts of 2.1.319–2.1.341.
-- **No hook can read the window.** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets the auto-compact window and "takes
-  precedence" over `/autocompact`, the `autoCompactWindow` setting and `--autocompact`
-  (https://code.claude.com/docs/en/model-config, https://code.claude.com/docs/en/env-vars).
+- **No hook can read the window**, but the rules that set it are documented: the default `auto` window "on current
+  models with a native 1M context window" is 400K (compaction "at about 367K tokens", seen in every auto-compaction
+  of 2.1.335–2.1.340 locally); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` "takes precedence over the command, the flag, and
+  the `autoCompactWindow` setting"; `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` holds the model to 200K
+  (https://code.claude.com/docs/en/model-config, https://code.claude.com/docs/en/env-vars). A hook "inherits the
+  parent environment" (apart from `OTEL_*` exporter variables and credentials stripped by
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`).
 - **A `PostToolBatch` hook** "runs once after every tool call in a batch has resolved", takes no matcher, and its
   `additionalContext` is "injected once before the next model call". `agent_type` is in a hook's input only "when the
   session uses `--agent`" or inside a subagent (`agent_id` then present). Hook context should be "factual statements
@@ -45,13 +49,23 @@ The sources are compared in [analysis.md](analysis.md). In short:
 
 - **Context tokens:** the sum above, from the newest main-thread assistant entry (`isSidechain` not true) with a
   usage block in the session's transcript.
-- **The window:** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the hook's environment when it is a whole number of at least
-  100,000 (or such a number with a `k` suffix), else 200,000 (decision R1).
+- **The window** (decision R1), the first that applies:
+  1. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` from the hook's environment, parsed as Claude Code documents it: a whole
+     number is tokens, a `k` or `M` suffix (any case) multiplies by 1,000 or 1,000,000, a value below 100,000 counts
+     as 100,000; anything else is ignored.
+  2. `autoCompactWindow` in the user settings (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`): first under
+     `modelSettings.<model>`, `<model>` the newest main-thread entry's `message.model`, then at the top level; a
+     number of at least 100,000, else ignored.
+  3. 400,000, the documented `auto` window.
+
+  Then, when `CLAUDE_CODE_DISABLE_1M_CONTEXT` is `1`, the window is at most 200,000. Not seen by the hook: a window
+  set by `--autocompact` or in project or managed settings, and 200K models (Opus 4.6, Sonnet 4.6 without `[1m]`),
+  which it measures against 400,000; the README says to set the variable for those.
 - **Context level:** context tokens as a whole percentage of the window (it can pass 100 on a larger real window).
 - **Role session:** a session whose hook input has `agent_type` `pr-workflow:pr-intake` or
   `pr-workflow:pr-orchestrator` (the bare names `pr-intake`, `pr-orchestrator` count too) and no `agent_id` (not a
   subagent). Authors are not role sessions here. A session started without `--agent` is never one (decision R4).
-- **Drain level** 50%, **rotation level** 70% (decision R1): with the default window, 100,000 and 140,000 tokens.
+- **Drain level** 50%, **rotation level** 70% (decision R1): with the default window, 200,000 and 280,000 tokens.
 - **The context folder:** `$CLAUDE_PLUGIN_DATA/context/`, as the other hooks keep their records (without it the hook
   keeps no state and prints nothing).
 
@@ -62,8 +76,8 @@ The sources are compared in [analysis.md](analysis.md). In short:
 - **Who is told:** first, from the input alone: if `agent_id` is present, or `agent_type` is absent or not a role
   (Terms), it exits at once, before reading any file. So authors, subagents and sessions without `--agent` cost one
   `jq` call per batch and get nothing.
-- **Reading the level:** for a role session it reads the last 4 MiB of `transcript_path` and takes, from the end,
-  the first line that parses as JSON and is either a main-thread assistant entry whose three usage fields are
+- **Reading the level:** for a role session it reads `transcript_path` from the end (the last 1 MiB, then 4, 16
+  and 32 MiB until it finds one) and takes, from the end, the first line that parses as JSON and is either a main-thread assistant entry whose three usage fields are
   numbers (context tokens) or a `compact_boundary` entry (level unknown until the next response: nothing printed,
   `.told` reset as for a drop below 50%). Lines that don't parse, or other entries, are skipped.
 - **When:** it keeps, per session, the last step it reported (`<context folder>/<session_id>.told`). Steps are 50,
@@ -75,11 +89,13 @@ The sources are compared in [analysis.md](analysis.md). In short:
 - **The lines** (facts, no instructions), as `hookSpecificOutput.additionalContext`:
   - from 50% to below 70%: `pr-workflow: context at <n>% of <window> tokens (<role>). The <role> skill's rotation rule drains from 50% and rotates by 70%.`
   - from 70%: `pr-workflow: context at <n>% of <window> tokens (<role>), at or past the 70% rotation level of the <role> skill.`
-- **No reading:** a role session whose transcript is missing, or yields neither a usage entry nor a boundary, at
-  its third such batch gets one line, once per session (the marker `<context folder>/<session_id>.noread` counts the
-  batches), so the first batches before the first response don't raise it:
+- **No reading:** a role session whose transcript is missing, or yields neither a usage entry nor a boundary within
+  32 MiB, at its third such batch in a row gets one line, once per session (the marker
+  `<context folder>/<session_id>.noread` counts the batches in a row; a reading resets the count, not the once), so
+  the first batches before the first response don't raise it:
   `pr-workflow: this <role> session's context level can't be read from its transcript (the transcript format may have changed in this Claude Code version), so no rotation level can be reported.`
-- Files in the context folder older than 7 days are removed on each run that writes one.
+- State is per `session_id`: after `/clear` (a new session id) it starts fresh. Files in the context folder older
+  than 7 days are removed on each run that writes one.
 - Exit 0 always; any other error prints nothing.
 
 `hooks.json` gains a `PostToolBatch` entry (no matcher). The `SessionStart` compaction line (#68) stays.
@@ -159,9 +175,12 @@ rule is `pr-intake`'s:
 
 - README: "Long sessions" (`README.md:60`) says authors carry on through compaction and the intake and the
   orchestrator rotate at the drain and rotation levels, told by the hook from the session's transcript, measured
-  against `CLAUDE_CODE_AUTO_COMPACT_WINDOW` or 200,000 tokens; that it relies on the transcript's internal format
+  against the auto-compact window (400,000 tokens unless configured); that it relies on the transcript's internal format
   (checked on 2.1.319–2.1.341) and says so in the session when it can't read it; that a session without `--agent`
-  isn't covered (R4). The hook paragraph (`:14`) names the new hook.
+  isn't covered (R4); how the window is found and that a 200K model, `--autocompact` or a project or managed
+  window needs `CLAUDE_CODE_AUTO_COMPACT_WINDOW` set. The hook paragraph (`:14`) names the new hook. The
+  requirements lines (`:43`, `:106`) and the orchestrator's environment check (`skills/pr-orchestrator/SKILL.md:38`)
+  say Claude Code 2.1.334.
 - The plugin is grepped for `compaction first`, `rotat`, `50%`, `70%`, `drain`, `context`; any text that
   contradicts this spec is fixed and listed in the PR description.
 
@@ -174,32 +193,38 @@ is removed behaviour (`CLAUDE.md`'s SemVer guidance; below 1.0 the minor bumps).
 
 | # | Decision | Proposed answer |
 |---|---|---|
-| R1 | The numbers | Drain from 50%, rotate by 70% of the window: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when set, else 200,000 tokens (so 100,000 and 140,000 by default; auto-compactions seen at 225k and 296k); a line at every 5 points from 50 ([analysis.md](analysis.md), "The window", option 2) |
+| R1 | The numbers | Drain from 50%, rotate by 70% of the auto-compact window as Claude Code's documented rules give it (the variable, else the user setting, else the 400K `auto` default; at most 200K with `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`): 200,000 and 280,000 tokens by default, the 50% and 70% the owner sees elsewhere; a line at every 5 points from 50 ([analysis.md](analysis.md), "The window", option 3) |
 | R2 | The source of the level | The session's transcript: the last main-thread API usage, the same number the status line shows, read by a `PostToolBatch` hook that tells only intake and orchestrator sessions. Not OpenTelemetry (a collector per user), not the Agent SDK (a different way to run sessions), not `/context` (no caller), not the status line ([analysis.md](analysis.md), "Options") |
 | R3 | The transcript format risk | Accepted: the format is internal to Claude Code. A role session that can't get a reading is told so once (section 1), the parser is tested on fixture transcripts of the shapes seen, and a compaction still makes the session rotate, so a broken reading costs a late rotation, not a lost one |
 | R4 | Sessions without `--agent` | Not covered: a stand-alone intake started without `--agent` has no `agent_type` and gets nothing; it rotates on the owner's word or after a compaction. Any session started with `--agent` (by `pr-session` or the README's plain orchestrator command) is covered |
-| R5 | What the intake does at each level | Section 4: 50% → no new review round, finish one-step changes, rotate (a left review goes to the hand-over, no `--handled`); 70% → finish the step in progress and rotate even mid-wake; a compaction → rotate at the next boundary |
-| R6 | The hand-overs | The intake: one `Intake hand-over` comment per open PR it holds unpublished state for, read by the successor only as things to re-check, only from the owner's account (section 4); the orchestrator: today's `Orchestrator hand-over` with the list in section 5 |
-| R7 | Version | 0.14.0, "(breaking)"; the Claude Code minimum stays 2.1.281 |
+| R5 | What the intake does at each level | Section 3: 50% → no new review round, finish one-step changes, rotate (a left review goes to the hand-over, no `--handled`); 70% → finish the step in progress and rotate even mid-wake; a compaction → rotate at the next boundary |
+| R6 | The hand-overs | The intake: one `Intake hand-over` comment per open PR it holds unpublished state for, read by the successor only as things to re-check, only from the owner's account (section 3); the orchestrator: today's `Orchestrator hand-over` with the list in section 4 |
+| R7 | Version | 0.14.0, "(breaking)"; Claude Code 2.1.334 or newer (was 2.1.281): the 400K `auto` default dates from it, and `PostToolBatch` is in every installed version checked (2.1.332–2.1.341) |
 
 ## Acceptance criteria
 
 Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 
 - WHEN `context-level.sh` runs for a `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator` session (bare names
-  too) with a fixture transcript whose last main-thread usage sums to 98,000 tokens, THEN nothing; 104,000, THEN the
-  drain line (52% of 200000); 106,000, nothing; 110,000, the drain line again; 140,000, THEN the rotation line;
-  148,000 nothing new; 150,000 the line again; after a drop to 40,000 and a rise to 100,000, THEN the drain line
-  again; after 144,000 then 122,000, THEN the drain line at once; WITH a `compact_boundary` after the last usage,
-  THEN nothing; WITH a newer sidechain entry after the main-thread one, THEN the main-thread value counts; WITH
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400k` and 200,000 tokens, THEN the drain line (50% of 400000); WITH an invalid
-  value, THEN the 200,000 default; FOR an author, a subagent (`agent_id`) or input with no `agent_type`, THEN nothing
+  too), with no window variable or setting, and a fixture transcript whose last main-thread usage sums to 196,000
+  tokens, THEN nothing; 208,000, THEN the drain line (52% of 400000); 212,000, nothing; 220,000, the drain line
+  again; 280,000, THEN the rotation line; 296,000 nothing new; 300,000 the line again; after a drop to 80,000 and a
+  rise to 200,000, THEN the drain line again; after 288,000 then 244,000, THEN the drain line at once; WITH a
+  `compact_boundary` after the last usage, THEN nothing; WITH a newer sidechain entry after the main-thread one,
+  THEN the main-thread value counts; WITH the last usage entry 6 MiB before the end, THEN it is still found.
+- Window: WITH `CLAUDE_CODE_AUTO_COMPACT_WINDOW` `200k`, `1M`, `1m`, `250000` and `50000`, THEN 200,000, 1,000,000,
+  1,000,000, 250,000 and 100,000; WITH `abc`, THEN ignored; WITH a user setting
+  `modelSettings.<the fixture's model>.autoCompactWindow` 1000000 and a top-level 300000, THEN 1,000,000; WITH only
+  the top-level one, 300,000; WITH the variable and a setting, THEN the variable; WITH
+  `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` and no other, THEN 200,000 (all in a temp `CLAUDE_CONFIG_DIR`).
+- FOR an author, a subagent (`agent_id`, with or without `agent_type`) or input with no `agent_type`, THEN nothing
   and no file read or written; FOR a role session whose transcript is missing or has no usage entry, THEN nothing at
-  its first two batches and the can't-read line once at the third; WITHOUT `CLAUDE_PLUGIN_DATA`, THEN nothing
-  (`tests/test-hooks.sh`, fixtures in a temp folder). `hooks.json` has the `PostToolBatch` entry naming
-  `context-level.sh`.
+  its first two batches, the can't-read line at the third, and never again in that session; a reading between
+  resets the count; WITHOUT `CLAUDE_PLUGIN_DATA`, THEN nothing (`tests/test-hooks.sh`, fixtures in a temp folder).
+  `hooks.json` has the `PostToolBatch` entry naming `context-level.sh`.
 - `tests/test-skill-text.sh`: `pr-intake` has "Rotating the session", `50%`, `70%`, `Intake hand-over` and no
-  "compaction first"; `pr-orchestrator` section 10 has `50%` and `70%` and the hand-over list; `pr-author` still has "Long items: compaction, not rotation".
+  "compaction first"; `pr-orchestrator` section 10 has `50%` and `70%` and the hand-over list, and section 3 step 2
+  says `2.1.334`; `pr-author` still has "Long items: compaction, not rotation".
 - WHEN an intake under an orchestrator gets the 50% line, THEN it rotates at its next wake boundary and the
   orchestrator starts a fresh one (manual).
 - **Unchanged:** authors' rules; signals; `pr-session` and its settings; the compaction line; the rotation
@@ -207,10 +232,10 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 
 ## Not verified
 
-- That a hook's environment carries `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when it is set for the session (a hook runs as
-  Claude Code's child process; if it doesn't, the 200,000 default applies).
-- That `agent_type` in hook input is the namespaced name (the transcript's `agentSetting` is; both forms are
-  accepted).
+- That `agent_type` in hook input is the namespaced name (the transcript's `agentSetting` is, and the hooks docs give
+  the plugin-scoped form for plugin subagents; both forms are accepted).
+- Which of `modelSettings.<model>.autoCompactWindow` and the top-level `autoCompactWindow` Claude Code prefers when
+  both are set (the docs show `/autocompact` saving under the model; the spec takes that one first).
 - The transcript format beyond 2.1.341: a change shows as the can't-read line.
 
 ## Review

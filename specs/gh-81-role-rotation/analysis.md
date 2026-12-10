@@ -41,9 +41,13 @@ So the **tokens** can be had the same way the status line gets them, from the sa
 line. The **window** is the part a hook can't read: the transcript doesn't record `context_window_size` or the
 auto-compact window. Claude Code derives them from the model and from settings (`/autocompact`, the
 `autoCompactWindow` setting, `--autocompact`, or `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, which "takes precedence over the
-other three"; https://code.claude.com/docs/en/model-config, https://code.claude.com/docs/en/env-vars). The two
-auto-compactions in the transcript above happened at 295,971 and 225,382 tokens, so on today's models the window
-isn't a fixed 200k.
+command, the flag, and the `autoCompactWindow` setting"; https://code.claude.com/docs/en/model-config,
+https://code.claude.com/docs/en/env-vars). The documented default is the one that matters: "By default, your session
+uses `auto` … On current models with a native 1M context window, `auto` is 400K, so your session compacts near 400K
+tokens", "at about 367K tokens" (model-config, "Compaction near 400K on a 1M model"; Claude Code before 2.1.334 used
+1M until compaction). The local transcripts agree: all 30 auto-compactions on 2.1.335–2.1.340 came at 362,850–372,182
+tokens (the two above, at 296k and 225k, are from 2.1.319–2.1.322). `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` "treats the
+model as having a 200K context window"; Opus 4.6 and Sonnet 4.6 without `[1m]` "compact at the 200K boundary".
 
 ## Options
 
@@ -54,7 +58,7 @@ isn't a fixed 200k.
 | C | **Agent SDK** `get_context_usage()` / `getContextUsage()`: total, max, percentage | yes | yes | yes | no: it reads a session the program itself runs through the SDK | Role sessions would have to run under an SDK host instead of `claude --agent` in tmux: a different product |
 | D | **`/context`** | yes | yes | output format no | no: a slash command the session's own model can't run, and no hook can call | — |
 | E | **`PreCompact` / `PostCompact` hooks**, `compact_boundary` | only at compaction (`preTokens`) | — | the hooks yes | yes | Fire only when compaction happens: too late for a 50% or 70% rule; useful as a backstop |
-| F | **`SessionStart` `context_tokens`** | only on `resume`/`fork` | no | yes | yes | Not a running value |
+| F | **`SessionStart` / `PreModelSwitch` `context_tokens`** | only on `resume`/`fork`, or on a model switch | no | yes | yes | Not a running value |
 | G | **Estimate** (transcript file size, or token-counting API on the transcript) | rough / exact | no | — | yes | Size is a poor proxy (tool results, images, compaction); the counting API needs an API key and a request per batch |
 | H | Status line (the first proposal) | yes | yes | yes | yes | Ruled out by the owner |
 
@@ -63,29 +67,35 @@ against something the hook knows.
 
 ## The window, if not read
 
-1. **Fixed token levels**: drain at 100,000 tokens, rotate by 140,000 (50% and 70% of a 200k window). Needs no
-   window; well before the auto-compactions seen (225k, 296k); the same point in every session whatever the model.
-   The cost of a long context, the reason the issue gives, grows with tokens, not with the share of a window.
-2. **Levels from the configured window**: 50% and 70% of `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when it is set in the
-   session's environment (a hook runs as Claude Code's child, so it sees the variable; not checked), else of 200,000
-   as in 1. The window set through `/autocompact`, the setting or the flag isn't visible to the hook and falls back
-   to 200,000.
-3. **A model table** in the hook (window per model id): goes stale with every model, and still misses the
-   auto-compact settings.
+1. **Fixed token levels** (for example 100,000 and 140,000, 50% and 70% of a 200k window): needs no window, but on
+   today's default window (400K) that is 25% and 35%, about twice the rotations the agreed "about 50% / about 70%"
+   means, and the session's own `/context` would show a different percentage than the hook.
+2. **The configured window, else a 200k default**: right when `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set, half the
+   real window otherwise.
+3. **The window derived by Claude Code's documented rules**, as far as a hook can see them: the variable
+   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (a hook "inherits the parent environment", hooks docs) parsed as Claude Code
+   parses it; else `autoCompactWindow` in the user settings (under `modelSettings.<model>` for the transcript's
+   `message.model` first, as `/autocompact` saves it, then at the top level); else the documented `auto` default,
+   400,000; held to 200,000 when `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. Not visible to the hook: a window set by
+   `--autocompact` or in project or managed settings, and the 200K models (Opus 4.6, Sonnet 4.6 without `[1m]`),
+   which are measured against 400,000. For those the owner sets the variable, and the compaction backstop applies.
+4. **A full model table** in the hook: goes stale with every model; 3 needs only the documented default.
 
 ## Recommendation
 
-**A with window 2**: the hook reads the last main-thread usage from the transcript (the status line's own number,
-from the same API response) and measures it against `CLAUDE_CODE_AUTO_COMPACT_WINDOW` when set, else 200,000 tokens.
-It treats a `compact_boundary` newer than the last usage as "level unknown until the next response". The format
-risk is handled by making a failure visible, not silent: a role session whose transcript yields no reading gets one
-line saying so, so a Claude Code release that changes the format shows up on the first batch rather than as a
-missing rotation. The parser is tested on fixture transcripts in the shapes seen (2.1.319–2.1.341).
+**A with window 3**: the hook reads the last main-thread usage from the transcript (the status line's own number,
+from the same API response) and measures it against the window Claude Code's documented rules give, 400,000 tokens
+unless configured otherwise. With the default window, 50% and 70% are 200,000 and 280,000 tokens, the levels the
+owner sees as 50% and 70% elsewhere. It treats a `compact_boundary` newer than the last usage as "level unknown until
+the next response". The format risk is handled by making a failure visible, not silent: a role session whose
+transcript yields no reading gets one line saying so, so a Claude Code release that changes the format shows up
+within a few batches rather than as a missing rotation. The parser is tested on fixture transcripts in the shapes
+seen (2.1.319–2.1.341).
 
 - **Why not B:** right numbers, but an external collector for every user of the plugin, for one value per session.
 - **Why not C:** would replace how role sessions run.
-- **Why not 1 alone:** 2 costs one variable read and respects a window the owner set; without it, 2 is 1.
-- **Why not 3:** stale by design.
+- **Why not 1 or 2:** they measure against a window the sessions don't have.
+- **Why not 4:** stale by design.
 - **Backstop:** the existing `SessionStart` compaction line (#68) stays, and a compaction makes the intake and the
   orchestrator rotate at the next boundary (spec), so a broken reading costs at most the late rotation the issue
   describes, not a lost one.
@@ -96,5 +106,5 @@ The recorder (`pr-context-record`), the `statusLine` in `pr-session`'s settings 
 go. The hook reads the transcript instead of a record; its "level" is tokens against the window above; the session
 folder is the plugin's data folder, like the other hooks'. Sessions started with `--agent` are covered whatever
 started them (the README's plain orchestrator command too); a session without `--agent` still isn't. The rotation
-rules, the hand-overs and the version stay as proposed. The Claude Code minimum (2.1.336, raised only for the status
-line's percentage) goes back to 2.1.281.
+rules, the hand-overs and the version stay as proposed. The Claude Code minimum becomes 2.1.334 (the 400K `auto`
+default; `PostToolBatch` is in every installed version checked, 2.1.332–2.1.341).
