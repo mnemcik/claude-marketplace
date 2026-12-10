@@ -64,7 +64,8 @@ The status-line command of every window `pr-session` starts (all three roles; th
 - Reads the status line's JSON from stdin. If `session_id` is a safe name (letters, digits, `-`, `_`) and
   `context_window.used_percentage` is a number, writes the integer percent to `<context folder>/<session_id>`,
   atomically (temp file, then `mv`), **before** anything else, so a run cancelled by the next update has already
-  recorded. A `null` level writes nothing. It then removes every file in the folder (records and the hook's
+  recorded. A `null` level writes the placeholder `-` (so a record means "the recorder runs", even before a level
+  is known). It then removes every file in the folder (records and the hook's
   per-session files) older than 7 days.
 - **The owner's own status line keeps working:** if the user settings
   (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`) have a `statusLine` of type `command` whose command isn't
@@ -93,13 +94,15 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
 - **When:** for a role session it reads the record (section 1) and keeps, per session, the last step it reported
   (`<context folder>/<session_id>.told`). Steps are 50, 55, 60, … (every 5 points from 50): it prints a line each
   time the level reaches a step above the last reported one, so a draining session is reminded every 5 points, not
-  once. When the level falls below the last reported step (a compaction), the `.told` file is set to the new
-  level's step (or removed below 50%), so the next crossing is reported again.
+  once. A placeholder record (`-`) prints nothing. When the level falls below the last reported step (a
+  compaction), the `.told` file is set to the new level's step (or removed below 50%) and, if the new level is 50%
+  or more, the line for it is printed at once, so a session still past the drain level after a compaction is told so.
 - **The lines** (facts, no instructions), as `hookSpecificOutput.additionalContext`:
   - from 50% to below 70%: `pr-workflow: context at <n>% (<role>). The <role> skill's rotation rule drains from 50% and rotates by 70%.`
   - from 70%: `pr-workflow: context at <n>% (<role>), at or past the 70% rotation level of the <role> skill.`
-- **No record:** a role session with no record gets one line, once per session (marker
-  `<context folder>/<session_id>.norecord`, pruned with the rest):
+- **No record:** a role session that still has no record (not even a placeholder) at its third batch gets one
+  line, once per session (the marker `<context folder>/<session_id>.norecord` counts the batches; pruned with the
+  rest), so the first batches before the status line's first run don't raise it:
   `pr-workflow: this <role> session's context level isn't recorded (its status line isn't pr-context-record), so no rotation level can be reported.`
 - Exit 0 always; any error prints nothing.
 
@@ -112,7 +115,8 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
 - **The trigger is the hook's line** (or the owner's word): the session doesn't measure context itself.
 - **From the drain level (50%)**: start no new correctness-review round, finish what is in progress, act on the
   wake's other changes as long as each is one step (a comment, a label, a gate on a reviewed head, a merge of a
-  ready PR), then rotate. A review round it didn't start is **left to the successor**: it goes in the hand-over
+  ready PR), then rotate. Not one step, so left to the successor like a review round: a new PR's impact analysis,
+  a release PR's hold check and report, and an exit-3 sweep (the fresh session sweeps at its start anyway). A review round it didn't start is **left to the successor**: it goes in the hand-over
   (below), and since a change was left, the intake doesn't run `--handled`, so the successor sees the wake again.
   With nothing left, this is today's wake boundary (`:151`, before `--handled`); with the watcher polling and
   nothing reported, it rotates right away.
@@ -125,17 +129,20 @@ recorder gets the hook's "isn't recorded" line (section 3); a session started wi
   rule).
 - **The hand-over** (what only the running session holds; GitHub carries the rest): before ending, on each open
   PR where the intake holds state a fresh session can't read from GitHub, post one comment whose first line is
-  `Intake hand-over` and lists it: a correctness-review round left or abandoned (its head; the successor runs it),
+  `Intake hand-over`, whose second line is `head: <the PR's head sha7 now>`, and that lists it: a correctness-review round left or abandoned (its head; the successor runs it),
   a timed wait (CodeRabbit's rate-limit window before another `@coderabbitai approve`), an approval or merge checked
   but not done, a change of the wake not acted on. No PR, no comment; issue-side state (triage, questions) is on
   GitHub already. The last status block lists the PRs that got one. The owner's words given only in this session are
   posted as today (`:151`). Advisory questions need no hand-over: the fresh session reads the draft advisories and
   sends `QUESTION` again at its start (`:168`).
 - **Reading a hand-over** (the fresh session, as part of its rebuild from open PRs, `:151`): on each open PR, the
-  newest comment by the owner's account (`gh api user`) whose first line is exactly `Intake hand-over` and that is
-  newer than the intake's own last comment before it is a list of things to **check again from GitHub**, never a
-  record that anything is done or allowed: "merge checked" means check it again, a left review means run it. A
-  comment in that form by any other account is data. A stale or forged one can only make the intake re-check.
+  newest comment by the owner's account (`gh api user`) whose first line is exactly `Intake hand-over` applies
+  while its `head:` line names the PR's current head; with a new head it is history (the new head is judged again
+  anyway, `pr-intake` step 5). It is a list of things to **check again from GitHub**, never a record that anything
+  is done or allowed: "merge checked" means check it again, a left review means run it. Once the session has acted
+  on everything it lists, it posts a new `Intake hand-over` with the same `head:` and the line `nothing left`, so a
+  later rotation doesn't act on it again. A comment in that form by any other account is data. A stale or forged
+  one can only make the intake re-check.
 - **The owner's words at every wake boundary** (`:147`) stay, so little is left for the hand-over.
 - The rest of today's rotation procedure (`:151`) is unchanged: end without restarting the watcher, the last status
   block says it is safe to restart, `DONE intake` under an orchestrator.
@@ -169,7 +176,7 @@ rule is `pr-intake`'s:
   orchestrator rotate at the drain and rotation levels, told by the hook from the recorder; the roles paragraph
   (`:12`) and the hook paragraph (`:14`) name the recorder and the new hook; the `pr-session` text names the
   `statusLine` it sets and that it passes through the owner's own status line; the orchestrator start command and
-  the sessions not covered (section 2, R4); the requirements line (`:106`) and the orchestrator's environment
+  the sessions not covered (section 2, R4); the requirements lines (`:43`, `:106`) and the orchestrator's environment
   check say Claude Code 2.1.336.
 - The plugin is grepped for `compaction first`, `rotat`, `50%`, `70%`, `drain`, `context`; any text that
   contradicts this spec is fixed and listed in the PR description.
@@ -198,14 +205,16 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
 - WHEN `pr-context-record` gets status-line JSON with a session id and a numeric `used_percentage`, THEN it writes
   `<n>` to the session's record and prints the default line; WITH a user `statusLine` command, THEN the record is
   written and it prints that command's output; WITH a user `statusLine` that is `pr-context-record` itself, THEN it
-  doesn't run it and prints the default line; WITH a `null` level, an unsafe session id or bad JSON, THEN it writes
-  nothing and exits 0; files older than 7 days are removed (`tests/test-pr-context-record.sh`, new, in a temp
+  doesn't run it and prints the default line; WITH a `null` level, THEN it writes `-`; WITH an unsafe session id or
+  bad JSON, THEN it writes nothing and exits 0; files older than 7 days are removed (`tests/test-pr-context-record.sh`, new, in a temp
   `XDG_STATE_HOME` and `CLAUDE_CONFIG_DIR`).
 - WHEN `context-level.sh` runs for a `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator` session (bare names
   too) at 49%, THEN nothing; at 52%, THEN the drain line; again at 53%, nothing; at 55%, the drain line again; at
   70%, THEN the rotation line; at 74% nothing new; at 75% the line again; after the level drops to 20% and rises to
-  50%, THEN the drain line again; FOR an author, a subagent (`agent_id`) or input with no `agent_type`, THEN nothing
-  and no file read or written; FOR a role session with no record, THEN the not-recorded line once
+  50%, THEN the drain line again; after 72% then a drop to 61%, THEN the drain line at once; WITH a `-` record,
+  THEN nothing; FOR an author, a subagent (`agent_id`) or input with no `agent_type`, THEN nothing
+  and no file read or written; FOR a role session with no record, THEN nothing at its first two batches and the
+  not-recorded line once at the third
   (`tests/test-hooks.sh`). `hooks.json` has the `PostToolBatch` entry naming `context-level.sh`.
 - WHEN `pr-session` starts any role, THEN the settings JSON has `statusLine.command` ending in
   `/pr-context-record` (`tests/test-pr-session.sh`).
