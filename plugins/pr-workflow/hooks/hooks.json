@@ -8,6 +8,11 @@
             "type": "command",
             "if": "Bash(gh *)",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pr-guard.sh"
+          },
+          {
+            "type": "command",
+            "if": "Bash(sed *)",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/cache-read-guard.sh"
           }
         ]
       }

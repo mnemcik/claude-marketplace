@@ -15,6 +15,10 @@ Before working in a repo, read its `CONTRIBUTING.md` (and `MAINTAINING.md` / `AR
 **Profile check.** Once, at the start of this session and before its first GitHub call (not again after a compaction), compare three values: the **last** `profile:` line of this session's first message (none: empty), `${user_config.profile}`, and `printenv PR_WORKFLOW_PROFILE` (unset: empty). If they aren't all equal, stop: say which values differ, and do nothing else until the owner restarts the session. If all three are empty, this run uses the user-scope settings, as before. A subagent carries no role and skips this check.
 <!-- /profile-check -->
 
+<!-- plugin-files -->
+**Reading the plugin's files.** Read this plugin's own files (another role skill, the README, this skill) with the Read tool at the paths given (`${CLAUDE_SKILL_DIR}/../<skill>/SKILL.md`, `${CLAUDE_SKILL_DIR}/../../README.md`), never with a shell command: a `sed` of them through a linked config folder stops at a permission dialog, so the plugin's hook denies it.
+<!-- /plugin-files -->
+
 ## 1. Habits (any PR you author, any repo)
 
 - **Watch the PR until it merges or closes, and react to everything relevant on it**: review comments, review-bot messages, CI results, the branch falling behind, the maintainer's requests. *Why: nobody else carries your PR; a quiet author is treated as gone after a week.* Review bots edit messages in place: CodeRabbit often reports a rate limit by **editing its first comment**, so a watcher that reads only the newest comment misses it.
@@ -82,7 +86,7 @@ These apply when this session's first message has an `orchestrator:` line (a ses
 - **Your stop point** (the `stop:` line):
   - `analysis`: post the analysis on the issue, signal `READY`, end.
   - `spec`: post the proposed agreement on the issue, signal `READY`, end.
-  - `implementation`: implement the agreed spec (the `contract:` comment), open the PR, carry it to the merge, end. With a `take-over:` PR, you are the stand-in author `pr-workflow:pr-intake` "A silent author" describes.
+  - `implementation`: implement the agreed spec (the `contract:` comment), open the PR, carry it to the merge, end. With a `take-over:` PR, you are the stand-in author `pr-workflow:pr-intake` "A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`) describes.
   - `spec-implementation`: propose, wait on the issue for the owner's agreement, then as `implementation`.
 
   Each ends with the workspace's end step (from its preamble), then `DONE`. An author that can't recover ends early the same way (part 2, "Long items").

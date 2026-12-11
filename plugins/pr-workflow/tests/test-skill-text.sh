@@ -93,5 +93,26 @@ section "$here/README.md" "### pr-session" | grep -q '\[--profile NAME\]' && ok 
 grep -q '^### Separate domains' "$here/README.md" && ok || no "README has no Separate domains section"
 section "$here/README.md" "## Settings" | grep -q '^| `profile` |' && ok || no "README Settings table has no profile row"
 
+# Reading the plugin's files (#73): the same block in the three role skills, and
+# cross-references give the file's path for the Read tool.
+fblock() { awk '/<!-- plugin-files -->/{on=1} on{print} /<!-- \/plugin-files -->/{on=0}' "$1"; }
+fref=$(fblock "$here/skills/pr-orchestrator/SKILL.md")
+printf '%s' "$fref" | grep -q 'with the Read tool' && ok || no "pr-orchestrator has no plugin-files block naming the Read tool"
+for s in pr-author pr-intake; do
+  [ "$(fblock "$here/skills/$s/SKILL.md")" = "$fref" ] && ok || no "plugin-files block in $s differs from pr-orchestrator's"
+done
+for ref in '"Code already on the default branch", `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`' \
+           '"A '"'"'merge it'"'"' posted for the owner" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`)' \
+           '"Issues", `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`' \
+           'README (`${CLAUDE_SKILL_DIR}/../../README.md`)' \
+           '"Rotating the session", `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`' \
+           '"Under an orchestrator", `${CLAUDE_SKILL_DIR}/../pr-author/SKILL.md`' \
+           '"A silent author", `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`' \
+           '"Long items", `${CLAUDE_SKILL_DIR}/../pr-author/SKILL.md`'; do
+  grep -qF "$ref" "$here/skills/pr-orchestrator/SKILL.md" && ok || no "pr-orchestrator cross-reference lacks its path: $ref"
+done
+grep -qF '"A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`)' "$here/skills/pr-author/SKILL.md" && ok || no "pr-author: A silent author lacks its path"
+grep -qF '"Settings", `${CLAUDE_SKILL_DIR}/../../README.md`' "$here/skills/pr-intake/SKILL.md" && ok || no "pr-intake: README Settings lacks its path"
+
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
