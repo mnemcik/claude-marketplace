@@ -30,10 +30,11 @@ told_file="$dir/$safe_session.told"
 noread_file="$dir/$safe_session.noread"
 
 # The context budget: the plugin option, a whole number of at least 100,000; else 400,000.
-budget=${CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS:-}
-budget=${budget%.0}
+# A number in plain, decimal or exponent form (400000, 400000.0, 4e5) is taken whole.
+budget=$(awk 'BEGIN { v = ARGV[1]; ARGV[1] = ""
+  if (v ~ /^[0-9]+(\.[0-9]+)?([eE][+]?[0-9]+)?$/ && v + 0 >= 100000 && v + 0 < 1e12) printf "%d", v + 0 }' \
+  "${CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS:-}" 2>/dev/null) || budget=""
 case "$budget" in ''|*[!0-9]*) budget=400000 ;; esac
-[ "${#budget}" -le 12 ] && [ "$budget" -ge 100000 ] || budget=400000
 
 say() {
   jq -nc --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolBatch", additionalContext: $m}}'

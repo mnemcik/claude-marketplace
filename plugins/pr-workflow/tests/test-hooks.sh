@@ -143,6 +143,9 @@ T3="$tmp/t3.jsonl"; : > "$T3"; tr_main "$T3" 250000
 cexp "bare agent name pr-intake"               drain  "$(crun k3 pr-intake "$T3")"
 cexp "budget option 1000000: 25%, nothing"     none   "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=1000000 crun k4 pr-workflow:pr-orchestrator "$T3")"
 cexp "budget option 300000: 83%"               rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000 crun k5 pr-workflow:pr-orchestrator "$T3")" "83% of the 300000-token budget"
+cexp "budget option 3e5: 300000"               rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=3e5 crun k5b pr-workflow:pr-orchestrator "$T3")" "300000-token"
+cexp "budget option 300000.0: 300000"          rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000.0 crun k5c pr-workflow:pr-orchestrator "$T3")" "300000-token"
+cexp "budget option empty: default"            drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS= crun k5d pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option invalid: default"          drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=abc crun k6 pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option below 100000: default"     drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=50000 crun k7 pr-workflow:pr-orchestrator "$T3")" "400000-token"
 before=$(find "$tmp/data" -type f 2>/dev/null | sort)
