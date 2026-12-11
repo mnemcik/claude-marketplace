@@ -233,7 +233,7 @@ check_values='
         else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
           (keys[] as $k | select((keys7 + ["context_budget_tokens"] | index($k)) == null) | "unknown key \($k)"),
-          (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number of at least 100000"),
+          (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number from 100000 to below 1e12"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
           (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character")

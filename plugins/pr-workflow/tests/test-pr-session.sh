@@ -371,7 +371,7 @@ mkprof z "$(printf '%s' "$A" | jq -c 'del(.bot_logins)')"; bad "missing key" "mi
 mkprof z "$(printf '%s' "$A" | jq -c '. + {profile:"z"}')"; bad "extra key" "unknown key profile"
 mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong type" "standing_merge must be true or false"
 for v in '"300000"' 50000 300000.5 1e12 null; do
-  mkprof z "$(printf '%s' "$A" | jq -c ".context_budget_tokens = $v")"; bad "budget $v" "context_budget_tokens must be a whole number of at least 100000"
+  mkprof z "$(printf '%s' "$A" | jq -c ".context_budget_tokens = $v")"; bad "budget $v" "context_budget_tokens must be a whole number from 100000 to below 1e12"
 done
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = 7')"; bad "repo list not a string" "intake_repos must be a string"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = "o/z1, not a repo"')"; bad "bad repo entry" "bad repo not a repo"
