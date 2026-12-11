@@ -4,6 +4,7 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 guard="$here/hooks/pr-guard.sh"
 reset="$here/hooks/session-reset.sh"
+cguard="$here/hooks/cache-read-guard.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -218,6 +219,112 @@ cp "$T3" "$tmp/-t.jsonl"; o=$(cd "$tmp" && crun k20 pr-workflow:pr-intake "-t.js
 printf '%s' "$o" | grep -q '250000 tokens' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: dash path: $o"; }
 # hooks.json names the hook on PostToolBatch.
 jq -e '.hooks.PostToolBatch[0].hooks[0].command | endswith("/hooks/context-level.sh\"") or endswith("/hooks/context-level.sh")' "$here/hooks/hooks.json" >/dev/null && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: hooks.json PostToolBatch entry"; }
+
+# cache-read-guard (#73): sed on the plugin's own cache files is denied, every time.
+crg() { # cwd command -> hook stdout
+  printf '%s' "$2" | jq -Rs --arg c "$1" '{session_id:"g1", cwd:$c, hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:.}}' | "$BASH" "$cguard"
+}
+P=/h/.claude-B/plugins/cache/mnemcik/pr-workflow/0.15.0/skills/pr-intake/SKILL.md
+Q='/h/my dir/plugins/cache/mp/pr-workflow/0.1.0/README.md'
+O=/h/.claude/plugins/cache/mnemcik/independent-review/1.0.0/skills/x/SKILL.md
+# Criterion 1: denied.
+expect "sed range on a cache file"                    deny "$(crg /w "sed -n '/^## A/,/^## B/p' $P")"
+expect "same sed again (every time)"                  deny "$(crg /w "sed -n '/^## A/,/^## B/p' $P")"
+expect "after cd ... &&"                              deny "$(crg /w "cd /w && sed -n 1,20p $P")"
+expect "after VAR= prefix"                            deny "$(crg /w "LC_ALL=C sed -n 1p $P")"
+expect "double-quoted path with a space"              deny "$(crg /w "sed -n 1p \"$Q\"")"
+expect "single-quoted path"                           deny "$(crg /w "sed -n 1p '$P'")"
+expect "\$HOME path"                                  deny "$(crg /w 'sed -n 1p "$HOME/.claude/plugins/cache/m/pr-workflow/0.15.0/README.md"')"
+r3=$(crg /w 'sed -n 1p "$HOME/.claude/plugins/cache/m/pr-workflow/0.15.0/README.md"' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r3" in *"Read $HOME/.claude/plugins/cache/m/pr-workflow/0.15.0/README.md with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: \$HOME expanded in the reason: $r3" ;; esac
+r4=$(crg '' 'sed -n 1p ${HOME}/.claude/plugins/cache/m/pr-workflow/x' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r4" in *"Read $HOME/.claude/plugins/cache/m/pr-workflow/x with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: \${HOME} with no cwd: $r4" ;; esac
+r5=$(crg /w 'sed -n 1p "$CFG/plugins/cache/m/pr-workflow/x"' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r5" in *'Read $CFG/plugins/cache/m/pr-workflow/x with'*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: other variable named as written: $r5" ;; esac
+r6=$(crg /w "sed -n 1p \$'$P'" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r6" in *"Read $P with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: \$'...' word: $r6" ;; esac
+expect "timeout 5 sed"                                deny "$(crg /w "timeout 5 sed -n 1p $P")"
+expect "nice -n 5 sed"                                deny "$(crg /w "nice -n 5 sed -n 1p $P")"
+expect "env -i sed"                                   deny "$(crg /w "env -i sed -n 1p $P")"
+expect "env -u X sed"                                 deny "$(crg /w "env -u X sed -n 1p $P")"
+expect "stdbuf -oL sed"                               deny "$(crg /w "stdbuf -oL sed -n 1p $P")"
+expect "timeout -s KILL 5 sed"                        deny "$(crg /w "timeout -s KILL 5 sed -n 1p $P")"
+expect "long wrapper options with a separate value"   deny "$(crg /w "timeout --signal KILL --kill-after 5 10 sed -n 1p $P")"
+expect "env --unset / nice --adjustment / stdbuf --output" deny "$(crg /w "env --unset X nice --adjustment 5 stdbuf --output L sed -n 1p $P")"
+expect "BSD -i '' into the cache"                     deny "$(crg /w "sed -i '' 1d $P")"
+expect "-e script, file after"                        deny "$(crg /w "sed -e 1p -n $P")"
+expect "--expression=, file after"                    deny "$(crg /w "sed --expression=1p $P")"
+expect "-f value is a file argument"                  deny "$(crg /w "sed -f $P README.md")"
+expect "--file= value"                                deny "$(crg /w "sed --file=$P README.md")"
+expect "combined -ne"                                 deny "$(crg /w "sed -ne 1p $P")"
+expect "second of several files"                      deny "$(crg /w "sed -n 1p a.md $P")"
+expect "sed after a pipe"                             deny "$(crg /w "true | sed -n 1p $P")"
+expect "sed in \$( )"                                 deny "$(crg /w "x=\$(sed -n 1p $P)")"
+expect "/usr/bin/sed"                                 deny "$(crg /w "/usr/bin/sed -n 1p $P")"
+expect "sed after then"                               deny "$(crg /w "if true; then sed -n 1p $P; fi")"
+expect "relative path inside the cache"               deny "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p skills/pr-author/SKILL.md')"
+expect "output redirect into the cache"               deny "$(crg /w "sed -n 1p README.md > $P")"
+expect "sed after a heredoc"                          deny "$(crg /w "$(printf 'cat <<EOF\nhello\nEOF\nsed -n 1p %s' "$P")")"
+reason=$(crg /w "sed -n 1p $P" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$reason" in *"Read tool"*"$P"*|*"$P"*"Read tool"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason names the Read tool and the path: $reason" ;; esac
+expect "&> target into the cache"                     deny "$(crg /w "sed -n 1p README.md &> $P")"
+expect "command sed / env sed"                        deny "$(crg /w "command sed -n 1p $P; env LC_ALL=C sed -n 1p README.md")"
+expect "relative path from the marketplace folder"    deny "$(crg /h/.claude/plugins/cache/m 'sed -n 1p pr-workflow/0.15.0/README.md')"
+expect "relative path from the plugins folder"        deny "$(crg /h/.claude/plugins 'sed -n 1p cache/m/pr-workflow/0.15.0/README.md')"
+expect "./ relative path from the marketplace folder" deny "$(crg /h/.claude/plugins/cache/m 'sed -n 1p ./pr-workflow/0.15.0/README.md')"
+expect "./cache from the plugins folder"              deny "$(crg /h/.claude/plugins 'sed -n 1p ./cache/m/pr-workflow/x')"
+expect "../ into the plugin from a sibling"           deny "$(crg /h/.claude/plugins/cache/m/other 'sed -n 1p ../pr-workflow/0.15.0/README.md')"
+expect "../ leaving the cache passes"                 none "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p ../../../../../../w/README.md')"
+expect "// and /./ in an absolute path"               deny "$(crg /w 'sed -n 1p /h//plugins/./cache/m//pr-workflow/x')"
+expect "cwd with // and /./ inside the cache"         deny "$(crg /h/.claude/plugins//cache/./m/pr-workflow/0.15.0 'sed -n 1p README.md')"
+expect "relative path with no cwd passes"             none "$(crg '' 'sed -n 1p ../plugins/cache/m/pr-workflow/x')"
+expect "relative path from a config folder"           deny "$(crg /h/.claude 'sed -n 1p plugins/cache/m/pr-workflow/0.15.0/README.md')"
+r2=$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p skills/x/SKILL.md' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r2" in *"Read /h/.claude/plugins/cache/m/pr-workflow/0.15.0/skills/x/SKILL.md with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason gives the resolved path: $r2" ;; esac
+# Criterion 2: other commands on the cache pass.
+expect "cat a cache file"                             none "$(crg /w "cat $P")"
+expect "ls and diff of the cache"                     none "$(crg /w "ls /h/.claude/plugins/cache/m/pr-workflow/; diff $P /tmp/x")"
+expect "bin/ command by full path"                    none "$(crg /w "/h/.claude/plugins/cache/m/pr-workflow/0.15.0/bin/pr-watch --help")"
+expect "pr-session from the cache"                    none "$(crg /w '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/m/pr-workflow/0.15.0/bin/pr-session --role intake')"
+# Criterion 3: quoted words, heredoc bodies, other subcommands, input redirection pass.
+expect "gh body quotes a sed in backticks"            none "$(crg /w "gh issue comment 73 --body \"Ran \\\`sed -n 1p $P\\\` and it asked.\"")"
+expect "gh body single-quoted"                        none "$(crg /w "gh issue comment 73 --body 'ran sed -n 1p $P; it asked'")"
+expect "git commit heredoc body"                      none "$(crg /w "$(printf 'git commit -F - <<'"'"'EOF'"'"'\nfix: sed -n 1p %s\nEOF' "$P")")"
+expect "<<- heredoc with tab-indented end"            none "$(crg /w "$(printf 'cat <<-EOF\n\tsed -n 1p %s\n\tEOF' "$P")")"
+expect "sed on a repo file, then cat of the cache"    none "$(crg /w "sed -n 1p README.md; cat $P")"
+expect "input redirection only"                       none "$(crg /w "sed -n 1p < $P")"
+expect "here-string"                                  none "$(crg /w "sed -n p <<< $P")"
+expect "process substitution input to diff"           none "$(crg /w "diff <(cat $P) README.md")"
+long=$(printf 'x %s sed -n 1p ' "$P"; for _ in $(seq 1 400); do printf 'sed -n 1p %s; ' "$P"; done)
+expect "long quoted body full of sed and cache paths" none "$(crg /w "gh pr comment 1 --body \"$long\"")"
+expect "a comment names the cache path"               none "$(crg /w "sed -n 1p README.md  # cf $P")"
+expect "a comment line, then sed on a repo file"      none "$(crg /w "$(printf '# sed -n 1p %s\nsed -n 1p README.md' "$P")")"
+expect "# inside a word is not a comment"             deny "$(crg /w "sed -n 1p a#b $P")"
+huge=$(head -c 140000 /dev/zero | tr '\0' x)
+expect "just under 128 KiB is still checked"          deny "$(crg /w "sed -n 1p $P; echo ${huge:0:130000}")"
+wide=$(printf '\303\251%.0s' $(seq 1 70000))
+expect "over 128 KiB in bytes, not characters"        none "$(crg /w "sed -n 1p $P; echo $wide")"
+expect "command over 128 KiB passes (limit)"          none "$(crg /w "sed -n 1p $P; echo $huge")"
+# Criterion 4: sed whose file arguments name no pr-workflow cache path.
+expect "sed on a repo file"                           none "$(crg /w 'sed -n 1,5p README.md')"
+expect "sed on another plugin's cache"                none "$(crg /w "sed -n 1p $O")"
+expect "script mentions the cache path"               none "$(crg /w "sed -n 's|/plugins/cache/x/pr-workflow/|X|p' README.md")"
+expect "-e script mentions the cache path"            none "$(crg /w "sed -e 's|/plugins/cache/x/pr-workflow/|X|' README.md")"
+expect "BSD -i '' edit, script names the cache"      none "$(crg /w "sed -i '' 's|/plugins/cache/m/pr-workflow/|X|' README.md")"
+expect "BSD -i .bak edit, script names the cache"     none "$(crg /w "sed -i .bak 's|/plugins/cache/m/pr-workflow/|X|' README.md")"
+expect "GNU -i edit, script names the cache"          none "$(crg /w "sed -i 's|/plugins/cache/m/pr-workflow/|X|' README.md")"
+expect "fd number before > inside the cache"          none "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p /w/README.md 2>/dev/null')"
+expect ">&2 inside the cache"                         none "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p /w/README.md >&2')"
+expect "-l value then file"                           none "$(crg /w 'sed -l 80 -n l README.md')"
+expect "no sed at all"                                none "$(crg /w "head -3 $P")"
+expect "word containing sed is not sed"               none "$(crg /w "used=1 parsed -n 1p $P")"
+# Criterion 5: fails open.
+expect "malformed input (cache guard)"                none "$(printf 'not json' | "$BASH" "$cguard")"
+expect "empty input (cache guard)"                    none "$(printf '' | "$BASH" "$cguard")"
+mkdir -p "$tmp/nojq" && ln -sf "$(command -v cat)" "$tmp/nojq/cat"
+expect "no jq (cache guard)"                          none "$(jq -n --arg cmd "sed -n 1p $P" '{cwd:"/w",tool_input:{command:$cmd}}' | PATH="$tmp/nojq" "$BASH" "$cguard" 2>/dev/null)"
+# hooks.json names it on Bash with the sed filter.
+jq -e '.hooks.PreToolUse[] | select(.matcher=="Bash") | .hooks[] | select(.if=="Bash(sed *)") | .command | endswith("/hooks/cache-read-guard.sh")' "$here/hooks/hooks.json" >/dev/null && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: hooks.json cache-read-guard entry"; }
 
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]
