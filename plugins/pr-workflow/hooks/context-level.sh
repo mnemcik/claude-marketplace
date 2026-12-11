@@ -1,0 +1,116 @@
+#!/bin/bash
+# pr-workflow PostToolBatch hook: tells an intake or orchestrator session how full
+# its context is, as a statement of fact, at the drain level (50% of the context
+# budget) and every 5 points above it, so the role skill's rotation rule has a
+# trigger the session doesn't have to remember to check (#81).
+#
+# The level is the session's last main-thread API usage (input + cache creation +
+# cache read tokens), the number Claude Code also shows in the status line, read
+# from the session transcript. The transcript's entry format is internal to Claude
+# Code: a session that gets no reading is told so once. Authors, subagents and
+# sessions without --agent get nothing, and cost one jq call.
+trap 'exit 0' ERR
+input=$(cat) || exit 0
+
+role=$(printf '%s' "$input" | jq -r 'if has("agent_id") then "" else (.agent_type // "") end' 2>/dev/null) || exit 0
+case "$role" in
+  pr-workflow:pr-intake|pr-intake) role=pr-intake ;;
+  pr-workflow:pr-orchestrator|pr-orchestrator) role=pr-orchestrator ;;
+  *) exit 0 ;;
+esac
+
+session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || exit 0
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null) || exit 0
+data=${CLAUDE_PLUGIN_DATA:-}
+[ -n "$session" ] && [ -n "$data" ] || exit 0
+safe_session=$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_')
+dir="$data/context"
+mkdir -p "$dir" 2>/dev/null || exit 0
+told_file="$dir/$safe_session.told"
+noread_file="$dir/$safe_session.noread"
+
+# The context budget: the plugin option, a whole number of at least 100,000; else 400,000.
+budget=${CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS:-}
+budget=${budget%.0}
+case "$budget" in ''|*[!0-9]*) budget=400000 ;; esac
+[ "${#budget}" -le 12 ] && [ "$budget" -ge 100000 ] || budget=400000
+
+say() {
+  jq -nc --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolBatch", additionalContext: $m}}'
+}
+prune() { find "$dir" -type f -mtime +7 -delete 2>/dev/null || true; }
+
+# The newest usage entry or compaction boundary, read from the end of the transcript:
+# 1, 4, 16, then 32 MiB until one is found. The first line of a tail may be cut and is
+# skipped like any line that isn't JSON.
+reading=""
+if [ -n "$transcript" ] && [ -f "$transcript" ]; then
+  for mib in 1 4 16 32; do
+    reading=$(tail -c $((mib * 1048576)) "$transcript" 2>/dev/null | jq -R -n -r '
+      [inputs | (try fromjson catch empty) | select(type == "object")
+        | if .type == "system" and .subtype == "compact_boundary" then "boundary"
+          elif .type == "assistant" and (.isSidechain != true)
+               and ((.message.usage.input_tokens | type) == "number")
+               and ((.message.usage.cache_creation_input_tokens | type) == "number")
+               and ((.message.usage.cache_read_input_tokens | type) == "number")
+          then (.message.usage.input_tokens + .message.usage.cache_creation_input_tokens
+                + .message.usage.cache_read_input_tokens | floor | tostring)
+          else empty end]
+      | last // empty' 2>/dev/null) || reading=""
+    [ -n "$reading" ] && break
+    [ "$(wc -c < "$transcript" 2>/dev/null || echo 0)" -le $((mib * 1048576)) ] && break
+  done
+fi
+
+if [ -z "$reading" ]; then
+  # No reading: say so once, at the third such batch in a row.
+  count=0; said=0
+  [ -f "$noread_file" ] && { read -r count said < "$noread_file" || true; } 2>/dev/null
+  case "$count" in ''|*[!0-9]*) count=0 ;; esac
+  [ "$said" = 1 ] || said=0
+  count=$((count + 1))
+  if [ "$count" -ge 3 ] && [ "$said" = 0 ]; then
+    say "pr-workflow: this $role session's context level can't be read from its transcript (the transcript format may have changed in this Claude Code version), so no rotation level can be reported."
+    said=1
+  fi
+  printf '%s %s\n' "$count" "$said" > "$noread_file" 2>/dev/null || true
+  prune
+  exit 0
+fi
+
+# A reading resets the run of batches without one, not the once.
+if [ -f "$noread_file" ]; then
+  read -r _ said < "$noread_file" 2>/dev/null || said=0
+  printf '0 %s\n' "${said:-0}" > "$noread_file" 2>/dev/null || true
+fi
+
+told=$(cat "$told_file" 2>/dev/null) || told=0
+case "$told" in ''|*[!0-9]*) told=0 ;; esac
+
+if [ "$reading" = boundary ]; then
+  # Compacted, no response since: the level is unknown until the next one.
+  rm -f "$told_file"
+  exit 0
+fi
+
+tokens=$reading
+level=$((tokens * 100 / budget))
+step=0
+[ "$level" -ge 50 ] && step=$((50 + (level - 50) / 5 * 5))
+
+line=""
+if [ "$step" -lt "$told" ]; then
+  # A drop (a compaction, or old tool results cleared): reset, and say where it is now.
+  if [ "$step" -ge 50 ]; then echo "$step" > "$told_file"; line=1; else rm -f "$told_file"; fi
+elif [ "$step" -gt "$told" ]; then
+  echo "$step" > "$told_file"; line=1
+fi
+prune
+[ -n "$line" ] || exit 0
+
+if [ "$level" -ge 70 ]; then
+  say "pr-workflow: context at $tokens tokens, $level% of the $budget-token budget ($role), at or past the 70% rotation level of the $role skill."
+else
+  say "pr-workflow: context at $tokens tokens, $level% of the $budget-token budget ($role). The $role skill's rotation rule drains from 50% and rotates by 70%."
+fi
+exit 0

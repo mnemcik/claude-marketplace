@@ -4,7 +4,11 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "if": "Bash(gh *)", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pr-guard.sh" }
+          {
+            "type": "command",
+            "if": "Bash(gh *)",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pr-guard.sh"
+          }
         ]
       }
     ],
@@ -12,7 +16,20 @@
       {
         "matcher": "compact|clear",
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-reset.sh" }
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-reset.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/context-level.sh"
+          }
         ]
       }
     ]
