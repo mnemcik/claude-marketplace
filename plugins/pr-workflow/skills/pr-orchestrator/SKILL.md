@@ -97,7 +97,7 @@ Notice: signals; idle notices; a window gone; a prompt on a session's screen it 
 
 ## 10. Rotation
 
-The intake's rule is `pr-intake`'s "Rotating the session". This session rotates on the same trigger: the plugin's `PostToolBatch` hook tells it its context level (a line starting `pr-workflow: context at`) from 50% of the context budget (the `context_budget_tokens` setting, 400,000 tokens by default) and at every 5 points above; you don't measure your context yourself, and once draining or rotating, a later line with a lower level changes nothing.
+The intake's rule is `pr-intake`'s "Rotating the session" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`). This session rotates on the same trigger: the plugin's `PostToolBatch` hook tells it its context level (a line starting `pr-workflow: context at`) from 50% of the context budget (the `context_budget_tokens` setting, 400,000 tokens by default) and at every 5 points above; you don't measure your context yourself, and once draining or rotating, a later line with a lower level changes nothing.
 
 - **From the drain level (50%)**: start no new author session, finish the step in progress, and rotate at the next boundary between wakes.
 - **From the rotation level (70%)**: rotate right after the step in progress.

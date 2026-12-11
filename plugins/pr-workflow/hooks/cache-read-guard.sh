@@ -17,8 +17,12 @@
 # - its file arguments are its non-option words other than the script (the
 #   first non-option word when no -e/-f is given) and every -f value. -e
 #   values, -l values and input redirection (`< path`) are not; an output
-#   redirection target (`> path`) is.
+#   redirection target (`> path`, `&> path`) is.
 # - a relative argument is read against the call's working directory.
+# - an unquoted `#` starting a word starts a comment, to the end of the line.
+# Known limits (all fail open: no deny, Claude Code's own check applies):
+# wrappers other than `command`, `exec`, `env` and `nohup` (`nice`, `xargs`,
+# `sh -c`), a path in a variable or `eval`, and commands over 128 KiB.
 
 trap 'exit 0' ERR
 input=$(cat) || exit 0
@@ -28,19 +32,21 @@ cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) |
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || exit 0
 [ -n "$cmd" ] || exit 0
 
-cache_re='/plugins/cache/[^/]+/pr-workflow/'
-
-# Cheap pre-check: no `sed`, or no cache path in the command or the cwd, passes.
+# Cheap pre-check: no `sed`, or no cache path in the command (relative too) or
+# the cwd, passes; so does a command over 128 KiB (building one long quoted word
+# costs quadratic time in macOS awk).
 case "$cmd" in *sed*) ;; *) exit 0 ;; esac
-[[ "$cmd" =~ $cache_re || "$cwd/" =~ $cache_re ]] || exit 0
+[ ${#cmd} -le 131072 ] || exit 0
+[[ "$cmd" =~ plugins/cache/[^/]+/pr-workflow/ || "$cwd/" =~ /plugins/cache/[^/]+/pr-workflow/ ]] || exit 0
 
-# The scan runs in awk: one pass over the characters (bash 3.2's ${s:i:1} is
-# linear per call, so a long message body would take quadratic time).
+# The scan runs in awk, a line at a time (bash 3.2's ${s:i:1} is linear per
+# call, so a long message body would take quadratic time).
 # shellcheck disable=SC2016
 prog='
 function is_cache(p) {
   if (substr(p, 1, 2) == "~/") p = ENVIRON["HOME"] substr(p, 2)
   else if (substr(p, 1, 1) != "/" && cwd != "") p = cwd "/" p
+  resolved = p
   return p ~ /\/plugins\/cache\/[^\/]+\/pr-workflow\//
 }
 function check_sed(s,   k, w, nn, nf, have, done, j, c, rest, L, nonopt, files) {
@@ -67,8 +73,8 @@ function check_sed(s,   k, w, nn, nf, have, done, j, c, rest, L, nonopt, files) 
       }
     }
   }
-  for (j = (have ? 1 : 2); j <= nn; j++) if (is_cache(nonopt[j])) { found = nonopt[j]; return }
-  for (j = 1; j <= nf; j++) if (is_cache(files[j])) { found = files[j]; return }
+  for (j = (have ? 1 : 2); j <= nn; j++) if (is_cache(nonopt[j])) { found = resolved; return }
+  for (j = 1; j <= nf; j++) if (is_cache(files[j])) { found = resolved; return }
 }
 function end_word() {
   if (hw) { if (skip) skip = 0; else W[++nw] = word }
@@ -77,14 +83,14 @@ function end_word() {
 function end_cmd(   k, w) {
   for (k = 1; k <= nw; k++) {
     w = W[k]
-    if (w == "!" || w == "{" || w == "if" || w == "then" || w == "else" || w == "elif" || w == "do" || w == "while" || w == "until" || w == "time") continue
+    if (w == "!" || w == "{" || w == "if" || w == "then" || w == "else" || w == "elif" || w == "do" || w == "while" || w == "until" || w == "time" || w == "command" || w == "exec" || w == "env" || w == "nohup") continue
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
     break
   }
   if (k <= nw && (W[k] == "sed" || W[k] ~ /\/sed$/)) check_sed(k)
   nw = 0
 }
-BEGIN { cwd = ENVIRON["CRG_CWD"]; cur = ""; qh = 0; qt = 0; text = "" }
+BEGIN { cwd = ENVIRON["CRG_CWD"]; cur = ""; qh = 0; qt = 0; nl = 0 }
 # 1. Heredoc bodies are dropped (quote-blind).
 {
   line = $0
@@ -94,7 +100,7 @@ BEGIN { cwd = ENVIRON["CRG_CWD"]; cur = ""; qh = 0; qt = 0; text = "" }
     if (chk == substr(cur, 2)) { cur = ""; if (qh < qt) cur = Q[++qh] }
     next
   }
-  text = text line "\n"
+  L[++nl] = line
   rest = line
   while (match(rest, /(^|[^<])<<-?[ \t]*[\\"\047]?[A-Za-z0-9_.-]+/)) {
     m = substr(rest, RSTART, RLENGTH)
@@ -109,10 +115,14 @@ BEGIN { cwd = ENVIRON["CRG_CWD"]; cur = ""; qh = 0; qt = 0; text = "" }
 }
 # 2. Shell words and subcommands.
 END {
-  n = split(text, ch, "")
   nw = 0; word = ""; hw = 0; skip = 0; q = 0; found = ""
+  for (ln = 1; ln <= nl && found == ""; ln++) {
+  n = split(L[ln], ch, "")
+  ch[++n] = "\n"
   for (i = 1; i <= n && found == ""; i++) {
     c = ch[i]; nx = (i < n) ? ch[i + 1] : ""
+    if (c == "\n" && q == 0 && comment) { comment = 0 }
+    if (comment) continue
     if (q == 1) { if (c == "\047") q = 0; else word = word c; continue }
     if (q == 2) {
       if (c == "\"") q = 0
@@ -125,6 +135,8 @@ END {
     else if (c == "\047") { q = 1; hw = 1 }
     else if (c == "\"") { q = 2; hw = 1 }
     else if (c == " " || c == "\t") end_word()
+    else if (c == "#" && !hw) comment = 1
+    else if (c == "&" && nx == ">") { end_word(); i++; if (i < n && ch[i + 1] == ">") i++ }
     else if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") { end_word(); end_cmd() }
     else if (c == "$" && nx == "(") { end_word(); end_cmd(); i++ }
     else if (c == "<") {
@@ -140,6 +152,7 @@ END {
     }
     else if (c == ">") { end_word(); if (nx == ">" || nx == "|" || nx == "&") i++ }
     else { word = word c; hw = 1 }
+  }
   }
   if (found == "") { end_word(); end_cmd() }
   if (found != "") print found

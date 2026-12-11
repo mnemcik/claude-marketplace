@@ -108,7 +108,8 @@ for ref in '"Code already on the default branch", `${CLAUDE_SKILL_DIR}/../pr-int
            '"Rotating the session", `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`' \
            '"Under an orchestrator", `${CLAUDE_SKILL_DIR}/../pr-author/SKILL.md`' \
            '"A silent author", `${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`' \
-           '"Long items", `${CLAUDE_SKILL_DIR}/../pr-author/SKILL.md`'; do
+           '"Long items", `${CLAUDE_SKILL_DIR}/../pr-author/SKILL.md`' \
+           '`pr-intake`'"'"'s "Rotating the session" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`)'; do
   grep -qF "$ref" "$here/skills/pr-orchestrator/SKILL.md" && ok || no "pr-orchestrator cross-reference lacks its path: $ref"
 done
 grep -qF '"A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`)' "$here/skills/pr-author/SKILL.md" && ok || no "pr-author: A silent author lacks its path"

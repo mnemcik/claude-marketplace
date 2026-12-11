@@ -250,6 +250,11 @@ expect "output redirect into the cache"               deny "$(crg /w "sed -n 1p 
 expect "sed after a heredoc"                          deny "$(crg /w "$(printf 'cat <<EOF\nhello\nEOF\nsed -n 1p %s' "$P")")"
 reason=$(crg /w "sed -n 1p $P" | jq -r '.hookSpecificOutput.permissionDecisionReason')
 case "$reason" in *"Read tool"*"$P"*|*"$P"*"Read tool"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason names the Read tool and the path: $reason" ;; esac
+expect "&> target into the cache"                     deny "$(crg /w "sed -n 1p README.md &> $P")"
+expect "command sed / env sed"                        deny "$(crg /w "command sed -n 1p $P; env LC_ALL=C sed -n 1p README.md")"
+expect "relative path from a config folder"           deny "$(crg /h/.claude 'sed -n 1p plugins/cache/m/pr-workflow/0.15.0/README.md')"
+r2=$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p skills/x/SKILL.md' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r2" in *"Read /h/.claude/plugins/cache/m/pr-workflow/0.15.0/skills/x/SKILL.md with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason gives the resolved path: $r2" ;; esac
 # Criterion 2: other commands on the cache pass.
 expect "cat a cache file"                             none "$(crg /w "cat $P")"
 expect "ls and diff of the cache"                     none "$(crg /w "ls /h/.claude/plugins/cache/m/pr-workflow/; diff $P /tmp/x")"
@@ -266,6 +271,11 @@ expect "here-string"                                  none "$(crg /w "sed -n p <
 expect "process substitution input to diff"           none "$(crg /w "diff <(cat $P) README.md")"
 long=$(printf 'x %s sed -n 1p ' "$P"; for _ in $(seq 1 400); do printf 'sed -n 1p %s; ' "$P"; done)
 expect "long quoted body full of sed and cache paths" none "$(crg /w "gh pr comment 1 --body \"$long\"")"
+expect "a comment names the cache path"               none "$(crg /w "sed -n 1p README.md  # cf $P")"
+expect "a comment line, then sed on a repo file"      none "$(crg /w "$(printf '# sed -n 1p %s\nsed -n 1p README.md' "$P")")"
+expect "# inside a word is not a comment"             deny "$(crg /w "sed -n 1p a#b $P")"
+huge=$(head -c 140000 /dev/zero | tr '\0' x)
+expect "command over 128 KiB passes (limit)"          none "$(crg /w "sed -n 1p $P; echo $huge")"
 # Criterion 4: sed whose file arguments name no pr-workflow cache path.
 expect "sed on a repo file"                           none "$(crg /w 'sed -n 1,5p README.md')"
 expect "sed on another plugin's cache"                none "$(crg /w "sed -n 1p $O")"
