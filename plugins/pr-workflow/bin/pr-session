@@ -25,7 +25,8 @@
 # Only the checkout (resolved) is also written into the first message.
 #
 # --profile NAME runs the session on the profile ${XDG_CONFIG_HOME:-$HOME/.config}/
-# pr-workflow/profiles/NAME.json (the seven option values) instead of the user-scope
+# pr-workflow/profiles/NAME.json (the seven option values, optionally
+# context_budget_tokens) instead of the user-scope
 # options: they go into the settings as pluginConfigs for the plugin (its id derived
 # from this script's cache path, or --plugin-id), the session's environment gets
 # PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
@@ -161,7 +162,8 @@ if [ -n "$branch" ]; then
   case "$branch" in HEAD|-*|/*|*/|*.|*..*|*//*|.*|*/.*|*.lock|*.lock/*) die "bad --branch" ;; esac
 fi
 
-# Profiles (#74). A profile is the owner's file of the seven option values; it reaches
+# Profiles (#74). A profile is the owner's file of the seven option values (and, optionally,
+# context_budget_tokens, #81); it reaches
 # the session only through the settings JSON below, never through a workspace file.
 profiles_dir="${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles"
 user_settings="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"
@@ -230,7 +232,8 @@ check_values='
           (["author_repos","intake_repos","tracker_repo"][] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string")
         else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
-          (keys[] as $k | select((keys7 | index($k)) == null) | "unknown key \($k)"),
+          (keys[] as $k | select((keys7 + ["context_budget_tokens"] | index($k)) == null) | "unknown key \($k)"),
+          (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number of at least 100000"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
           (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character")
@@ -371,7 +374,7 @@ if [ "$profiled" = 1 ]; then
     done
   done
   if [ -n "$profile" ]; then
-    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo} + {profile: $p}') \
+    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, context_budget_tokens: (.context_budget_tokens // 400000)} + {profile: $p}') \
       || die "can't read profile $profile"
   fi
 fi

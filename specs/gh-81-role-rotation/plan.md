@@ -15,7 +15,7 @@ One PR on branch `gh-81-role-rotation`, `pr-workflow` 0.14.0 (spec section 7).
 | `plugins/pr-workflow/skills/pr-intake/SKILL.md` | Spec section 3 |
 | `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | Spec section 4 (section 10, section 3 step 3) |
 | `plugins/pr-workflow/README.md` | Spec section 6 |
-| `plugins/pr-workflow/bin/pr-session`, `tests/test-pr-session.sh` | Only if the owner agrees the proposed profile answer (spec section 2): `context_budget_tokens` optional in a profile file, passed when present |
+| `plugins/pr-workflow/bin/pr-session`, `tests/test-pr-session.sh` | Spec section 2 (agreed in 7618540797): `context_budget_tokens` optional in a profile file, always passed in a profiled run (the profile's value or 400,000) |
 | `plugins/pr-workflow/tests/test-hooks.sh` | Criteria 1, with fixture transcripts |
 | `plugins/pr-workflow/tests/test-skill-text.sh` | Criteria 2 |
 | `plugins/pr-workflow/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `CHANGELOG.md` | 0.14.0, "(breaking)"; `plugin.json` also gains `context_budget_tokens` (spec section 2); top-level marketplace version unchanged |

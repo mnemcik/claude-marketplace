@@ -12,9 +12,9 @@
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/81#issuecomment-7616931641: R2–R7 as proposed; R1
   changed to fixed levels, 200,000 tokens (drain) and 280,000 tokens (rotate), changed by one plugin setting, with
   the window derivation and its "not seen by the hook" list dropped. This spec is updated to it.
-- **Open:** the setting's shape and its place in profiles,
-  https://github.com/mnemcik/claude-marketplace/issues/81#issuecomment-7616969018 (the proposed answer is what this
-  spec describes).
+- **The setting and profiles agreed:** https://github.com/mnemcik/claude-marketplace/issues/81#issuecomment-7618540797
+  (as proposed in 7616969018: one `number` option `context_budget_tokens`, optional in a profile file, the default
+  when absent, never the user-scope value).
 
 Line references are to `main` at `8da6abf` (`pr-workflow` 0.13.0).
 
@@ -100,10 +100,11 @@ The sources are compared in [analysis.md](analysis.md). In short:
   table gets its row.
 - `pr-session` and the README's start commands are unchanged for sessions without a profile: any role session
   started with `--agent` is covered, whoever started it (decision R4).
-- **Profiles** (open question above, proposed answer): `context_budget_tokens` is an optional key in a profile
-  file; the other seven stay required. When present (a whole number of at least 100,000), `pr-session` passes it
-  in the run's `pluginConfigs`; when absent, it isn't passed and the hook's default (400,000) applies, never the
-  user-scope value, so profiles stay separate from user scope.
+- **Profiles** (agreed): `context_budget_tokens` is an optional key in a profile file; the other seven stay
+  required; any other value than a whole number of at least 100,000 is refused. `pr-session` always passes it in a
+  profiled run's `pluginConfigs`, the profile's value or 400,000 when absent (whether Claude Code would otherwise
+  fall back to the user-scope value isn't documented), so profiles stay separate from user scope. README
+  "Separate domains" says so.
 
 ### 3. `pr-intake`: "Rotating the session" again
 
@@ -225,7 +226,9 @@ Scripted where noted; skill text checks in `tests/test-skill-text.sh`.
   `context_budget_tokens` (number, 400000, min 100000) and the README Settings table its row.
 - WHEN an intake under an orchestrator gets the 50% line, THEN it rotates at its next wake boundary and the
   orchestrator starts a fresh one (manual).
-- **Unchanged:** authors' rules; signals; `pr-session` and its settings; the compaction line; the rotation
+- Profiles: a profile with `context_budget_tokens` 300000 starts and passes it; without it, 400000 is passed; a
+  string, 50000, 300000.5, 1e12 or null is refused (`tests/test-pr-session.sh`).
+- **Unchanged:** authors' rules; signals; `pr-session` apart from the profile key and its settings; the compaction line; the rotation
   procedures themselves apart from their triggers and the hand-over contents.
 
 ## Not verified
