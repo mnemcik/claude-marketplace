@@ -146,6 +146,8 @@ cexp "budget option 300000: 83%"               rotate "$(CLAUDE_PLUGIN_OPTION_CO
 cexp "budget option 3e5: 300000"               rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=3e5 crun k5b pr-workflow:pr-orchestrator "$T3")" "300000-token"
 cexp "budget option 300000.0: 300000"          rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000.0 crun k5c pr-workflow:pr-orchestrator "$T3")" "300000-token"
 cexp "budget option empty: default"            drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS= crun k5d pr-workflow:pr-orchestrator "$T3")" "400000-token"
+cexp "budget option 300000.5: default"        drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000.5 crun k5e pr-workflow:pr-orchestrator "$T3")" "400000-token"
+cexp "budget option 1e12: default"             drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=1e12 crun k5f pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option invalid: default"          drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=abc crun k6 pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option below 100000: default"     drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=50000 crun k7 pr-workflow:pr-orchestrator "$T3")" "400000-token"
 before=$(find "$tmp/data" -type f 2>/dev/null | sort)
@@ -176,6 +178,22 @@ done
 touch -t 202001010000 "$tmp/data/context/old.told"
 crun k16 pr-workflow:pr-intake "$T3" >/dev/null
 [ ! -e "$tmp/data/context/old.told" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: old file not pruned"; }
+# Pruning: only old state files at the top of the context folder.
+mkdir -p "$tmp/data/context/sub"; touch -t 202001010000 "$tmp/data/context/sub/x.told" "$tmp/data/context/other.txt"
+crun k16 pr-workflow:pr-intake "$T3" >/dev/null
+[ -e "$tmp/data/context/sub/x.told" ] && [ -e "$tmp/data/context/other.txt" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: pruning reached other files"; }
+# An out-of-range token count is no reading: no line, nothing on stderr.
+T5="$tmp/t5.jsonl"; printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1e30,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}' > "$T5"
+o=$(crun k17 pr-workflow:pr-intake "$T5" 2>"$tmp/err"); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ] && [ ! -s "$tmp/err" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: 1e30 tokens (rc $rc): $o $(cat "$tmp/err")"; }
+# Links: a linked context folder or state file gets no write.
+L="$tmp/ldata"; mkdir -p "$L/real"; ln -s "$L/real" "$L/context"
+o=$(CLAUDE_PLUGIN_DATA="$L" crun k18 pr-workflow:pr-intake "$T3"); [ -z "$o" ] && [ -z "$(ls "$L/real")" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: linked context folder written: $o"; }
+ln -s "$tmp/victim" "$tmp/data/context/k19.told"
+o=$(crun k19 pr-workflow:pr-intake "$T3"); [ -z "$o" ] && [ ! -e "$tmp/victim" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: linked state file written: $o"; }
+# A transcript path starting with - is read as a path.
+cp "$T3" "$tmp/-t.jsonl"; o=$(cd "$tmp" && crun k20 pr-workflow:pr-intake "-t.jsonl")
+printf '%s' "$o" | grep -q '250000 tokens' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: dash path: $o"; }
 # hooks.json names the hook on PostToolBatch.
 jq -e '.hooks.PostToolBatch[0].hooks[0].command | endswith("/hooks/context-level.sh\"") or endswith("/hooks/context-level.sh")' "$here/hooks/hooks.json" >/dev/null && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: hooks.json PostToolBatch entry"; }
 

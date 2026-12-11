@@ -26,20 +26,23 @@ data=${CLAUDE_PLUGIN_DATA:-}
 safe_session=$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_')
 dir="$data/context"
 mkdir -p "$dir" 2>/dev/null || exit 0
+# State goes only into a real folder, never through a link.
+{ [ -d "$dir" ] && [ ! -L "$dir" ]; } || exit 0
 told_file="$dir/$safe_session.told"
 noread_file="$dir/$safe_session.noread"
+{ [ -L "$told_file" ] || [ -L "$noread_file" ]; } && exit 0
 
-# The context budget: the plugin option, a whole number of at least 100,000; else 400,000.
-# A number in plain, decimal or exponent form (400000, 400000.0, 4e5) is taken whole.
+# The context budget: the plugin option, a whole number from 100,000 to below 10^12; else
+# 400,000. A whole number may come in decimal or exponent form (400000.0, 4e5).
 budget=$(awk 'BEGIN { v = ARGV[1]; ARGV[1] = ""
-  if (v ~ /^[0-9]+(\.[0-9]+)?([eE][+]?[0-9]+)?$/ && v + 0 >= 100000 && v + 0 < 1e12) printf "%d", v + 0 }' \
+  if (v ~ /^[0-9]+(\.[0-9]+)?([eE][+]?[0-9]+)?$/ && v + 0 == int(v + 0) && v + 0 >= 100000 && v + 0 < 1e12) printf "%d", v + 0 }' \
   "${CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS:-}" 2>/dev/null) || budget=""
 case "$budget" in ''|*[!0-9]*) budget=400000 ;; esac
 
 say() {
   jq -nc --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolBatch", additionalContext: $m}}'
 }
-prune() { find "$dir" -type f -mtime +7 -delete 2>/dev/null || true; }
+prune() { find "$dir" -maxdepth 1 -type f \( -name '*.told' -o -name '*.noread' \) -mtime +7 -delete 2>/dev/null || true; }
 
 # The newest usage entry or compaction boundary, read from the end of the transcript:
 # 1, 4, 16, then 32 MiB until one is found. The first line of a tail may be cut and is
@@ -47,7 +50,7 @@ prune() { find "$dir" -type f -mtime +7 -delete 2>/dev/null || true; }
 reading=""
 if [ -n "$transcript" ] && [ -f "$transcript" ]; then
   for mib in 1 4 16 32; do
-    reading=$(tail -c $((mib * 1048576)) "$transcript" 2>/dev/null | jq -R -n -r '
+    reading=$(tail -c $((mib * 1048576)) -- "$transcript" 2>/dev/null | jq -R -n -r '
       [inputs | (try fromjson catch empty) | select(type == "object")
         | if .type == "system" and .subtype == "compact_boundary" then "boundary"
           elif .type == "assistant" and (.isSidechain != true)
@@ -62,6 +65,12 @@ if [ -n "$transcript" ] && [ -f "$transcript" ]; then
     [ "$(wc -c < "$transcript" 2>/dev/null || echo 0)" -le $((mib * 1048576)) ] && break
   done
 fi
+# The transcript is data: a token count that isn't 1 to 15 digits counts as no reading.
+case "$reading" in
+  boundary) ;;
+  *[!0-9]*) reading="" ;;
+  *) [ "${#reading}" -le 15 ] || reading="" ;;
+esac
 
 if [ -z "$reading" ]; then
   # No reading: say so once, at the third such batch in a row.

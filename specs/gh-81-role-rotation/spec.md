@@ -53,8 +53,9 @@ The sources are compared in [analysis.md](analysis.md). In short:
 - **Context tokens:** the sum above, from the newest main-thread assistant entry (`isSidechain` not true) with a
   usage block in the session's transcript.
 - **The context budget:** the `context_budget_tokens` plugin option (a `number`, default 400,000, `min` 100,000),
-  read by the hook from `CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS`; a value that isn't a whole number of at least
-  100,000 (or none) means 400,000.
+  read by the hook from `CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS`; a value that isn't a whole number from
+  100,000 to below 10^12 (or none) means 400,000 (a whole number in decimal or exponent form, `400000.0`, `4e5`,
+  counts).
 - **Context level:** context tokens as a whole percentage of the budget (it can pass 100).
 - **Role session:** a session whose hook input has `agent_type` `pr-workflow:pr-intake` or
   `pr-workflow:pr-orchestrator` (the bare names `pr-intake`, `pr-orchestrator` count too) and no `agent_id` (not a
@@ -88,8 +89,10 @@ The sources are compared in [analysis.md](analysis.md). In short:
   `<context folder>/<session_id>.noread` counts the batches in a row; a reading resets the count, not the once), so
   the first batches before the first response don't raise it:
   `pr-workflow: this <role> session's context level can't be read from its transcript (the transcript format may have changed in this Claude Code version), so no rotation level can be reported.`
-- State is per `session_id`: after `/clear` (a new session id) it starts fresh. Files in the context folder older
-  than 7 days are removed on each run that writes one.
+- State is per `session_id`: after `/clear` (a new session id) it starts fresh. `.told` and `.noread` files at the top of
+  the context folder older than 7 days are removed on each run of a role session that gets that far. A linked
+  context folder or state file gets no write (the hook prints nothing), and a token count from the transcript that
+  isn't 1 to 15 digits counts as no reading.
 - Exit 0 always; any other error prints nothing.
 
 `hooks.json` gains a `PostToolBatch` entry (no matcher). The `SessionStart` compaction line (#68) stays.
