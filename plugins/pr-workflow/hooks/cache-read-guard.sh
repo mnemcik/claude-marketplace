@@ -119,7 +119,7 @@ function end_cmd(   k, w, wr) {
       wr = w; k++
       while (k <= nw && substr(W[k], 1, 1) == "-" && W[k] != "-") {
         if (W[k] == "--") { k++; break }
-        if ((wr == "env" && (W[k] == "-u" || W[k] == "-C" || W[k] == "-S")) || (wr == "nice" && W[k] == "-n") || (wr == "exec" && W[k] == "-a") || (wr == "stdbuf" && (W[k] == "-i" || W[k] == "-o" || W[k] == "-e")) || (wr == "timeout" && (W[k] == "-s" || W[k] == "-k"))) k++
+        if ((wr == "env" && (W[k] == "-u" || W[k] == "-C" || W[k] == "-S" || W[k] == "--unset" || W[k] == "--chdir" || W[k] == "--split-string")) || (wr == "nice" && (W[k] == "-n" || W[k] == "--adjustment")) || (wr == "exec" && W[k] == "-a") || (wr == "stdbuf" && (W[k] == "-i" || W[k] == "-o" || W[k] == "-e" || W[k] == "--input" || W[k] == "--output" || W[k] == "--error")) || (wr == "timeout" && (W[k] == "-s" || W[k] == "-k" || W[k] == "--signal" || W[k] == "--kill-after"))) k++
         k++
       }
       if (wr == "timeout" && k <= nw) k++

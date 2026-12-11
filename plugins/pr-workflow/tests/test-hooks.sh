@@ -249,6 +249,8 @@ expect "env -i sed"                                   deny "$(crg /w "env -i sed
 expect "env -u X sed"                                 deny "$(crg /w "env -u X sed -n 1p $P")"
 expect "stdbuf -oL sed"                               deny "$(crg /w "stdbuf -oL sed -n 1p $P")"
 expect "timeout -s KILL 5 sed"                        deny "$(crg /w "timeout -s KILL 5 sed -n 1p $P")"
+expect "long wrapper options with a separate value"   deny "$(crg /w "timeout --signal KILL --kill-after 5 10 sed -n 1p $P")"
+expect "env --unset / nice --adjustment / stdbuf --output" deny "$(crg /w "env --unset X nice --adjustment 5 stdbuf --output L sed -n 1p $P")"
 expect "BSD -i '' into the cache"                     deny "$(crg /w "sed -i '' 1d $P")"
 expect "-e script, file after"                        deny "$(crg /w "sed -e 1p -n $P")"
 expect "--expression=, file after"                    deny "$(crg /w "sed --expression=1p $P")"
