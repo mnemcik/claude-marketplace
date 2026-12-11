@@ -118,7 +118,7 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `standing_triage` | apply the intake's triage proposal without asking (the exceptions still ask) | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
 | `tracker_repo` | `owner/repo` for the orchestrator's batch tracker issues | empty (the first intake repo) |
-| `context_budget_tokens` | context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it ("Long sessions") | `400000` |
+| `context_budget_tokens` | context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it ("Long sessions"); a whole number from 100,000 to below 10^12, anything else counts as 400,000 | `400000` |
 | `profile` | set by `pr-session --profile` for one run; leave it empty ("Separate domains") | empty |
 
 The settings carry permissions, so agents are told never to change them, nor the profile files and `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`). The plugin can't enforce that; your permission mode and settings can.
