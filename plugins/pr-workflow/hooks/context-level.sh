@@ -30,19 +30,28 @@ mkdir -p "$dir" 2>/dev/null || exit 0
 { [ -d "$dir" ] && [ ! -L "$dir" ]; } || exit 0
 told_file="$dir/$safe_session.told"
 noread_file="$dir/$safe_session.noread"
-{ [ -L "$told_file" ] || [ -L "$noread_file" ]; } && exit 0
+# Only regular files, never a link or a special file (a FIFO would block the hook).
+for f in "$told_file" "$noread_file"; do
+  { [ -e "$f" ] || [ -L "$f" ]; } && { [ -L "$f" ] || [ ! -f "$f" ]; } && exit 0
+done
+# Writes go through a temp file in the folder, renamed into place.
+put() {
+  local t
+  t=$(mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) || return 0
+  { printf '%s\n' "$2" > "$t" && mv -f "$t" "$1"; } 2>/dev/null || rm -f "$t"
+}
 
 # The context budget: the plugin option, a whole number from 100,000 to below 10^12; else
 # 400,000. A whole number may come in decimal or exponent form (400000.0, 4e5).
 budget=$(awk 'BEGIN { v = ARGV[1]; ARGV[1] = ""
-  if (v ~ /^[0-9]+(\.[0-9]+)?([eE][+]?[0-9]+)?$/ && v + 0 == int(v + 0) && v + 0 >= 100000 && v + 0 < 1e12) printf "%d", v + 0 }' \
+  if (v ~ /^[0-9]+(\.[0-9]+)?([eE][+]?[0-9]+)?$/ && v + 0 == int(v + 0) && v + 0 >= 100000 && v + 0 < 1e12) printf "%.0f", v + 0 }' \
   "${CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS:-}" 2>/dev/null) || budget=""
 case "$budget" in ''|*[!0-9]*) budget=400000 ;; esac
 
 say() {
   jq -nc --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolBatch", additionalContext: $m}}'
 }
-prune() { find "$dir" -maxdepth 1 -type f \( -name '*.told' -o -name '*.noread' \) -mtime +7 -delete 2>/dev/null || true; }
+prune() { find "$dir" -maxdepth 1 -type f \( -name '*.told' -o -name '*.noread' -o -name '.tmp.*' \) -mtime +7 -delete 2>/dev/null || true; }
 
 # The newest usage entry or compaction boundary, read from the end of the transcript:
 # 1, 4, 16, then 32 MiB until one is found. The first line of a tail may be cut and is
@@ -83,7 +92,7 @@ if [ -z "$reading" ]; then
     say "pr-workflow: this $role session's context level can't be read from its transcript (the transcript format may have changed in this Claude Code version), so no rotation level can be reported."
     said=1
   fi
-  printf '%s %s\n' "$count" "$said" > "$noread_file" 2>/dev/null || true
+  put "$noread_file" "$count $said"
   prune
   exit 0
 fi
@@ -91,7 +100,7 @@ fi
 # A reading resets the run of batches without one, not the once.
 if [ -f "$noread_file" ]; then
   read -r _ said < "$noread_file" 2>/dev/null || said=0
-  printf '0 %s\n' "${said:-0}" > "$noread_file" 2>/dev/null || true
+  put "$noread_file" "0 ${said:-0}"
 fi
 
 told=$(cat "$told_file" 2>/dev/null) || told=0
@@ -111,9 +120,9 @@ step=0
 line=""
 if [ "$step" -lt "$told" ]; then
   # A drop (a compaction, or old tool results cleared): reset, and say where it is now.
-  if [ "$step" -ge 50 ]; then echo "$step" > "$told_file"; line=1; else rm -f "$told_file"; fi
+  if [ "$step" -ge 50 ]; then put "$told_file" "$step"; line=1; else rm -f "$told_file"; fi
 elif [ "$step" -gt "$told" ]; then
-  echo "$step" > "$told_file"; line=1
+  put "$told_file" "$step"; line=1
 fi
 prune
 [ -n "$line" ] || exit 0

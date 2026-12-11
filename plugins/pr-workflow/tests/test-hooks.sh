@@ -148,6 +148,9 @@ cexp "budget option 300000.0: 300000"          rotate "$(CLAUDE_PLUGIN_OPTION_CO
 cexp "budget option empty: default"            drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS= crun k5d pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option 300000.5: default"        drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000.5 crun k5e pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option 1e12: default"             drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=1e12 crun k5f pr-workflow:pr-orchestrator "$T3")" "400000-token"
+T6="$tmp/t6.jsonl"; : > "$T6"; tr_main "$T6" 600000000000
+cexp "budget 999999999999 kept whole (no 2^31 clamp)" drain "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=999999999999 crun k5g pr-workflow:pr-orchestrator "$T6")" "60% of the 999999999999-token budget"
+cexp "budget 999999999999.5: default"          rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=999999999999.5 crun k5h pr-workflow:pr-orchestrator "$T6")" "400000-token"
 cexp "budget option invalid: default"          drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=abc crun k6 pr-workflow:pr-orchestrator "$T3")" "400000-token"
 cexp "budget option below 100000: default"     drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=50000 crun k7 pr-workflow:pr-orchestrator "$T3")" "400000-token"
 before=$(find "$tmp/data" -type f 2>/dev/null | sort)
@@ -178,10 +181,21 @@ done
 touch -t 202001010000 "$tmp/data/context/old.told"
 crun k16 pr-workflow:pr-intake "$T3" >/dev/null
 [ ! -e "$tmp/data/context/old.told" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: old file not pruned"; }
-# Pruning: only old state files at the top of the context folder.
-mkdir -p "$tmp/data/context/sub"; touch -t 202001010000 "$tmp/data/context/sub/x.told" "$tmp/data/context/other.txt"
+# Pruning: only old state files at the top of the context folder, on the same call.
+mkdir -p "$tmp/data/context/sub"; touch -t 202001010000 "$tmp/data/context/sub/x.told" "$tmp/data/context/other.txt" "$tmp/data/context/old2.noread"
 crun k16 pr-workflow:pr-intake "$T3" >/dev/null
-[ -e "$tmp/data/context/sub/x.told" ] && [ -e "$tmp/data/context/other.txt" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: pruning reached other files"; }
+[ ! -e "$tmp/data/context/old2.noread" ] && [ -e "$tmp/data/context/sub/x.told" ] && [ -e "$tmp/data/context/other.txt" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: pruning scope"; }
+# Token counts: 15 digits read, 16 digits no reading.
+T7="$tmp/t7.jsonl"; : > "$T7"; tr_main "$T7" 999999999999999
+cexp "15-digit token count read"               rotate "$(crun k21 pr-workflow:pr-intake "$T7")" "999999999999999 tokens"
+T8="$tmp/t8.jsonl"; printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1000000000000000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}' > "$T8"
+cexp "16-digit token count: no reading"        none   "$(crun k22 pr-workflow:pr-intake "$T8")"
+[ "$(cat "$tmp/data/context/k22.noread")" = "1 0" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: 16 digits not counted as no reading"; }
+# A special file as a state file: nothing read or written, the hook doesn't block.
+mkfifo "$tmp/data/context/k23.told"
+o=$( (crun k23 pr-workflow:pr-intake "$T3" & p=$!; sleep 5; kill $p 2>/dev/null && echo BLOCKED) ); [ "$o" != BLOCKED ] && [ -p "$tmp/data/context/k23.told" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: FIFO state file: $o"; }
+# Writes leave no temp files behind.
+[ -z "$(find "$tmp/data/context" -maxdepth 1 -name '.tmp.*')" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: temp files left"; }
 # An out-of-range token count is no reading: no line, nothing on stderr.
 T5="$tmp/t5.jsonl"; printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1e30,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}' > "$T5"
 o=$(crun k17 pr-workflow:pr-intake "$T5" 2>"$tmp/err"); rc=$?
