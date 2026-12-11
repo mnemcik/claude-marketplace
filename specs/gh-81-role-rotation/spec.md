@@ -89,10 +89,11 @@ The sources are compared in [analysis.md](analysis.md). In short:
   `<context folder>/<session_id>.noread` counts the batches in a row; a reading resets the count, not the once), so
   the first batches before the first response don't raise it:
   `pr-workflow: this <role> session's context level can't be read from its transcript (the transcript format may have changed in this Claude Code version), so no rotation level can be reported.`
-- State is per `session_id`: after `/clear` (a new session id) it starts fresh. `.told` and `.noread` files at the top of
-  the context folder older than 7 days are removed on each run of a role session that gets that far. A linked
-  context folder or state file gets no write (the hook prints nothing), and a token count from the transcript that
-  isn't 1 to 15 digits counts as no reading.
+- State is per `session_id`: after `/clear` (a new session id) it starts fresh. `.told`, `.noread` and the hook's own `.tmp.*`
+  files at the top of the context folder older than 7 days are removed on each run of a role session that gets
+  that far. A linked context folder, or a state file that is a link or not a regular file (checked at the start
+  and again before each read), gets no write and no read (the hook prints nothing); writes go through a temp file
+  renamed into place; a token count from the transcript that isn't 1 to 15 digits counts as no reading.
 - Exit 0 always; any other error prints nothing.
 
 `hooks.json` gains a `PostToolBatch` entry (no matcher). The `SessionStart` compaction line (#68) stays.

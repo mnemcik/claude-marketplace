@@ -34,6 +34,8 @@ noread_file="$dir/$safe_session.noread"
 for f in "$told_file" "$noread_file"; do
   { [ -e "$f" ] || [ -L "$f" ]; } && { [ -L "$f" ] || [ ! -f "$f" ]; } && exit 0
 done
+# Checked again right before each read: a regular file, not a link.
+regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 # Writes go through a temp file in the folder, renamed into place.
 put() {
   local t
@@ -84,7 +86,7 @@ esac
 if [ -z "$reading" ]; then
   # No reading: say so once, at the third such batch in a row.
   count=0; said=0
-  [ -f "$noread_file" ] && { read -r count said < "$noread_file" || true; } 2>/dev/null
+  regular "$noread_file" && { read -r count said < "$noread_file" || true; } 2>/dev/null
   case "$count" in ''|*[!0-9]*) count=0 ;; esac
   [ "$said" = 1 ] || said=0
   count=$((count + 1))
@@ -98,12 +100,12 @@ if [ -z "$reading" ]; then
 fi
 
 # A reading resets the run of batches without one, not the once.
-if [ -f "$noread_file" ]; then
+if regular "$noread_file"; then
   read -r _ said < "$noread_file" 2>/dev/null || said=0
   put "$noread_file" "0 ${said:-0}"
 fi
 
-told=$(cat "$told_file" 2>/dev/null) || told=0
+told=0; regular "$told_file" && { told=$(cat "$told_file" 2>/dev/null) || told=0; }
 case "$told" in ''|*[!0-9]*) told=0 ;; esac
 
 if [ "$reading" = boundary ]; then

@@ -192,8 +192,16 @@ T8="$tmp/t8.jsonl"; printf '%s\n' '{"type":"assistant","message":{"usage":{"inpu
 cexp "16-digit token count: no reading"        none   "$(crun k22 pr-workflow:pr-intake "$T8")"
 [ "$(cat "$tmp/data/context/k22.noread")" = "1 0" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: 16 digits not counted as no reading"; }
 # A special file as a state file: nothing read or written, the hook doesn't block.
-mkfifo "$tmp/data/context/k23.told"
-o=$( (crun k23 pr-workflow:pr-intake "$T3" & p=$!; sleep 5; kill $p 2>/dev/null && echo BLOCKED) ); [ "$o" != BLOCKED ] && [ -p "$tmp/data/context/k23.told" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: FIFO state file: $o"; }
+# The hook runs in the background with its own input and output files; if it is still
+# running after 5 s, the FIFO is opened read-write to unblock it, so a regression fails
+# here instead of hanging the suite.
+fifo="$tmp/data/context/k23.told"; mkfifo "$fifo"
+jq -nc --arg t "$T3" '{session_id:"k23", transcript_path:$t, hook_event_name:"PostToolBatch", agent_type:"pr-workflow:pr-intake"}' > "$tmp/k23.in"
+"$BASH" "$ctx" < "$tmp/k23.in" > "$tmp/k23.out" 2>/dev/null & hp=$!
+blocked=""; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$hp" 2>/dev/null || break; sleep 0.5; done
+if kill -0 "$hp" 2>/dev/null; then blocked=1; exec 3<>"$fifo"; exec 3>&-; fi
+wait "$hp" 2>/dev/null
+[ -z "$blocked" ] && [ -p "$fifo" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: FIFO state file blocked the hook or was replaced"; }
 # Writes leave no temp files behind.
 [ -z "$(find "$tmp/data/context" -maxdepth 1 -name '.tmp.*')" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: temp files left"; }
 # An out-of-range token count is no reading: no line, nothing on stderr.
