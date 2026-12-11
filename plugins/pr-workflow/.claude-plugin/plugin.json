@@ -1,6 +1,6 @@
 {
   "name": "pr-workflow",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
@@ -53,6 +53,13 @@
       "title": "Tracker repo",
       "description": "owner/repo holding the orchestrator's batch tracker issues (empty: the first intake repo).",
       "default": ""
+    },
+    "context_budget_tokens": {
+      "type": "number",
+      "title": "Context budget (tokens)",
+      "description": "Context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it (400,000: 200,000 and 280,000 tokens).",
+      "default": 400000,
+      "min": 100000
     },
     "profile": {
       "type": "string",

@@ -93,5 +93,131 @@ expect "profile a: a's repo reminded"                 deny "$(pa p1 '' "$tmp/oth
 expect "profile a: b's repo not configured"           none "$(pa p1 '' "$tmp/other" 'gh pr view 1 -R o/b1')"
 expect "profile a: user-scope repo not configured"    none "$(pa p2 '' "$tmp/other" 'gh pr view 1 -R owner/alpha')"
 
+# The context level (#81): PostToolBatch, intake and orchestrator sessions only.
+ctx="$here/hooks/context-level.sh"
+tr_main() { # file tokens: a main-thread assistant entry whose usage sums to tokens
+  jq -nc --argjson t "$2" '{type:"assistant", isSidechain:false, message:{model:"claude-opus-5-5", usage:{input_tokens:2, cache_creation_input_tokens:1000, cache_read_input_tokens:($t - 1002), output_tokens:50}}}' >> "$1"
+}
+tr_side() { jq -nc --argjson t "$2" '{type:"assistant", isSidechain:true, message:{usage:{input_tokens:$t, cache_creation_input_tokens:0, cache_read_input_tokens:0}}}' >> "$1"; }
+tr_boundary() { printf '%s\n' '{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"auto","preTokens":367000}}' >> "$1"; }
+tr_other() { printf '%s\n' '{"type":"user","message":{"content":"hi"}}' 'not json {' >> "$1"; }
+crun() { # session agent_type transcript [agent_id] -> hook stdout
+  jq -nc --arg s "$1" --arg a "$2" --arg t "$3" --arg id "${4:-}" \
+    '{session_id:$s, transcript_path:$t, hook_event_name:"PostToolBatch", tool_calls:[]}
+     + (if $a == "" then {} else {agent_type:$a} end) + (if $id == "" then {} else {agent_id:$id} end)' \
+    | "$BASH" "$ctx"
+}
+cexp() { # name expected(none|drain|rotate|noread) output [extra grep]
+  local got=none
+  if [ -n "$3" ]; then
+    if ! printf '%s' "$3" | jq -e '.hookSpecificOutput.hookEventName == "PostToolBatch" and (.hookSpecificOutput.additionalContext|type) == "string"' >/dev/null 2>&1; then got=badjson
+    elif printf '%s' "$3" | grep -q "can't be read"; then got=noread
+    elif printf '%s' "$3" | grep -q 'rotation level of'; then got=rotate
+    elif printf '%s' "$3" | grep -q 'drains from 50%'; then got=drain
+    else got=other; fi
+  fi
+  if [ "$got" = "$2" ] && { [ -z "${4:-}" ] || printf '%s' "$3" | grep -qF -- "$4"; }; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1 (expected $2${4:+ with '$4'}, got $got): $3"; fi
+}
+T="$tmp/t1.jsonl"; : > "$T"
+step() { tr_main "$T" "$1"; crun k1 pr-workflow:pr-intake "$T"; }
+cexp "196000: below the drain level"          none   "$(step 196000)"
+cexp "208000: drain line"                     drain  "$(step 208000)" "208000 tokens, 52% of the 400000-token budget (pr-intake)"
+cexp "212000: same step"                      none   "$(step 212000)"
+cexp "220000: next step"                      drain  "$(step 220000)" "55%"
+cexp "280000: rotation line"                  rotate "$(step 280000)" "70%"
+cexp "296000: same step"                      none   "$(step 296000)"
+cexp "300000: next step"                      rotate "$(step 300000)" "75%"
+cexp "drop to 80000"                          none   "$(step 80000)"
+cexp "back to 200000"                         drain  "$(step 200000)" "50%"
+step 288000 >/dev/null
+cexp "288000 then 244000: line at once"       drain  "$(step 244000)" "61%"
+tr_boundary "$T"
+cexp "compact boundary after the last usage"  none   "$(crun k1 pr-workflow:pr-intake "$T")"
+cexp "after the boundary, 210000 again"       drain  "$(step 210000)" "52%"
+tr_main "$T" 300000; tr_side "$T" 10; tr_other "$T"
+cexp "sidechain and other entries skipped"    rotate "$(crun k1 pr-workflow:pr-intake "$T")" "300000 tokens"
+T2="$tmp/t2.jsonl"; : > "$T2"; tr_main "$T2" 290000
+head -c 6291456 /dev/zero | tr '\0' 'x' >> "$T2"; printf '\n' >> "$T2"
+cexp "usage 6 MiB before the end still found" rotate "$(crun k2 pr-orchestrator "$T2")" "(pr-orchestrator)"
+T3="$tmp/t3.jsonl"; : > "$T3"; tr_main "$T3" 250000
+cexp "bare agent name pr-intake"               drain  "$(crun k3 pr-intake "$T3")"
+cexp "budget option 1000000: 25%, nothing"     none   "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=1000000 crun k4 pr-workflow:pr-orchestrator "$T3")"
+cexp "budget option 300000: 83%"               rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000 crun k5 pr-workflow:pr-orchestrator "$T3")" "83% of the 300000-token budget"
+cexp "budget option 3e5: 300000"               rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=3e5 crun k5b pr-workflow:pr-orchestrator "$T3")" "300000-token"
+cexp "budget option 300000.0: 300000"          rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000.0 crun k5c pr-workflow:pr-orchestrator "$T3")" "300000-token"
+cexp "budget option empty: default"            drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS= crun k5d pr-workflow:pr-orchestrator "$T3")" "400000-token"
+cexp "budget option 300000.5: default"        drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000.5 crun k5e pr-workflow:pr-orchestrator "$T3")" "400000-token"
+cexp "budget option 1e12: default"             drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=1e12 crun k5f pr-workflow:pr-orchestrator "$T3")" "400000-token"
+T6="$tmp/t6.jsonl"; : > "$T6"; tr_main "$T6" 600000000000
+cexp "budget 999999999999 kept whole (no 2^31 clamp)" drain "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=999999999999 crun k5g pr-workflow:pr-orchestrator "$T6")" "60% of the 999999999999-token budget"
+cexp "budget 999999999999.5: default"          rotate "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=999999999999.5 crun k5h pr-workflow:pr-orchestrator "$T6")" "400000-token"
+cexp "budget option invalid: default"          drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=abc crun k6 pr-workflow:pr-orchestrator "$T3")" "400000-token"
+cexp "budget option below 100000: default"     drain  "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=50000 crun k7 pr-workflow:pr-orchestrator "$T3")" "400000-token"
+before=$(find "$tmp/data" -type f 2>/dev/null | sort)
+cexp "author session: nothing"                 none   "$(crun k8 pr-workflow:pr-author "$T3")"
+cexp "subagent of a role session: nothing"     none   "$(crun k9 pr-workflow:pr-intake "$T3" agent1)"
+cexp "no agent_type: nothing"                  none   "$(crun k10 '' "$T3")"
+[ "$(find "$tmp/data" -type f 2>/dev/null | sort)" = "$before" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: non-role sessions wrote state"; }
+cexp "no plugin data folder: nothing"          none   "$(CLAUDE_PLUGIN_DATA='' crun k11 pr-workflow:pr-intake "$T3")"
+cexp "missing transcript, batch 1"             none   "$(crun k12 pr-workflow:pr-intake "$tmp/none.jsonl")"
+cexp "missing transcript, batch 2"             none   "$(crun k12 pr-workflow:pr-intake "$tmp/none.jsonl")"
+cexp "missing transcript, batch 3: once"       noread "$(crun k12 pr-workflow:pr-intake "$tmp/none.jsonl")" "pr-intake session"
+cexp "missing transcript, batch 4"             none   "$(crun k12 pr-workflow:pr-intake "$tmp/none.jsonl")"
+T4="$tmp/t4.jsonl"; tr_other "$T4"
+crun k13 pr-workflow:pr-intake "$T4" >/dev/null; crun k13 pr-workflow:pr-intake "$T4" >/dev/null
+tr_main "$T4" 10000
+cexp "a reading resets the run"                none   "$(crun k13 pr-workflow:pr-intake "$T4")"
+: > "$T4"; tr_other "$T4"
+cexp "after the reset, batch 1 of a new run"   none   "$(crun k13 pr-workflow:pr-intake "$T4")"
+cexp "after the reset, batch 2"                none   "$(crun k13 pr-workflow:pr-intake "$T4")"
+cexp "after the reset, batch 3"                noread "$(crun k13 pr-workflow:pr-intake "$T4")"
+o=$(printf 'not json' | "$BASH" "$ctx"); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: malformed input (rc $rc): $o"; }
+# The lines are statements, not orders.
+for o in "$(crun k14 pr-workflow:pr-intake "$T3")" "$(CLAUDE_PLUGIN_OPTION_CONTEXT_BUDGET_TOKENS=300000 crun k15 pr-workflow:pr-intake "$T3")"; do
+  printf '%s' "$o" | jq -r .hookSpecificOutput.additionalContext | grep -qiE '(^|[.;:] )(rotate|drain|stop|start|post|read|run) ' && { fail=$((fail+1)); echo "FAIL: line reads as an instruction: $o"; } || pass=$((pass+1))
+done
+# An old file in the context folder is pruned.
+touch -t 202001010000 "$tmp/data/context/old.told"
+crun k16 pr-workflow:pr-intake "$T3" >/dev/null
+[ ! -e "$tmp/data/context/old.told" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: old file not pruned"; }
+# Pruning: only old state files at the top of the context folder, on the same call.
+mkdir -p "$tmp/data/context/sub"; touch -t 202001010000 "$tmp/data/context/sub/x.told" "$tmp/data/context/other.txt" "$tmp/data/context/old2.noread"
+crun k16 pr-workflow:pr-intake "$T3" >/dev/null
+[ ! -e "$tmp/data/context/old2.noread" ] && [ -e "$tmp/data/context/sub/x.told" ] && [ -e "$tmp/data/context/other.txt" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: pruning scope"; }
+# Token counts: 15 digits read, 16 digits no reading.
+T7="$tmp/t7.jsonl"; : > "$T7"; tr_main "$T7" 999999999999999
+cexp "15-digit token count read"               rotate "$(crun k21 pr-workflow:pr-intake "$T7")" "999999999999999 tokens"
+T8="$tmp/t8.jsonl"; printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1000000000000000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}' > "$T8"
+cexp "16-digit token count: no reading"        none   "$(crun k22 pr-workflow:pr-intake "$T8")"
+[ "$(cat "$tmp/data/context/k22.noread")" = "1 0" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: 16 digits not counted as no reading"; }
+# A special file as a state file: nothing read or written, the hook doesn't block.
+# The hook runs in the background with its own input and output files; if it is still
+# running after 5 s, the FIFO is opened read-write to unblock it, so a regression fails
+# here instead of hanging the suite.
+fifo="$tmp/data/context/k23.told"; mkfifo "$fifo"
+jq -nc --arg t "$T3" '{session_id:"k23", transcript_path:$t, hook_event_name:"PostToolBatch", agent_type:"pr-workflow:pr-intake"}' > "$tmp/k23.in"
+"$BASH" "$ctx" < "$tmp/k23.in" > "$tmp/k23.out" 2>/dev/null & hp=$!
+blocked=""; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$hp" 2>/dev/null || break; sleep 0.5; done
+if kill -0 "$hp" 2>/dev/null; then blocked=1; exec 3<>"$fifo"; exec 3>&-; kill "$hp" 2>/dev/null; fi
+wait "$hp" 2>/dev/null
+[ -z "$blocked" ] && [ -p "$fifo" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: FIFO state file blocked the hook or was replaced"; }
+# Writes leave no temp files behind.
+[ -z "$(find "$tmp/data/context" -maxdepth 1 -name '.tmp.*')" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: temp files left"; }
+# An out-of-range token count is no reading: no line, nothing on stderr.
+T5="$tmp/t5.jsonl"; printf '%s\n' '{"type":"assistant","message":{"usage":{"input_tokens":1e30,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}' > "$T5"
+o=$(crun k17 pr-workflow:pr-intake "$T5" 2>"$tmp/err"); rc=$?
+[ -z "$o" ] && [ "$rc" = 0 ] && [ ! -s "$tmp/err" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: 1e30 tokens (rc $rc): $o $(cat "$tmp/err")"; }
+# Links: a linked context folder or state file gets no write.
+L="$tmp/ldata"; mkdir -p "$L/real"; ln -s "$L/real" "$L/context"
+o=$(CLAUDE_PLUGIN_DATA="$L" crun k18 pr-workflow:pr-intake "$T3"); [ -z "$o" ] && [ -z "$(ls "$L/real")" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: linked context folder written: $o"; }
+ln -s "$tmp/victim" "$tmp/data/context/k19.told"
+o=$(crun k19 pr-workflow:pr-intake "$T3"); [ -z "$o" ] && [ ! -e "$tmp/victim" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: linked state file written: $o"; }
+# A transcript path starting with - is read as a path.
+cp "$T3" "$tmp/-t.jsonl"; o=$(cd "$tmp" && crun k20 pr-workflow:pr-intake "-t.jsonl")
+printf '%s' "$o" | grep -q '250000 tokens' && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: dash path: $o"; }
+# hooks.json names the hook on PostToolBatch.
+jq -e '.hooks.PostToolBatch[0].hooks[0].command | endswith("/hooks/context-level.sh\"") or endswith("/hooks/context-level.sh")' "$here/hooks/hooks.json" >/dev/null && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: hooks.json PostToolBatch entry"; }
+
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]
