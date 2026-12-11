@@ -199,7 +199,7 @@ fifo="$tmp/data/context/k23.told"; mkfifo "$fifo"
 jq -nc --arg t "$T3" '{session_id:"k23", transcript_path:$t, hook_event_name:"PostToolBatch", agent_type:"pr-workflow:pr-intake"}' > "$tmp/k23.in"
 "$BASH" "$ctx" < "$tmp/k23.in" > "$tmp/k23.out" 2>/dev/null & hp=$!
 blocked=""; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$hp" 2>/dev/null || break; sleep 0.5; done
-if kill -0 "$hp" 2>/dev/null; then blocked=1; exec 3<>"$fifo"; exec 3>&-; fi
+if kill -0 "$hp" 2>/dev/null; then blocked=1; exec 3<>"$fifo"; exec 3>&-; kill "$hp" 2>/dev/null; fi
 wait "$hp" 2>/dev/null
 [ -z "$blocked" ] && [ -p "$fifo" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: FIFO state file blocked the hook or was replaced"; }
 # Writes leave no temp files behind.
