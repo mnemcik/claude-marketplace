@@ -54,10 +54,20 @@ grep -qF 'Claim it (a comment naming its branch as ``branch `<name>` ``' "$pa" &
 section "$po" "## 8. Starting sessions" | grep -qF '[--take-over <pr-url>] [--continue]`' && ok || no "pr-orchestrator section 8 command lacks --continue"
 section "$po" "## 8. Starting sessions" | grep -q '^\*\*Fallback continuation\.\*\*' && ok || no "pr-orchestrator has no fallback continuation"
 section "$po" "## 8. Starting sessions" | grep -q "the repo's default branch or a protected one, the head of an open PR the owner's account didn't open, or the head of an open PR whose body doesn't link this item" && ok || no "pr-orchestrator section 8 lacks the amended branch checks"
-grep -q 'Long sessions: compaction first' "$pi" && ok || no "pr-intake has no 'Long sessions: compaction first'"
-for f in "$pi" "$po" "$here/README.md"; do
-  grep -qE '50%|70%|Rotating the session' "$f" && no "$(basename "$(dirname "$f")")/$(basename "$f") still has a context threshold or the old rule name" || ok
+# The intake and the orchestrator rotate on a context threshold (#81); authors keep compaction first.
+grep -q '^\*\*Rotating the session\.\*\*' "$pi" && ok || no "pr-intake has no 'Rotating the session'"
+for t in '50%' '70%' 'Intake hand-over' 'head: <the PR' 'nothing left' 'PostToolBatch' 'context_budget_tokens'; do
+  grep -qF "$t" "$pi" && ok || no "pr-intake rotation rule lacks: $t"
 done
+for f in "$pi" "$po"; do grep -q 'compaction first' "$f" && no "$(basename "$(dirname "$f")") still has 'compaction first'" || ok; done
+s10=$(section "$po" "## 10. Rotation")
+for t in '50%' '70%' 'Orchestrator hand-over' 'signals received and not yet acted on' "the owner's questions shown but not yet answered" 'starts waiting on a trigger'; do
+  printf '%s' "$s10" | grep -qF "$t" && ok || no "pr-orchestrator section 10 lacks: $t"
+done
+grep -qF '`claude --version` 2.1.334 or newer' "$po" && ok || no "pr-orchestrator environment check is not 2.1.334"
+grep -q '2\.1\.281' "$here/README.md" && no "README still names 2.1.281" || ok
+section "$here/README.md" "## Settings" | grep -q '^| `context_budget_tokens` |.*| `400000` |$' && ok || no "README Settings table has no context_budget_tokens row"
+[ "$(jq -r '.userConfig.context_budget_tokens | "\(.type) \(.default) \(.min)"' "$pj")" = "number 400000 100000" ] && ok || no "context_budget_tokens option is not number/400000/min 100000"
 section "$here/README.md" "### pr-session" | grep -q '\[--continue\]' && ok || no "README pr-session usage lacks --continue"
 section "$here/README.md" "### pr-session" | grep -q 'the owner starts that next author by hand and tells it, in its window' && ok || no "README lacks the hand-started continuation sentence"
 
