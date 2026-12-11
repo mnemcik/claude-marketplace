@@ -67,6 +67,10 @@ against something the hook knows.
 
 ## The window, if not read
 
+**Owner's decision** (https://github.com/mnemcik/claude-marketplace/issues/81#issuecomment-7616931641): fixed levels,
+200,000 and 280,000 tokens, changed by one plugin setting, instead of deriving the window (the options below are
+kept as the record of what was compared).
+
 1. **Fixed token levels** (for example 100,000 and 140,000, 50% and 70% of a 200k window): needs no window, but on
    today's default window (400K) that is 25% and 35%, about twice the rotations the agreed "about 50% / about 70%"
    means, and the session's own `/context` would show a different percentage than the hook.
