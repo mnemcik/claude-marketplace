@@ -28,7 +28,8 @@
 #   `..` and repeated slashes are resolved by name (links aren't followed).
 # - an unquoted `#` starting a word starts a comment, to the end of the line.
 # Known limits (all fail open: no deny, Claude Code's own check applies):
-# other wrappers (`xargs`, `sh -c`), a path in a variable or `eval`, a `cd`
+# other wrappers (`xargs`, `sh -c`), abbreviated wrapper long options
+# (`timeout --sig KILL`), a path in a variable or `eval`, a `cd`
 # earlier in the same command (relative paths are read against the call's
 # working directory), `$(sed ...)` inside double quotes, and commands over
 # 128 KiB.
