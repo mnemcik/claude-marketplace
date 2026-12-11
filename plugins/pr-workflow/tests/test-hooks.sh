@@ -252,6 +252,8 @@ reason=$(crg /w "sed -n 1p $P" | jq -r '.hookSpecificOutput.permissionDecisionRe
 case "$reason" in *"Read tool"*"$P"*|*"$P"*"Read tool"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason names the Read tool and the path: $reason" ;; esac
 expect "&> target into the cache"                     deny "$(crg /w "sed -n 1p README.md &> $P")"
 expect "command sed / env sed"                        deny "$(crg /w "command sed -n 1p $P; env LC_ALL=C sed -n 1p README.md")"
+expect "relative path from the marketplace folder"    deny "$(crg /h/.claude/plugins/cache/m 'sed -n 1p pr-workflow/0.15.0/README.md')"
+expect "relative path from the plugins folder"        deny "$(crg /h/.claude/plugins 'sed -n 1p cache/m/pr-workflow/0.15.0/README.md')"
 expect "relative path from a config folder"           deny "$(crg /h/.claude 'sed -n 1p plugins/cache/m/pr-workflow/0.15.0/README.md')"
 r2=$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p skills/x/SKILL.md' | jq -r '.hookSpecificOutput.permissionDecisionReason')
 case "$r2" in *"Read /h/.claude/plugins/cache/m/pr-workflow/0.15.0/skills/x/SKILL.md with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason gives the resolved path: $r2" ;; esac
@@ -276,6 +278,8 @@ expect "a comment line, then sed on a repo file"      none "$(crg /w "$(printf '
 expect "# inside a word is not a comment"             deny "$(crg /w "sed -n 1p a#b $P")"
 huge=$(head -c 140000 /dev/zero | tr '\0' x)
 expect "just under 128 KiB is still checked"          deny "$(crg /w "sed -n 1p $P; echo ${huge:0:130000}")"
+wide=$(printf '\303\251%.0s' $(seq 1 70000))
+expect "over 128 KiB in bytes, not characters"        none "$(crg /w "sed -n 1p $P; echo $wide")"
 expect "command over 128 KiB passes (limit)"          none "$(crg /w "sed -n 1p $P; echo $huge")"
 # Criterion 4: sed whose file arguments name no pr-workflow cache path.
 expect "sed on a repo file"                           none "$(crg /w 'sed -n 1,5p README.md')"

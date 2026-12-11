@@ -22,9 +22,11 @@
 # - an unquoted `#` starting a word starts a comment, to the end of the line.
 # Known limits (all fail open: no deny, Claude Code's own check applies):
 # wrappers other than `command`, `exec`, `env` and `nohup` (`nice`, `xargs`,
-# `sh -c`), a path in a variable or `eval`, and commands over 128 KiB.
+# `sh -c`) and those four given options (`env -i`), a path in a variable or
+# `eval`, and commands over 128 KiB.
 
 trap 'exit 0' ERR
+export LC_ALL=C   # lengths in bytes; awk splits bytes
 input=$(cat) || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
@@ -32,12 +34,13 @@ cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) |
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || exit 0
 [ -n "$cmd" ] || exit 0
 
-# Cheap pre-check: no `sed`, or no cache path in the command (relative too) or
-# the cwd, passes; so does a command over 128 KiB (building one long quoted word
-# costs quadratic time in macOS awk).
+# Cheap pre-check: no `sed`, or neither `pr-workflow/` in the command (a
+# relative path may start anywhere below the cache) nor a cwd inside the plugin's
+# cache, passes; so does a command over 128 KiB (building one long quoted word
+# costs quadratic time in macOS awk). The awk scan decides on the resolved path.
 case "$cmd" in *sed*) ;; *) exit 0 ;; esac
 [ ${#cmd} -le 131072 ] || exit 0
-[[ "$cmd" =~ plugins/cache/[^/]+/pr-workflow/ || "$cwd/" =~ /plugins/cache/[^/]+/pr-workflow/ ]] || exit 0
+case "$cmd" in *pr-workflow/*) ;; *) [[ "$cwd/" =~ /plugins/cache/[^/]+/pr-workflow/ ]] || exit 0 ;; esac
 
 # The scan runs in awk, a line at a time (bash 3.2's ${s:i:1} is linear per
 # call, so a long message body would take quadratic time).
