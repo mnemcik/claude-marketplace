@@ -222,7 +222,7 @@ jq -e '.hooks.PostToolBatch[0].hooks[0].command | endswith("/hooks/context-level
 
 # cache-read-guard (#73): sed on the plugin's own cache files is denied, every time.
 crg() { # cwd command -> hook stdout
-  jq -n --arg c "$1" --arg cmd "$2" '{session_id:"g1", cwd:$c, hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:$cmd}}' | "$BASH" "$cguard"
+  printf '%s' "$2" | jq -Rs --arg c "$1" '{session_id:"g1", cwd:$c, hook_event_name:"PreToolUse", tool_name:"Bash", tool_input:{command:.}}' | "$BASH" "$cguard"
 }
 P=/h/.claude-B/plugins/cache/mnemcik/pr-workflow/0.15.0/skills/pr-intake/SKILL.md
 Q='/h/my dir/plugins/cache/mp/pr-workflow/0.1.0/README.md'
@@ -275,6 +275,7 @@ expect "a comment names the cache path"               none "$(crg /w "sed -n 1p 
 expect "a comment line, then sed on a repo file"      none "$(crg /w "$(printf '# sed -n 1p %s\nsed -n 1p README.md' "$P")")"
 expect "# inside a word is not a comment"             deny "$(crg /w "sed -n 1p a#b $P")"
 huge=$(head -c 140000 /dev/zero | tr '\0' x)
+expect "just under 128 KiB is still checked"          deny "$(crg /w "sed -n 1p $P; echo ${huge:0:130000}")"
 expect "command over 128 KiB passes (limit)"          none "$(crg /w "sed -n 1p $P; echo $huge")"
 # Criterion 4: sed whose file arguments name no pr-workflow cache path.
 expect "sed on a repo file"                           none "$(crg /w 'sed -n 1,5p README.md')"
