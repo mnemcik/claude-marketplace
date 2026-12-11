@@ -41,7 +41,7 @@ cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null) || exit 0
 # costs quadratic time in macOS awk). The awk scan decides on the resolved path.
 case "$cmd" in *sed*) ;; *) exit 0 ;; esac
 [ ${#cmd} -le 131072 ] || exit 0
-case "$cmd" in *pr-workflow/*) ;; *) [[ "$cwd/" =~ /plugins/cache/[^/]+/pr-workflow/ ]] || exit 0 ;; esac
+case "$cmd" in *pr-workflow/*) ;; *) case "$cwd/" in */plugins/*cache/*pr-workflow/*) ;; *) exit 0 ;; esac ;; esac
 
 # The scan runs in awk, a line at a time (bash 3.2's ${s:i:1} is linear per
 # call, so a long message body would take quadratic time).
@@ -61,6 +61,7 @@ function norm(p,   parts, n, k, d, st, out) {
 function is_cache(p) {
   if (substr(p, 1, 2) == "~/") p = ENVIRON["HOME"] substr(p, 2)
   else if (substr(p, 1, 1) != "/" && cwd != "") p = cwd "/" p
+  if (substr(p, 1, 1) != "/") return 0
   p = norm(p)
   resolved = p
   return p ~ /\/plugins\/cache\/[^\/]+\/pr-workflow\//

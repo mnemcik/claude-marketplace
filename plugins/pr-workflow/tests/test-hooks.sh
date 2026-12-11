@@ -259,6 +259,8 @@ expect "./cache from the plugins folder"              deny "$(crg /h/.claude/plu
 expect "../ into the plugin from a sibling"           deny "$(crg /h/.claude/plugins/cache/m/other 'sed -n 1p ../pr-workflow/0.15.0/README.md')"
 expect "../ leaving the cache passes"                 none "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p ../../../../../../w/README.md')"
 expect "// and /./ in an absolute path"               deny "$(crg /w 'sed -n 1p /h//plugins/./cache/m//pr-workflow/x')"
+expect "cwd with // and /./ inside the cache"         deny "$(crg /h/.claude/plugins//cache/./m/pr-workflow/0.15.0 'sed -n 1p README.md')"
+expect "relative path with no cwd passes"             none "$(crg '' 'sed -n 1p ../plugins/cache/m/pr-workflow/x')"
 expect "relative path from a config folder"           deny "$(crg /h/.claude 'sed -n 1p plugins/cache/m/pr-workflow/0.15.0/README.md')"
 r2=$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p skills/x/SKILL.md' | jq -r '.hookSpecificOutput.permissionDecisionReason')
 case "$r2" in *"Read /h/.claude/plugins/cache/m/pr-workflow/0.15.0/skills/x/SKILL.md with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: reason gives the resolved path: $r2" ;; esac
