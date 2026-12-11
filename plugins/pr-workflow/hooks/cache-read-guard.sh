@@ -12,19 +12,26 @@
 #   into shell words: quotes are taken off a word, and only unquoted ; & | ( )
 #   newlines, $( and backticks end a subcommand. Text inside quotes, including
 #   $(...) and backticks in double quotes, stays part of its word.
-# - a subcommand is a `sed` one when its first word, after VAR=value prefixes
-#   and shell keywords, is `sed` or a path ending in /sed.
+# - a subcommand is a `sed` one when its first word, after VAR=value prefixes,
+#   shell keywords and the wrappers command, builtin, exec, env, nice, nohup,
+#   noglob, stdbuf and timeout (with their options), is `sed` or a path ending
+#   in /sed.
 # - its file arguments are its non-option words other than the script (the
 #   first non-option word when no -e/-f is given) and every -f value. -e
-#   values, -l values and input redirection (`< path`) are not; an output
+#   values, -l values, a BSD in-place suffix (`-i ''`, `-i .bak`), fd numbers
+#   (`2>`, `>&1`) and input redirection (`< path`) are not; an output
 #   redirection target (`> path`, `&> path`) is.
+# - a leading `~/`, `$HOME/` or `${HOME}/` is expanded; a word starting with
+#   another `$` is matched and named as written; `$'...'` and `$"..."` quotes
+#   lose their `$`.
 # - a relative argument is read against the call's working directory; `.`,
 #   `..` and repeated slashes are resolved by name (links aren't followed).
 # - an unquoted `#` starting a word starts a comment, to the end of the line.
 # Known limits (all fail open: no deny, Claude Code's own check applies):
-# wrappers other than `command`, `exec`, `env` and `nohup` (`nice`, `xargs`,
-# `sh -c`) and those four given options (`env -i`), a path in a variable or
-# `eval`, and commands over 128 KiB.
+# other wrappers (`xargs`, `sh -c`), a path in a variable or `eval`, a `cd`
+# earlier in the same command (relative paths are read against the call's
+# working directory), `$(sed ...)` inside double quotes, and commands over
+# 128 KiB.
 
 trap 'exit 0' ERR
 export LC_ALL=C   # lengths in bytes; awk splits bytes
@@ -58,9 +65,13 @@ function norm(p,   parts, n, k, d, st, out) {
   for (k = 1; k <= d; k++) out = out "/" st[k]
   return (substr(p, length(p)) == "/") ? out "/" : out
 }
-function is_cache(p) {
-  if (substr(p, 1, 2) == "~/") p = ENVIRON["HOME"] substr(p, 2)
-  else if (substr(p, 1, 1) != "/" && cwd != "") p = cwd "/" p
+function is_cache(p,   h) {
+  h = ENVIRON["HOME"]
+  if (substr(p, 1, 2) == "~/") p = h substr(p, 2)
+  else if (h != "" && substr(p, 1, 6) == "$HOME/") p = h substr(p, 6)
+  else if (h != "" && substr(p, 1, 8) == "${HOME}/") p = h substr(p, 8)
+  if (substr(p, 1, 1) == "$") { resolved = p; return p ~ /\/plugins\/cache\/[^\/]+\/pr-workflow\// }
+  if (substr(p, 1, 1) != "/" && cwd != "") p = cwd "/" p
   if (substr(p, 1, 1) != "/") return 0
   p = norm(p)
   resolved = p
@@ -81,6 +92,7 @@ function check_sed(s,   k, w, nn, nf, have, done, j, c, rest, L, nonopt, files) 
     L = length(w)
     for (j = 2; j <= L; j++) {
       c = substr(w, j, 1)
+      if ((c == "i" || c == "I") && j == L && k < nw && (W[k + 1] == "" || (substr(W[k + 1], 1, 1) == "." && W[k + 1] !~ /\//))) { k++; break }
       if (c == "e" || c == "f" || c == "l") {
         rest = substr(w, j + 1)
         if (rest == "" && k < nw) rest = W[++k]
@@ -97,11 +109,22 @@ function end_word() {
   if (hw) { if (skip) skip = 0; else W[++nw] = word }
   word = ""; hw = 0
 }
-function end_cmd(   k, w) {
-  for (k = 1; k <= nw; k++) {
+function end_cmd(   k, w, wr) {
+  k = 1
+  while (k <= nw) {
     w = W[k]
-    if (w == "!" || w == "{" || w == "if" || w == "then" || w == "else" || w == "elif" || w == "do" || w == "while" || w == "until" || w == "time" || w == "command" || w == "exec" || w == "env" || w == "nohup") continue
-    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+    if (w == "!" || w == "{" || w == "if" || w == "then" || w == "else" || w == "elif" || w == "do" || w == "while" || w == "until" || w == "time") { k++; continue }
+    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { k++; continue }
+    if (w == "command" || w == "builtin" || w == "exec" || w == "env" || w == "nice" || w == "nohup" || w == "noglob" || w == "stdbuf" || w == "timeout") {
+      wr = w; k++
+      while (k <= nw && substr(W[k], 1, 1) == "-" && W[k] != "-") {
+        if (W[k] == "--") { k++; break }
+        if ((wr == "env" && (W[k] == "-u" || W[k] == "-C" || W[k] == "-S")) || (wr == "nice" && W[k] == "-n") || (wr == "exec" && W[k] == "-a") || (wr == "stdbuf" && (W[k] == "-i" || W[k] == "-o" || W[k] == "-e")) || (wr == "timeout" && (W[k] == "-s" || W[k] == "-k"))) k++
+        k++
+      }
+      if (wr == "timeout" && k <= nw) k++
+      continue
+    }
     break
   }
   if (k <= nw && (W[k] == "sed" || W[k] ~ /\/sed$/)) check_sed(k)
@@ -156,7 +179,9 @@ END {
     else if (c == "&" && nx == ">") { end_word(); i++; if (i < n && ch[i + 1] == ">") i++ }
     else if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") { end_word(); end_cmd() }
     else if (c == "$" && nx == "(") { end_word(); end_cmd(); i++ }
+    else if (c == "$" && (nx == "\047" || nx == "\"")) hw = 1
     else if (c == "<") {
+      if (hw && word ~ /^[0-9]+$/) { word = ""; hw = 0 }
       end_word()
       if (nx == "<") {
         i++
@@ -167,7 +192,12 @@ END {
         skip = 1
       }
     }
-    else if (c == ">") { end_word(); if (nx == ">" || nx == "|" || nx == "&") i++ }
+    else if (c == ">") {
+      if (hw && word ~ /^[0-9]+$/) { word = ""; hw = 0 }
+      end_word()
+      if (nx == ">" || nx == "|") i++
+      else if (nx == "&") { i++; if (i < n && ch[i + 1] ~ /^[0-9-]$/) skip = 1 }
+    }
     else { word = word c; hw = 1 }
   }
   }

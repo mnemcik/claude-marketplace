@@ -235,6 +235,21 @@ expect "after VAR= prefix"                            deny "$(crg /w "LC_ALL=C s
 expect "double-quoted path with a space"              deny "$(crg /w "sed -n 1p \"$Q\"")"
 expect "single-quoted path"                           deny "$(crg /w "sed -n 1p '$P'")"
 expect "\$HOME path"                                  deny "$(crg /w 'sed -n 1p "$HOME/.claude/plugins/cache/m/pr-workflow/0.15.0/README.md"')"
+r3=$(crg /w 'sed -n 1p "$HOME/.claude/plugins/cache/m/pr-workflow/0.15.0/README.md"' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r3" in *"Read $HOME/.claude/plugins/cache/m/pr-workflow/0.15.0/README.md with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: \$HOME expanded in the reason: $r3" ;; esac
+r4=$(crg '' 'sed -n 1p ${HOME}/.claude/plugins/cache/m/pr-workflow/x' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r4" in *"Read $HOME/.claude/plugins/cache/m/pr-workflow/x with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: \${HOME} with no cwd: $r4" ;; esac
+r5=$(crg /w 'sed -n 1p "$CFG/plugins/cache/m/pr-workflow/x"' | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r5" in *'Read $CFG/plugins/cache/m/pr-workflow/x with'*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: other variable named as written: $r5" ;; esac
+r6=$(crg /w "sed -n 1p \$'$P'" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$r6" in *"Read $P with"*) pass=$((pass+1)) ;; *) fail=$((fail+1)); echo "FAIL: \$'...' word: $r6" ;; esac
+expect "timeout 5 sed"                                deny "$(crg /w "timeout 5 sed -n 1p $P")"
+expect "nice -n 5 sed"                                deny "$(crg /w "nice -n 5 sed -n 1p $P")"
+expect "env -i sed"                                   deny "$(crg /w "env -i sed -n 1p $P")"
+expect "env -u X sed"                                 deny "$(crg /w "env -u X sed -n 1p $P")"
+expect "stdbuf -oL sed"                               deny "$(crg /w "stdbuf -oL sed -n 1p $P")"
+expect "timeout -s KILL 5 sed"                        deny "$(crg /w "timeout -s KILL 5 sed -n 1p $P")"
+expect "BSD -i '' into the cache"                     deny "$(crg /w "sed -i '' 1d $P")"
 expect "-e script, file after"                        deny "$(crg /w "sed -e 1p -n $P")"
 expect "--expression=, file after"                    deny "$(crg /w "sed --expression=1p $P")"
 expect "-f value is a file argument"                  deny "$(crg /w "sed -f $P README.md")"
@@ -293,6 +308,11 @@ expect "sed on a repo file"                           none "$(crg /w 'sed -n 1,5
 expect "sed on another plugin's cache"                none "$(crg /w "sed -n 1p $O")"
 expect "script mentions the cache path"               none "$(crg /w "sed -n 's|/plugins/cache/x/pr-workflow/|X|p' README.md")"
 expect "-e script mentions the cache path"            none "$(crg /w "sed -e 's|/plugins/cache/x/pr-workflow/|X|' README.md")"
+expect "BSD -i '' edit, script names the cache"      none "$(crg /w "sed -i '' 's|/plugins/cache/m/pr-workflow/|X|' README.md")"
+expect "BSD -i .bak edit, script names the cache"     none "$(crg /w "sed -i .bak 's|/plugins/cache/m/pr-workflow/|X|' README.md")"
+expect "GNU -i edit, script names the cache"          none "$(crg /w "sed -i 's|/plugins/cache/m/pr-workflow/|X|' README.md")"
+expect "fd number before > inside the cache"          none "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p /w/README.md 2>/dev/null')"
+expect ">&2 inside the cache"                         none "$(crg /h/.claude/plugins/cache/m/pr-workflow/0.15.0 'sed -n 1p /w/README.md >&2')"
 expect "-l value then file"                           none "$(crg /w 'sed -l 80 -n l README.md')"
 expect "no sed at all"                                none "$(crg /w "head -3 $P")"
 expect "word containing sed is not sed"               none "$(crg /w "used=1 parsed -n 1p $P")"
