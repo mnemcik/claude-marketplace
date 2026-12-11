@@ -18,7 +18,8 @@
 #   first non-option word when no -e/-f is given) and every -f value. -e
 #   values, -l values and input redirection (`< path`) are not; an output
 #   redirection target (`> path`, `&> path`) is.
-# - a relative argument is read against the call's working directory.
+# - a relative argument is read against the call's working directory; `.`,
+#   `..` and repeated slashes are resolved by name (links aren't followed).
 # - an unquoted `#` starting a word starts a comment, to the end of the line.
 # Known limits (all fail open: no deny, Claude Code's own check applies):
 # wrappers other than `command`, `exec`, `env` and `nohup` (`nice`, `xargs`,
@@ -46,9 +47,21 @@ case "$cmd" in *pr-workflow/*) ;; *) [[ "$cwd/" =~ /plugins/cache/[^/]+/pr-workf
 # call, so a long message body would take quadratic time).
 # shellcheck disable=SC2016
 prog='
+function norm(p,   parts, n, k, d, st, out) {
+  n = split(p, parts, "/"); d = 0
+  for (k = 1; k <= n; k++) {
+    if (parts[k] == "" || parts[k] == ".") continue
+    if (parts[k] == "..") { if (d > 0) d--; continue }
+    st[++d] = parts[k]
+  }
+  out = ""
+  for (k = 1; k <= d; k++) out = out "/" st[k]
+  return (substr(p, length(p)) == "/") ? out "/" : out
+}
 function is_cache(p) {
   if (substr(p, 1, 2) == "~/") p = ENVIRON["HOME"] substr(p, 2)
   else if (substr(p, 1, 1) != "/" && cwd != "") p = cwd "/" p
+  p = norm(p)
   resolved = p
   return p ~ /\/plugins\/cache\/[^\/]+\/pr-workflow\//
 }
