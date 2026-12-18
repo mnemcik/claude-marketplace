@@ -86,8 +86,9 @@ load() {
   # With --line, the time of that comment: later reviews, threads and markers don't count.
   lt=""
   if [ -n "$line_id" ]; then
-    lt=$(printf '%s' "$cm" | jq -rs --arg i "$line_id" 'map(select(.id == $i)) | .[0].at // ""') || die "can't read the comments of $repo#$num"
-    [ -n "$lt" ] || die "--line $line_id: no such comment on $repo#$num"
+    # It must be a "head ready" line by this account; any other id fails closed.
+    lt=$(printf '%s' "$cm" | jq -rs --arg i "$line_id" --arg me "$me" 'map(select(.id == $i and .u == $me and (.b | gsub("\r"; "") | split("\n")[0] | test("^head `[0-9a-f]{7,40}` ready")))) | .[0].at // ""') || die "can't read the comments of $repo#$num"
+    [ -n "$lt" ] || die "--line $line_id: no \"head ready\" comment by $me with this id on $repo#$num"
   fi
   acked=$(printf '%s' "$cm" | jq -sc --arg me "$me" --arg lt "$lt" '
     [ .[] | select(.u == $me) | select($lt == "" or .at <= $lt)
@@ -132,7 +133,8 @@ if [ "$cmd" = check ]; then
   while [ $# -gt 0 ]; do
     case "$1" in
       --line) [ $# -ge 2 ] || die "--line needs a comment id"; line_id=$2; shift 2
-              case "$line_id" in ''|*[!0-9]*) die "--line needs a comment's numeric id, got '$line_id'" ;; esac ;;
+              case "$line_id" in ''|*[!0-9]*) die "--line needs a comment's numeric id, got '$line_id'" ;; esac
+              line_id=$(printf '%s' "$line_id" | sed 's/^0*\([0-9]\)/\1/') ;;
       *) die "check takes OWNER/REPO NUMBER [--line COMMENT_ID] only" ;;
     esac
   done

@@ -162,7 +162,10 @@ add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
 add_comment 2 me $'head `abc1234` ready: y\n\n<!-- pr-head-ready acked: 11 -->' 2026-12-13T22:00:00Z
 run check o/r 5 --line 1; expect "--line: a later marker doesn't ack" 2 "pass --ack 11"
 run check o/r 5 --line 2; expect "--line on the later line" 0 "clean"
-setup; run check o/r 5 --line 77; expect "--line: unknown comment" 1 "no such comment"
+setup; run check o/r 5 --line 77; expect "--line: unknown comment" 1 "no \"head ready\" comment"
+setup; add_comment 1 other $'head `abc1234` ready: x'; run check o/r 5 --line 1; expect "--line: another account's line" 1 "no \"head ready\" comment"
+setup; add_comment 1 me $'just a note'; run check o/r 5 --line 1; expect "--line: not a head-ready line" 1 "no \"head ready\" comment"
+setup; add_comment 1 me $'head `abc1234` ready: x'; run check o/r 5 --line 0001; expect "--line: leading zeros" 0 "clean"
 setup; run check o/r 5 --line x1; expect "--line: non-numeric" 1 "numeric id"
 setup; run check o/r 5 --line; expect "--line without a value" 1 "needs a comment id"
 

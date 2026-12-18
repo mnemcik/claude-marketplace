@@ -5,8 +5,8 @@
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/92#issuecomment-7843099895: options A and D, no
   hook; the thread rule; review bodies acked once by REST id, recorded in a marker; `pr-workflow` 0.16.0, not breaking.
 - **Gap answered:** https://github.com/mnemcik/claude-marketplace/issues/92#issuecomment-7843575395: the intake's
-  check counts only reviews submitted, and threads opened, before the line it checks (`check --line <comment id>`);
-  later ones stay under the existing rules; `post` is unchanged.
+  check counts only reviews submitted, threads opened and markers posted at or before the line it checks
+  (`check --line <comment id>`); later ones stay under the existing rules; `post` is unchanged.
 - **Size:** S
 
 Line references are to `main` at `115f040` (`pr-workflow` 0.15.0).
@@ -42,8 +42,9 @@ non-whitespace character, whatever its state (dismissed included) and author, wh
 **Open threads:** each thread with `isResolved` false that has no comment after its first one whose author is not a
 `Bot` (a null author, a deleted account, counts as not a bot).
 
-**`check --line ID`** (the intake's check of one "head ready" comment): `ID` must be a decimal number naming a comment
-on the PR (otherwise exit 1). Only reviews whose `submitted_at`, threads whose first comment's `createdAt`, and marked
+**`check --line ID`** (the intake's check of one "head ready" comment): `ID` must be a decimal number (leading zeros
+ignored) naming a comment on the PR by the authenticated account whose first line starts ``head `<hex>` ready``
+(otherwise exit 1). Only reviews whose `submitted_at`, threads whose first comment's `createdAt`, and marked
 comments whose `created_at` is at or before that comment's `created_at` count (same second counts: the times are whole
 seconds, and counting errs toward "not ready").
 
