@@ -219,5 +219,11 @@ sed -i.bak 's/^profile=.*/profile=x;y/' "$root/$idt/target"
 ok "list without a profile leaves out a tampered one" '! run list | grep -q "$idt"'
 run supersede "$idt" >/dev/null 2>&1
 ok "supersede from a tampered target marks nothing" '[ ! -e "$root/$idd/superseded" ]'
+# a clean caller with no profile leaves another orchestrator watch with a tampered profile alone.
+ido=$(run create --pane %15 --pid "$p12" --name orch-o --role orchestrator --profile x)
+sed -i.bak 's/^profile=.*/profile=x;y/' "$root/$ido/target"
+idc=$(run create --pane %16 --pid "$p12" --name orch-c --role orchestrator)
+run supersede "$idc" >/dev/null 2>&1
+ok "supersede skips another watch whose profile fails its check" '[ ! -e "$root/$ido/superseded" ]'
 echo "pr-pane-close: $pass passed, $fail failed"
 [ "$fail" = 0 ]
