@@ -14,8 +14,9 @@
 #   hand-over  a comment by the authenticated account whose first line is exactly
 #              `Orchestrator hand-over`, on the one open `PR flow batch:` tracker, made at or
 #              after this session's start
-#   end step   the workspace's preamble (.claude/pr-workflow/preamble.md in the folder the
-#              session started in) names `end-check: <command>`, and it exits 0 within 60 s
+#   end step   the plugin setting end_check (CLAUDE_PLUGIN_OPTION_END_CHECK; never a file the
+#              session can write) names a command, and it exits 0 within 60 s, run with
+#              bash -c in the folder the session started in
 #   timers     the Stop input's background_tasks and session_crons are empty, and no
 #              caffeinate or systemd-inhibit runs below a tool shell of this session (Claude
 #              Code's own keep-awake, a direct child of its process, doesn't count)
@@ -139,19 +140,16 @@ if [ "$role" = orchestrator ]; then
     fi
   fi
 fi
-# End step (both roles).
-pre="${scwd:-}/.claude/pr-workflow/preamble.md"
-if [ -z "$scwd" ]; then
-  items+=("end step: the folder this session started in is unknown (it started before pr-workflow 0.17.0's hook ran)")
-elif ! regular "$pre"; then
-  items+=("end step: no end-check named: $pre doesn't exist; add it with a line \`end-check: <command>\` that exits 0 once the workspace's end step has run")
-else
-  check=$(grep -m1 '^end-check: ' "$pre" 2>/dev/null | sed 's/^end-check: //')
-  if [ -z "$check" ]; then
-    items+=("end step: no end-check named: add a line \`end-check: <command>\` to $pre that exits 0 once the workspace's end step has run")
-  elif ! (cd "$scwd" && tmo 60 bash -c "$check") </dev/null >/dev/null 2>&1; then
-    items+=("end step: the workspace's end-check failed (\`$check\` in $scwd): run the workspace's end step first")
-  fi
+# End step (both roles). The command comes from the owner's plugin setting, not from the
+# workspace, so a session can't choose what this hook runs.
+check=${CLAUDE_PLUGIN_OPTION_END_CHECK:-}
+case "$check" in *[![:space:]]*) ;; *) check="" ;; esac
+if [ -z "$check" ]; then
+  items+=("end step: no end check is set: the owner sets the plugin setting \`end_check\` (a command that exits 0 once the workspace's end step has run); until then no DONE passes")
+elif [ -z "$scwd" ] || [ ! -d "$scwd" ]; then
+  items+=("end step: the folder this session started in is unknown (it started before pr-workflow 0.17.0's hook ran, or the folder is gone)")
+elif ! (cd "$scwd" && tmo 60 bash -c "$check") </dev/null >/dev/null 2>&1; then
+  items+=("end step: the end check failed (the \`end_check\` setting, run in $scwd): run the workspace's end step first")
 fi
 # Timers and keep-awake (orchestrator).
 if [ "$role" = orchestrator ]; then

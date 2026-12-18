@@ -328,7 +328,7 @@ export TMUX=fake; : > "$LOG"
 out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
 check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
 launch a-w1; s=$(setting "$tmp/args-a-w1")
-check "[1] pluginConfigs = a's values + the default budget + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {context_budget_tokens:400000, profile:"a"}')"
+check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {context_budget_tokens:400000, end_check:"", profile:"a"}')"
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
@@ -352,6 +352,12 @@ out=$(pa --profile a "${pid[@]}" --window a-w2 --orchestrator a-orchestrator); r
 check "[81] profile with a budget starts" 0 $rc "$out" "started @9 a-w2"
 launch a-w2
 check "[81] the profile's budget is passed" 0 0 "$(setting "$tmp/args-a-w2" | jq -c '.pluginConfigs["pr-workflow@m"].options.context_budget_tokens')" "300000"
+# The end check (#65): optional in a profile, passed when present.
+mkprof a "$(printf '%s' "$A" | jq -c '. + {end_check:"test -f .done"}')"
+out=$(pa --profile a "${pid[@]}" --window a-w3 --orchestrator a-orchestrator); rc=$?
+check "#65 profile with an end check starts" 0 $rc "$out" "started @9 a-w3"
+launch a-w3
+check "#65 the profile's end check is passed" 0 0 "$(setting "$tmp/args-a-w3" | jq -r '.pluginConfigs["pr-workflow@m"].options.end_check')" "test -f .done"
 unset TMUX; mkprof a "$A"
 # [3] bad profiles: nothing written.
 bad() { # label expected-substring
@@ -376,6 +382,8 @@ mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong ty
 for v in '"300000"' 50000 300000.5 1e12 null; do
   mkprof z "$(printf '%s' "$A" | jq -c ".context_budget_tokens = $v")"; bad "budget $v" "context_budget_tokens must be a whole number from 100000 to below 1e12"
 done
+mkprof z "$(printf '%s' "$A" | jq -c '.end_check = 7')"; bad "end check not a string" "end_check must be a string without control characters"
+mkprof z "$(printf '%s' "$A" | jq -c '.end_check = "a\nb"')"; bad "end check with a newline" "end_check must be a string without control characters"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = 7')"; bad "repo list not a string" "intake_repos must be a string"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = "o/z1, not a repo"')"; bad "bad repo entry" "bad repo not a repo"
 mkprof z "$(printf '%s' "$A" | jq -c '.tracker_repo = "x"')"; bad "bad tracker" "bad tracker_repo x"

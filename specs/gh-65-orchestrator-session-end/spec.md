@@ -118,10 +118,10 @@ exists.
     - each `gh` call runs under a 20 s timeout;
     - unticked with a reason for: no start recorded, `gh` failing, zero or more than one tracker, no such comment.
   - *end step* (both roles):
-    - which check: the recorded `cwd`'s `.claude/pr-workflow/preamble.md` has a line `end-check: <command>` (the first
-      one);
-    - ticked when that command, run with `bash -c` in that folder, exits 0 within 60 s;
-    - unticked "no end-check named" without one. The message says to add the line.
+    - which check: the plugin setting `end_check` (`CLAUDE_PLUGIN_OPTION_END_CHECK`; a profile may set it), never a
+      file the session can write (amended by the owner, issue comment 7852253452);
+    - ticked when that command, run with `bash -c` in the recorded `cwd`, exits 0 within 60 s;
+    - unticked "no end check is set" with the setting empty or blank.
   - *timers* (orchestrator only):
     - `background_tasks` and `session_crons` are empty or absent;
     - no `caffeinate` or `systemd-inhibit` process is a descendant of the Claude pid.
@@ -152,7 +152,7 @@ In an orchestrator session, it looks at each open watch with role `author`, a `n
   - section 8: author panes close on their gated `DONE`; a `pr-workflow: author pane … was not closed` line goes to
     the owner;
   - section 10:
-    - "Yourself": the gate and its items; `end-check:` is the end step; after `DONE`, act on nothing;
+    - "Yourself": the gate and its items; the `end_check` setting checks the end step; after `DONE`, act on nothing;
     - "As a successor": first act `pr-pane-close wait <predecessor-watch>` in the background; exit 0 → go on (then
       `ack`); 3/4/5 → the owner, as now for a window gone without the signal (then `ack` on his word);
     - after a compaction: `list` to the owner, no re-arm.
@@ -160,7 +160,7 @@ In an orchestrator session, it looks at each open watch with role `author`, a `n
 - **README:**
   - "Long sessions": the close-out;
   - a `pr-pane-close` section;
-  - the `end-check:` line under the preamble paragraph;
+  - the `end_check` setting in Settings and in profiles;
   - the hooks list;
   - the breaking note.
 - **Version:** 0.17.0 in `plugin.json`, `marketplace.json` and `CHANGELOG.md` (marked "(breaking)").

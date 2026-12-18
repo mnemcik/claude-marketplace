@@ -29,7 +29,9 @@ export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" CLAUDE_PLUGIN_DATA="$tm
 export CLAUDE_PLUGIN_OPTION_TRACKER_REPO="o/r" CLAUDE_PLUGIN_OPTION_INTAKE_REPOS="o/r"
 unset PR_WORKFLOW_PROFILE TMUX_PANE
 root="$tmp/state/pr-workflow/panes"
-echo 'end-check: test -f done-marker' > "$tmp/ws/.claude/pr-workflow/preamble.md"
+export CLAUDE_PLUGIN_OPTION_END_CHECK='test -f done-marker'
+# A preamble line is never run (the command comes only from the setting).
+echo 'end-check: touch preamble-ran' > "$tmp/ws/.claude/pr-workflow/preamble.md"
 now=$(date +%s); iso() { jq -nr --argjson e "$1" '$e | todate'; }
 TRACKER='[{"number":7,"title":"PR flow batch: x"},{"number":8,"title":"other"},{"number":9,"title":"PR flow batch: pr","pull_request":{}}]'
 handover() { jq -nc --arg t "$(iso "$1")" --arg u "${2:-me}" --arg b "${3:-Orchestrator hand-over}" '[{id:1,user:{login:$u},created_at:$t,body:($b + "\nwindows: …")}]'; }
@@ -71,7 +73,7 @@ out=$(GH_COMMENTS='[]' gate_in "$(stop s1 "$O" "Hand-over posted.
 DONE orchestrator")")
 ok "blocked" 'printf "%s" "$out" | jq -e ".decision == \"block\"" >/dev/null'
 ok "lists the missing hand-over" 'printf "%s" "$out" | grep -q "no comment headed"'
-ok "lists the failing end check" 'printf "%s" "$out" | grep -q "end-check failed"'
+ok "lists the failing end check" 'printf "%s" "$out" | grep -q "end check failed"'
 out=$(GH_COMMENTS='[]' gate_in "$(stop s1 "$O" "DONE orchestrator" true)")
 ok "stop_hook_active: allowed with a message" 'printf "%s" "$out" | jq -e "has(\"systemMessage\") and (has(\"decision\") | not)" >/dev/null'
 # Hand-over before the session's start doesn't count; another account's doesn't; a wrong header doesn't.
@@ -91,10 +93,12 @@ ok "background task: unticked" 'gate_in "$(stop s1 "$O" "DONE orchestrator" fals
 # The end check.
 printf '%s' "$(jq -nc --arg c "$tmp/bare" '{hook_event_name:"SessionStart",session_id:"s2",agent_type:"pr-workflow:pr-author",cwd:$c}')" | "$BASH" "$gate"
 out=$(gate_in "$(stop s2 "$A" "DONE a-1")")
-ok "no preamble: no end-check named" 'printf "%s" "$out" | grep -q "no end-check named"'
+ok "start folder without the marker: end check fails" 'printf "%s" "$out" | grep -q "end check failed"'
 ok "author: no hand-over item" '! printf "%s" "$out" | grep -q "hand-over"'
-echo "Preamble without the line." > "$tmp/bare/.claude-pre" ; mkdir -p "$tmp/bare/.claude/pr-workflow"; echo "Some steps." > "$tmp/bare/.claude/pr-workflow/preamble.md"
-ok "preamble without end-check: named so" 'gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "add a line"'
+mkdir -p "$tmp/bare/.claude/pr-workflow"; echo "Some steps." > "$tmp/bare/.claude/pr-workflow/preamble.md"
+ok "no end_check setting: unticked" 'CLAUDE_PLUGIN_OPTION_END_CHECK= gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "no end check is set"'
+ok "blank end_check setting: unticked" 'CLAUDE_PLUGIN_OPTION_END_CHECK="  " gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "no end check is set"'
+ok "the preamble's end-check line never runs" '[ ! -e "$tmp/ws/preamble-ran" ] && [ ! -e "$tmp/bare/preamble-ran" ]'
 printf '%s' "$(ev SessionStart s3 "$A")" | "$BASH" "$gate"
 ok "author with a passing end check: allowed" '[ -z "$(gate_in "$(stop s3 "$A" "DONE a-1")")" ]'
 

@@ -61,6 +61,12 @@
       "default": 400000,
       "min": 100000
     },
+    "end_check": {
+      "type": "string",
+      "title": "End check",
+      "description": "Command (run with bash -c in the folder a role session started in) that exits 0 once the workspace's end step has run; an author's or orchestrator's DONE passes the DONE gate only when it does. Empty: no DONE passes.",
+      "default": ""
+    },
     "profile": {
       "type": "string",
       "title": "Profile",
