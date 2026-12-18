@@ -99,6 +99,17 @@ mkdir -p "$tmp/bare/.claude/pr-workflow"; echo "Some steps." > "$tmp/bare/.claud
 ok "no end_check setting: unticked" 'CLAUDE_PLUGIN_OPTION_END_CHECK= gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "no end check is set"'
 ok "blank end_check setting: unticked" 'CLAUDE_PLUGIN_OPTION_END_CHECK="  " gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "no end check is set"'
 ok "the preamble's end-check line never runs" '[ ! -e "$tmp/ws/preamble-ran" ] && [ ! -e "$tmp/bare/preamble-ran" ]'
+# A start folder with a control character, or a relative one, isn't recorded or used.
+mkdir -p "$tmp/nl
+x"; touch "$tmp/nl
+x/done-marker"
+printf '%s' "$(jq -nc --arg c "$tmp/nl"$'\n'"x" '{hook_event_name:"SessionStart",session_id:"s2n",agent_type:"pr-workflow:pr-author",cwd:$c}')" | "$BASH" "$gate"
+ok "a start folder with a newline isn't recorded" '[ -f "$tmp/data/sessions/s2n" ] && [ "$(wc -l < "$tmp/data/sessions/s2n" | tr -d " ")" = 1 ] && [ -z "$(cut -f2 "$tmp/data/sessions/s2n")" ]'
+ok "a start folder with a newline: unknown" 'gate_in "$(stop s2n "$A" "DONE a-1")" | grep -q "folder this session started in is unknown"'
+printf '%s' "$(jq -nc '{hook_event_name:"SessionStart",session_id:"s2r",agent_type:"pr-workflow:pr-author",cwd:"rel"}')" | "$BASH" "$gate"
+ok "a relative start folder: unknown" 'gate_in "$(stop s2r "$A" "DONE a-1")" | grep -q "folder this session started in is unknown"'
+mkdir -p "$tmp/c"$'\033'"d"; touch "$tmp/c"$'\033'"d/done-marker"; printf '%s\t%s\n' "$now" "$tmp/c"$'\033'"d" > "$tmp/data/sessions/s2e"
+ok "a recorded folder with a control character isn't used" 'gate_in "$(stop s2e "$A" "DONE a-1")" | grep -q "folder this session started in is unknown"'
 printf '%s' "$(ev SessionStart s3 "$A")" | "$BASH" "$gate"
 ok "author with a passing end check: allowed" '[ -z "$(gate_in "$(stop s3 "$A" "DONE a-1")")" ]'
 

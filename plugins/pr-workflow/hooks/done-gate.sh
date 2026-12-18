@@ -51,6 +51,10 @@ put() { # FILE LINE, through a temp file in the same folder
 if [ "$event" = SessionStart ]; then
   { [ -e "$sfile" ] || [ -L "$sfile" ]; } && exit 0
   cwd=$(j '.cwd // empty')
+  # Only an absolute path without control characters is recorded (the record is one line,
+  # split at a tab).
+  case "$cwd" in /*) ;; *) cwd="" ;; esac
+  case "$cwd" in *[[:cntrl:]]*) cwd="" ;; esac
   put "$sfile" "$(date +%s)"$'\t'"$cwd"
   find "$sdir" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
   exit 0
@@ -148,7 +152,7 @@ check=${CLAUDE_PLUGIN_OPTION_END_CHECK:-}
 case "$check" in *[![:space:]]*) ;; *) check="" ;; esac
 if [ -z "$check" ]; then
   items+=("end step: no end check is set: the owner sets the plugin setting \`end_check\` (a command that exits 0 once the workspace's end step has run); until then no DONE passes")
-elif [ -z "$scwd" ] || [ ! -d "$scwd" ]; then
+elif case "$scwd" in /*) false ;; *) true ;; esac || case "$scwd" in *[[:cntrl:]]*) true ;; *) false ;; esac || [ ! -d "$scwd" ]; then
   items+=("end step: the folder this session started in is unknown (it started before pr-workflow 0.17.0's hook ran, or the folder is gone)")
 elif ! (cd "$scwd" && tmo 60 bash -c "$check") </dev/null >/dev/null 2>&1; then
   items+=("end step: the end check failed (the \`end_check\` setting, run in $scwd): run the workspace's end step first")

@@ -60,7 +60,9 @@ never links.
 first that holds wins:
 
 1. `done` exists, and the pane exists with the `target` pid running in it → `watch` closes the pane
-   (`tmux kill-pane -t <pane>`); `wait` exits 0.
+   (`tmux kill-pane -t <pane>`, the pane read once from `target`), writing `closed` first; `wait` exits 0 only once
+   `closed` exists (so an `ack` after its exit can't stop the close), and exits 3 when `done` has had no `closed` for
+   15 minutes. `wait` also exits 3 on a superseded or acked watch.
 2. `notice` exists → `watch` exits; `wait` exits 3 and prints it.
 3. The pane or its Claude process is gone. "Gone" means: `tmux display -p -t <pane> '#{pane_id}'` fails, or the pid
    doesn't run, or `pane_pid` neither equals the pid nor is its parent. → `watch` writes `notice` ("pane gone"); `wait`
