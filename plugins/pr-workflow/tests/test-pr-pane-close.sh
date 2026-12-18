@@ -61,6 +61,9 @@ out=$(run wait "$id1"); rc=$?
 check "wait exits 0 on done" 0 $rc "$out" "passed its DONE gate"
 run watch "$id1" >/dev/null
 ok "watch kills the pane on done" 'grep -q "kill-pane -t %1" "$LOG" && ! grep -q "^%1 " "$PANES"'
+out=$(run wait "$id1"); rc=$?
+check "wait after the watcher closed the pane: still exit 0" 0 $rc "$out" "passed its DONE gate"
+ok "the watcher marks the close" '[ -f "$root/$id1/closed" ]'
 
 # done but the pid no longer runs in the pane: never killed; notice.
 proc; p2=$P; proc; p2b=$P; echo "%2 $p2b" >> "$PANES"
@@ -149,6 +152,11 @@ ok "list leaves out author watches" '! run list | grep -q "$id2"'
 out=$(TMUX=x run start "$c"); rc=$?
 check "start exits 0" 0 $rc "$out"
 ok "start runs run-shell -b watch" 'grep -q "run-shell -b .*watch $c" "$LOG"'
+# A # in a value reaches run-shell doubled, so tmux expands no format in it.
+mkdir -p "$tmp/st#T"; : > "$LOG"
+hc=$(XDG_STATE_HOME="$tmp/st#T" run create --pane %3 --pid 1 --name o-h --role author)
+XDG_STATE_HOME="$tmp/st#T" TMUX=x run start "$hc" >/dev/null
+ok "start doubles # for run-shell" 'grep -qF "st##T" "$LOG" && ! grep -q "st#T" "$LOG"'
 check "start outside tmux" 1 "$(unset TMUX; run start "$c" >/dev/null; echo $?)" ""
 
 # discard and prune.

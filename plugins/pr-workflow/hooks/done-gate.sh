@@ -68,7 +68,17 @@ esac
 printf '%s' "$line" | grep -Eq "$done_re" || exit 0
 done_name=${line#DONE }
 
-tmo() { local s=$1; shift; if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; else "$@"; fi; }
+# tmo SECONDS CMD...: CMD with a time limit (a non-zero exit past it); without `timeout`, a background
+# kill does the same, so a hanging check can't outlast the hook's own timeout.
+tmo() {
+  local s=$1; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; return; fi
+  "$@" & local p=$! k
+  ( sleep "$s"; kill -TERM "$p" 2>/dev/null; sleep 2; kill -KILL "$p" 2>/dev/null ) </dev/null >/dev/null 2>&1 & k=$!
+  wait "$p"; local rc=$?
+  kill "$k" 2>/dev/null; wait "$k" 2>/dev/null
+  return $rc
+}
 
 # This session's Claude Code process: the first ancestor whose command's basename is claude.
 claude_pid() {
@@ -85,6 +95,7 @@ claude_pid() {
   return 1
 }
 cpid=$(claude_pid) || cpid=""
+cparent=""; [ -n "$cpid" ] && cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
 
 start="" scwd=""
 if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi
@@ -99,12 +110,15 @@ if [ "$role" = orchestrator ]; then
   fi
   if [ -z "$start" ]; then
     items+=("hand-over: this session's start time is unknown (it started before pr-workflow 0.17.0's hook ran), so a hand-over comment can't be dated after it")
-  elif ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+  elif ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' \
+       || printf '%s' "$repo" | grep -Eq '(^|/)\.{1,2}(/|$)'; then
     items+=("hand-over: no tracker repo is configured (tracker_repo or intake_repos)")
   else
     login=$(tmo 20 gh api user --jq .login 2>/dev/null) || login=""
-    trackers=$(tmo 20 gh api --paginate "repos/$repo/issues?state=open&per_page=100" 2>/dev/null \
-      | jq -r '.[]? | select(.pull_request == null) | select((.title // "") | startswith("PR flow batch:")) | .number' 2>/dev/null) || trackers="ERR"
+    # gh's own exit status decides "didn't answer"; jq runs on its output afterwards.
+    if raw=$(tmo 20 gh api --paginate "repos/$repo/issues?state=open&per_page=100" 2>/dev/null); then
+      trackers=$(printf '%s' "$raw" | jq -r '.[]? | select(.pull_request == null) | select((.title // "") | startswith("PR flow batch:")) | .number' 2>/dev/null) || trackers="ERR"
+    else trackers="ERR"; fi
     n=$(printf '%s\n' "$trackers" | grep -c '^[0-9][0-9]*$' || true)
     if [ -z "$login" ] || [ "$trackers" = ERR ]; then
       items+=("hand-over: GitHub didn't answer (gh api user / issues on $repo), so the hand-over comment can't be checked")
@@ -112,9 +126,11 @@ if [ "$role" = orchestrator ]; then
       items+=("hand-over: $n open \`PR flow batch:\` trackers in $repo (exactly one is needed)")
     else
       since=$(jq -nr --argjson e "$start" '$e | todate')
-      found=$(tmo 20 gh api --paginate "repos/$repo/issues/$trackers/comments?since=$since&per_page=100" 2>/dev/null \
-        | jq -r --arg l "$login" --argjson e "$start" \
-          '.[]? | select(.user.login == $l) | select((.created_at | fromdate) >= $e) | select(((.body // "") | split("\n")[0] | sub("\r$"; "")) == "Orchestrator hand-over") | .id' 2>/dev/null | head -1) || found="ERR"
+      if raw=$(tmo 20 gh api --paginate "repos/$repo/issues/$trackers/comments?since=$since&per_page=100" 2>/dev/null); then
+        found=$(printf '%s' "$raw" | jq -r --arg l "$login" --argjson e "$start" \
+          '.[]? | select(.user.login == $l) | select((.created_at | fromdate) >= $e) | select(((.body // "") | split("\n")[0] | sub("\r$"; "")) == "Orchestrator hand-over") | .id' 2>/dev/null) || found="ERR"
+        [ "$found" = ERR ] || found=$(printf '%s\n' "$found" | head -1)
+      else found="ERR"; fi
       if [ "$found" = ERR ]; then
         items+=("hand-over: GitHub didn't answer (comments on $repo#$trackers)")
       elif [ -z "$found" ]; then
@@ -162,7 +178,9 @@ if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root"
     [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/target" || continue
     [ -e "$d/acked" ] || [ -e "$d/superseded" ] && continue
     [ "$(sed -n 's/^pane=//p' "$d/target" | head -1)" = "$TMUX_PANE" ] || continue
-    [ "$(sed -n 's/^pid=//p' "$d/target" | head -1)" = "$cpid" ] || continue
+    wpid=$(sed -n 's/^pid=//p' "$d/target" | head -1)
+    # The pane's pid: Claude itself, or the shell tmux started it under when that shell didn't exec.
+    [ "$wpid" = "$cpid" ] || { [ -n "$cparent" ] && [ "$wpid" = "$cparent" ]; } || continue
     watches+=("$d")
   done
 fi

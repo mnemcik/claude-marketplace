@@ -116,4 +116,4 @@ Your first status block names the `pr-workflow` version you loaded (the version 
 
 ## 12. Status block
 
-End every message to the owner with a status block: each window, its item and its state; what waits on whom; the `needs-owner` items of the batch with their open marked questions; the open `triage-applied` issues (section 2); what the owner must do.
+End every message to the owner with a status block: each window, its item and its state; what waits on whom; the `needs-owner` items of the batch with their open marked questions; the open `triage-applied` issues (section 2); what the owner must do. In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.

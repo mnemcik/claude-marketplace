@@ -131,6 +131,7 @@ for t in '`pr-pane-close wait <id>` as a background task' 'run `pr-pane-close ac
 done
 grep -qF "If the predecessor's window is gone without the signal" "$po" && no "pr-orchestrator still has the old window-gone rule" || ok
 grep -qF 'until the workspace'"'"'s `end-check:` command' "$pa" && ok || no "pr-author lacks the DONE gate"
+for f in "$pa" "$po"; do grep -qF 'the `DONE` line stays the very last line, the status block above it' "$f" && ok || no "$(basename "$(dirname "$f")") lacks DONE-last-line"; done
 grep -qF '**Without that line, no `DONE` passes**' "$here/README.md" && ok || no "README lacks the end-check warning"
 section "$here/README.md" "### pr-pane-close" | grep -qF 'pr-pane-close list [--profile P]' && ok || no "README lacks pr-pane-close usage"
 

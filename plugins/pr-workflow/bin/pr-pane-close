@@ -82,6 +82,8 @@ alive() {
 # decide: one poll; prints done|notice|gone|unverified-late|ceiling|wait
 decide() {
   local t c
+  # closed: the watcher saw a gated DONE and closed the pane (so `alive` fails after it).
+  if regular "$W/closed"; then echo done; return; fi
   if regular "$W/done" && alive; then echo done; return; fi
   if regular "$W/notice"; then echo notice; return; fi
   if ! alive; then echo gone; return; fi
@@ -143,16 +145,17 @@ case "$cmd" in
     check_root; wdir "${1:-}"
     [ -n "${TMUX:-}" ] || die "not inside tmux"
     self=$(cd -P "$(dirname "$0")" && pwd)/$(basename "$0")
-    tmux run-shell -b "$(printf 'XDG_STATE_HOME=%q PR_PANE_CLOSE_POLL=%q PR_PANE_CLOSE_UNVERIFIED=%q PR_PANE_CLOSE_CEILING=%q bash %q watch %q >/dev/null 2>&1' \
-      "${XDG_STATE_HOME:-${HOME:-}/.local/state}" "$poll" "$unverified" "$ceiling" "$self" "$1")" \
-      || die "tmux run-shell failed" ;;
+    cmd=$(printf 'XDG_STATE_HOME=%q PR_PANE_CLOSE_POLL=%q PR_PANE_CLOSE_UNVERIFIED=%q PR_PANE_CLOSE_CEILING=%q bash %q watch %q >/dev/null 2>&1' \
+      "${XDG_STATE_HOME:-${HOME:-}/.local/state}" "$poll" "$unverified" "$ceiling" "$self" "$1")
+    # run-shell expands tmux formats (#T, #{...}) in its command: double every # so none expands.
+    tmux run-shell -b "${cmd//#/##}" || die "tmux run-shell failed" ;;
   watch)
     check_root; wdir "${1:-}"
     while :; do
       [ -d "$W" ] || exit 0
       { [ -e "$W/acked" ] || [ -e "$W/superseded" ]; } && exit 0
       case $(decide) in
-        done) tmux kill-pane -t "$(tget pane)" 2>/dev/null; exit 0 ;;
+        done) put "$W/closed" "$(now)"; tmux kill-pane -t "$(tget pane)" 2>/dev/null; exit 0 ;;
         notice) exit 0 ;;
         gone) put "$W/notice" "$(now) pane gone: $(tget pane) (or its Claude process) ended without a gated DONE"; exit 0 ;;
         unverified-late) put "$W/notice" "$(now) DONE refused by the gate and not passed within $((unverified / 60)) minutes: $(cut -d' ' -f2- "$W/done-unverified" 2>/dev/null)"; exit 0 ;;
