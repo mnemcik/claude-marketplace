@@ -137,5 +137,7 @@ grep -qF '**With it empty, no `DONE` passes**' "$here/README.md" && ok || no "RE
 section "$here/README.md" "### pr-pane-close" | grep -qF 'pr-pane-close list [--profile P]' && ok || no "README lacks pr-pane-close usage"
 
 for f in "$pa" "$pi" "$po"; do grep -qF 'the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate'"'"'s session records' "$f" && ok || no "$(basename "$(dirname "$f")") never-change line lacks the watches and the gate records"; done
+grep -qF 'run `ack <id>` once the owner has decided, whatever the decision' "$po" && ok || no "pr-orchestrator: successor ack after any decision"
+grep -qF 'If the owner calls your rotation off (you go on working), run `pr-pane-close ack` on your own watch' "$po" && ok || no "pr-orchestrator: predecessor acks a called-off rotation"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
