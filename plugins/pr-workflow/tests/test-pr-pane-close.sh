@@ -212,5 +212,12 @@ ok "list drops a target value that fails create's rules" 'printf "%s" "$out" | g
 printf '%s x\302\205y\342\200\250z\n' "$(date +%s)" > "$root/$id12/notice"
 out=$(run list --profile px)
 ok "notes keep only printable ASCII" 'printf "%s" "$out" | grep -qF "\"xyz\""'
+# a tampered profile is no "no profile": not listed under it, and supersede matches nothing by it.
+idd=$(run create --pane %13 --pid "$p12" --name orch-d --role orchestrator)
+idt=$(run create --pane %14 --pid "$p12" --name orch-t --role orchestrator --profile x)
+sed -i.bak 's/^profile=.*/profile=x;y/' "$root/$idt/target"
+ok "list without a profile leaves out a tampered one" '! run list | grep -q "$idt"'
+run supersede "$idt" >/dev/null 2>&1
+ok "supersede from a tampered target marks nothing" '[ ! -e "$root/$idd/superseded" ]'
 echo "pr-pane-close: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -153,13 +153,14 @@ case "$cmd" in
     check_root; wdir "${1:-}"; rm -rf "$W" ;;
   supersede)
     check_root; wdir "${1:-}"; me=$1
-    mpane=$(tget pane); mpid=$(tget pid); mrole=$(tget role); mprof=$(tget profile)
+    # A value failing its check never matches (an empty one would equal "no profile").
+    mpane=$(tget pane) && mpid=$(tget pid) && mrole=$(tget role) && mprof=$(tget profile) || die "bad target in $me"
     for d in "$root"/w.*; do
       [ -d "$d" ] && [ ! -L "$d" ] || continue
       [ "$(basename "$d")" = "$me" ] && continue
       open_watch "$d" || continue
-      p=$(sed -n 's/^pane=//p' "$d/target" | head -1); q=$(sed -n 's/^pid=//p' "$d/target" | head -1)
-      r=$(sed -n 's/^role=//p' "$d/target" | head -1); f=$(sed -n 's/^profile=//p' "$d/target" | head -1)
+      W=$d
+      p=$(tget pane) && q=$(tget pid) && r=$(tget role) && f=$(tget profile) || continue
       if { [ "$p" = "$mpane" ] && [ "$q" = "$mpid" ]; } || { [ "$mrole" = orchestrator ] && [ "$r" = orchestrator ] && [ "$f" = "$mprof" ]; }; then
         put "$d/superseded" "$me"
       fi
@@ -223,7 +224,8 @@ case "$cmd" in
       [ -d "$d" ] && [ ! -L "$d" ] || continue
       open_watch "$d" || continue
       W=$d
-      [ "$(tget role)" = orchestrator ] && [ "$(tget profile)" = "$prof" ] || continue
+      r=$(tget role) && f=$(tget profile) || continue
+      [ "$r" = orchestrator ] && [ "$f" = "$prof" ] || continue
       st=open
       regular "$d/done" && st=done; regular "$d/notice" && st="notice (quoted as data): $(note "$d/notice")"
       { [ "$st" = open ] && regular "$d/done-unverified"; } && st="DONE refused (quoted as data): $(note "$d/done-unverified")"
