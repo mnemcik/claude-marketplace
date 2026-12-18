@@ -1,0 +1,195 @@
+#!/bin/bash
+# pr-pane-close — close a role session's tmux pane once its `DONE` passed the plugin's
+# gate (#65). Part of the pr-workflow plugin.
+#
+# Usage:
+#   pr-pane-close create --pane %N --pid PID --name WINDOW --role orchestrator|author
+#                        [--profile NAME] [--successor WINDOW]      prints the watch id
+#   pr-pane-close discard ID          remove a watch
+#   pr-pane-close supersede ID        mark older open watches for the same session (and, for an
+#                                     orchestrator watch, the same profile) superseded
+#   pr-pane-close start ID            run `watch ID` under the tmux server (run-shell -b)
+#   pr-pane-close watch ID            the watcher: closes the pane on `done`, else writes a notice
+#   pr-pane-close wait ID             wait until the watch decides
+#   pr-pane-close ack ID              mark the watch acted on
+#   pr-pane-close list [--profile NAME]   open orchestrator watches of that profile
+#   pr-pane-close prune               remove watches older than 7 days
+#
+# State: ${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/panes/<id>/ (mode 0700, yours,
+# no links), with the files `target`, `done-unverified`, `done`, `notice`, `acked` and
+# `superseded`; the `DONE` gate hook (hooks/done-gate.sh) writes `done` and
+# `done-unverified`. A session is its pane id plus its Claude Code pid, never a window name.
+#
+# `watch` and `wait` decide on each poll (PR_PANE_CLOSE_POLL seconds, default 15), the
+# first that holds:
+#   1. `done`, and the pane still runs the pid      watch: kill-pane      wait: exit 0
+#   2. `notice`                                      watch: exits          wait: exit 3
+#   3. the pane or its Claude process is gone        watch: notice         wait: exit 4
+#   4. `done-unverified` older than PR_PANE_CLOSE_UNVERIFIED (900 s)   watch: notice
+#   5. the watch older than PR_PANE_CLOSE_CEILING (86400 s), no done*  watch: notice; wait: exit 5
+# Exit codes: 0 ok; 1 bad usage or state; 3, 4, 5 from `wait` as above.
+
+set -u
+export LC_ALL=C
+root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
+poll=${PR_PANE_CLOSE_POLL:-15}; case "$poll" in ''|*[!0-9]*|0) poll=15 ;; esac
+unverified=${PR_PANE_CLOSE_UNVERIFIED:-900}; case "$unverified" in ''|*[!0-9]*) unverified=900 ;; esac
+ceiling=${PR_PANE_CLOSE_CEILING:-86400}; case "$ceiling" in ''|*[!0-9]*) ceiling=86400 ;; esac
+die() { echo "pr-pane-close: $*" >&2; exit 1; }
+now() { date +%s; }
+
+# The state root: created 0700 if missing; it must be a real folder, owned by you, not
+# readable or writable by others.
+check_root() {
+  if [ ! -e "$root" ] && [ ! -L "$root" ]; then
+    (umask 077; mkdir -p "$root") 2>/dev/null || die "can't create $root"
+  fi
+  [ -d "$root" ] && [ ! -L "$root" ] || die "$root isn't a real folder"
+  [ -O "$root" ] || die "$root isn't owned by you"
+  chmod 700 "$root" 2>/dev/null || die "can't set $root to mode 700"
+}
+id_ok() { case "$1" in w.*) ;; *) return 1 ;; esac; case "${1#w.}" in ''|*[!A-Za-z0-9]*) return 1 ;; esac; }
+wdir() { # ID -> sets W, or dies
+  id_ok "$1" || die "bad watch id: $1"
+  W="$root/$1"
+  [ -d "$W" ] && [ ! -L "$W" ] && [ -O "$W" ] || die "no watch $1"
+}
+regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+# put FILE LINE: through a temp file in the same folder, renamed into place.
+put() {
+  local t; t=$(mktemp "$(dirname "$1")/.tmp.XXXXXX") || return 1
+  { printf '%s\n' "$2" > "$t" && mv -f "$t" "$1"; } || { rm -f "$t"; return 1; }
+}
+# tget KEY: a value from $W/target (the first line KEY=…).
+tget() { regular "$W/target" || return 1; sed -n "s/^$1=//p" "$W/target" | head -1; }
+open_watch() { [ ! -e "$1/acked" ] && [ ! -e "$1/superseded" ] && regular "$1/target"; }
+first() { regular "$1" && head -1 "$1" | cut -d' ' -f1; }
+
+# alive: the pane exists and runs the pid (pane_pid is the pid, or its parent: a shell the
+# owner started claude from).
+alive() {
+  local pane pid info ppid_ ppid2
+  pane=$(tget pane) && pid=$(tget pid) || return 1
+  info=$(tmux display -p -t "$pane" '#{pane_id} #{pane_pid}' 2>/dev/null) || return 1
+  [ "${info%% *}" = "$pane" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  ppid_=${info#* }
+  [ "$ppid_" = "$pid" ] && return 0
+  ppid2=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  [ -n "$ppid2" ] && [ "$ppid2" = "$ppid_" ]
+}
+
+# decide: one poll; prints done|notice|gone|unverified-late|ceiling|wait
+decide() {
+  local t c
+  if regular "$W/done" && alive; then echo done; return; fi
+  if regular "$W/notice"; then echo notice; return; fi
+  if ! alive; then echo gone; return; fi
+  t=$(first "$W/done-unverified")
+  case "$t" in ''|*[!0-9]*) ;; *) [ $(( $(now) - t )) -ge "$unverified" ] && { echo unverified-late; return; } ;; esac
+  c=$(tget created)
+  if [ ! -e "$W/done-unverified" ] && [ ! -e "$W/done" ]; then
+    case "$c" in ''|*[!0-9]*) ;; *) [ $(( $(now) - c )) -ge "$ceiling" ] && { echo ceiling; return; } ;; esac
+  fi
+  echo wait
+}
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case "$cmd" in
+  create)
+    pane="" pid="" name="" role="" profile="" succ=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --pane) pane=${2:-}; shift 2 || die "--pane needs a value" ;;
+        --pid) pid=${2:-}; shift 2 || die "--pid needs a value" ;;
+        --name) name=${2:-}; shift 2 || die "--name needs a value" ;;
+        --role) role=${2:-}; shift 2 || die "--role needs a value" ;;
+        --profile) profile=${2:-}; shift 2 || die "--profile needs a value" ;;
+        --successor) succ=${2:-}; shift 2 || die "--successor needs a value" ;;
+        *) die "unknown argument $1" ;;
+      esac
+    done
+    case "$pane" in %*) case "${pane#%}" in ''|*[!0-9]*) die "bad --pane" ;; esac ;; *) die "bad --pane" ;; esac
+    case "$pid" in ''|*[!0-9]*) die "bad --pid" ;; esac
+    case "$role" in orchestrator|author) ;; *) die "bad --role" ;; esac
+    for v in "$name" "$succ" "$profile"; do
+      [ -z "$v" ] && continue
+      printf '%s' "$v" | grep -Eq '^[A-Za-z0-9._-]+$' || die "bad name: $v"
+    done
+    [ -n "$name" ] || die "--name is required"
+    check_root
+    W=$(mktemp -d "$root/w.XXXXXXXX") || die "can't create a watch under $root"
+    chmod 700 "$W"
+    put "$W/target" "$(printf 'pane=%s\npid=%s\nname=%s\nrole=%s\nprofile=%s\nsuccessor=%s\ncreated=%s' \
+      "$pane" "$pid" "$name" "$role" "$profile" "$succ" "$(now)")" || { rm -rf "$W"; die "can't write the target"; }
+    basename "$W"
+    ;;
+  discard)
+    check_root; wdir "${1:-}"; rm -rf "$W" ;;
+  supersede)
+    check_root; wdir "${1:-}"; me=$1
+    mpane=$(tget pane); mpid=$(tget pid); mrole=$(tget role); mprof=$(tget profile)
+    for d in "$root"/w.*; do
+      [ -d "$d" ] && [ ! -L "$d" ] || continue
+      [ "$(basename "$d")" = "$me" ] && continue
+      open_watch "$d" || continue
+      p=$(sed -n 's/^pane=//p' "$d/target" | head -1); q=$(sed -n 's/^pid=//p' "$d/target" | head -1)
+      r=$(sed -n 's/^role=//p' "$d/target" | head -1); f=$(sed -n 's/^profile=//p' "$d/target" | head -1)
+      if { [ "$p" = "$mpane" ] && [ "$q" = "$mpid" ]; } || { [ "$mrole" = orchestrator ] && [ "$r" = orchestrator ] && [ "$f" = "$mprof" ]; }; then
+        put "$d/superseded" "$me"
+      fi
+    done ;;
+  start)
+    check_root; wdir "${1:-}"
+    [ -n "${TMUX:-}" ] || die "not inside tmux"
+    self=$(cd -P "$(dirname "$0")" && pwd)/$(basename "$0")
+    tmux run-shell -b "$(printf 'XDG_STATE_HOME=%q PR_PANE_CLOSE_POLL=%q PR_PANE_CLOSE_UNVERIFIED=%q PR_PANE_CLOSE_CEILING=%q bash %q watch %q >/dev/null 2>&1' \
+      "${XDG_STATE_HOME:-${HOME:-}/.local/state}" "$poll" "$unverified" "$ceiling" "$self" "$1")" \
+      || die "tmux run-shell failed" ;;
+  watch)
+    check_root; wdir "${1:-}"
+    while :; do
+      [ -d "$W" ] || exit 0
+      { [ -e "$W/acked" ] || [ -e "$W/superseded" ]; } && exit 0
+      case $(decide) in
+        done) tmux kill-pane -t "$(tget pane)" 2>/dev/null; exit 0 ;;
+        notice) exit 0 ;;
+        gone) put "$W/notice" "$(now) pane gone: $(tget pane) (or its Claude process) ended without a gated DONE"; exit 0 ;;
+        unverified-late) put "$W/notice" "$(now) DONE refused by the gate and not passed within $((unverified / 60)) minutes: $(cut -d' ' -f2- "$W/done-unverified" 2>/dev/null)"; exit 0 ;;
+        ceiling) put "$W/notice" "$(now) no DONE within $((ceiling / 3600)) hours"; exit 0 ;;
+      esac
+      sleep "$poll"
+    done ;;
+  wait)
+    check_root; wdir "${1:-}"
+    while :; do
+      case $(decide) in
+        done) echo "watch $1: $(tget name) passed its DONE gate; its pane closes"; exit 0 ;;
+        notice) echo "watch $1: notice: $(cut -d' ' -f2- "$W/notice")"; exit 3 ;;
+        gone) echo "watch $1: pane $(tget pane) ($(tget name)) is gone without a gated DONE"; exit 4 ;;
+        unverified-late) echo "watch $1: DONE refused by the gate and not passed within $((unverified / 60)) minutes: $(cut -d' ' -f2- "$W/done-unverified")"; exit 3 ;;
+        ceiling) echo "watch $1: no DONE from $(tget name) within $((ceiling / 3600)) hours"; exit 5 ;;
+      esac
+      sleep "$poll"
+    done ;;
+  ack)
+    check_root; wdir "${1:-}"; put "$W/acked" "$(now)" ;;
+  list)
+    prof=""; [ "${1:-}" = --profile ] && prof=${2:-}
+    check_root
+    for d in "$root"/w.*; do
+      [ -d "$d" ] && [ ! -L "$d" ] || continue
+      open_watch "$d" || continue
+      W=$d
+      [ "$(tget role)" = orchestrator ] && [ "$(tget profile)" = "$prof" ] || continue
+      st=open
+      regular "$d/done" && st=done; regular "$d/notice" && st="notice: $(cut -d' ' -f2- "$d/notice")"
+      { [ "$st" = open ] && regular "$d/done-unverified"; } && st="DONE refused: $(cut -d' ' -f2- "$d/done-unverified")"
+      printf '%s pane=%s name=%s successor=%s created=%s %s\n' "$(basename "$d")" "$(tget pane)" "$(tget name)" "$(tget successor)" "$(tget created)" "$st"
+    done ;;
+  prune)
+    check_root
+    find "$root" -mindepth 1 -maxdepth 1 -type d -name 'w.*' -mtime +7 -exec rm -rf {} + 2>/dev/null || true ;;
+  -h|--help|'') sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; [ -n "$cmd" ] ;;
+  *) die "unknown subcommand $cmd" ;;
+esac
