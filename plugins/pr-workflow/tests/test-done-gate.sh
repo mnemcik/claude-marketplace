@@ -184,14 +184,21 @@ out=$(under_claude '
 read -r o4 < "$tmp/ids"
 ok "rotating orchestrator (watch on its pane and Claude pid): no notice" '[ -z "$out" ]'
 ok "rotating orchestrator: notice left unacked" '[ ! -e "$root/$a3/acked" ]'
-echo "$now pane gone: x" > "$root/$o4/notice"
-out=$(under_claude '"$BASH" "'"$notices"'" <<< "$1"' x "$nb")
-ok "its watch has a notice: it is told after all" 'printf "%s" "$out" | grep -q "a-3"'
-ok "successor (another pane) gets nothing left" '[ -z "$(TMUX_PANE=%41 "$BASH" "$notices" <<< "$(nin "$O")")" ]'
+"$BASH" "$pc" ack "$o4"
+out=$(under_claude '
+  id=$("$BASH" "'"$pc"'" create --pane %5 --pid $$ --name orchestrator-y --role orchestrator)
+  echo "$(date +%s) DONE refused: x" > "'"$root"'/$id/notice"
+  echo "$id" > "'"$tmp"'/ids"
+  "$BASH" "'"$notices"'" <<< "$1"' x "$nb")
+read -r o4 < "$tmp/ids"
+ok "its own watch has a notice: still rotating, still silent" '[ -z "$out" ] && [ ! -e "$root/$a3/acked" ]'
+ok "successor (another pane) gets it" 'TMUX_PANE=%41 "$BASH" "$notices" <<< "$(nin "$O")" | grep -q "a-3"'
+"$BASH" "$pc" ack "$o4"
 a5=$("$BASH" "$pc" create --pane %32 --pid 2 --name a-5 --role author)
-echo "$now pane gone: test" > "$root/$a5/notice"
+echo "$now pane gone: test \"quoted\" end" > "$root/$a5/notice"
 out=$(under_claude '"$BASH" "'"$notices"'" <<< "$1"' x "$nb")
 ok "a stale watch on the same pane id silences nothing" 'printf "%s" "$out" | grep -q "a-5"'
+ok "a quote in the note can't end the quotes" 'printf "%s" "$out" | jq -r .hookSpecificOutput.additionalContext | grep -qF "\"pane gone: test '"'"'quoted'"'"' end\""'
 ok "an author session gets none" '[ -z "$(printf "%s" "$(nin "$A")" | "$BASH" "$notices")" ]'
 
 # hooks.json registers the gate and the notices.
