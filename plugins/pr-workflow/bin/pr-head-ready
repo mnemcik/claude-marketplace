@@ -4,7 +4,7 @@
 #
 # Usage:
 #   pr-head-ready check OWNER/REPO NUMBER [--line COMMENT_ID]
-#   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] [--] BODY_FILE
+#   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--head SHA] [--dry-run] [--] BODY_FILE
 #
 # Open items:
 # - a review thread that isn't resolved and has no comment after its first one from an account that isn't a bot
@@ -21,7 +21,8 @@
 # (the number in its #pullrequestreview-<id> URL), stating the author read that review and answered its findings
 # on the PR; an id naming no submitted review with text is refused (exit 2), one already acked is accepted with a
 # note. Otherwise it posts "head `<sha7>` ready: <BODY_FILE>" for the PR's current head, then the marker listing the
-# --ack ids. BODY_FILE must not contain the marker. --dry-run prints the comment instead of posting it.
+# --ack ids. BODY_FILE must not contain the marker. --head SHA (7–40 hex characters, the commit you pushed) refuses
+# (exit 1) when the PR's head isn't that commit. --dry-run prints the comment instead of posting it.
 #
 # Exit codes: 0 clean / posted (or would post, with --dry-run); 1 usage, a bad BODY_FILE, a PR that isn't open, or
 # a GitHub call that failed (nothing posted); 2 open items, or an --ack naming no such review (nothing posted).
@@ -37,16 +38,21 @@ usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 # Every review thread of the PR as {url, open} (open: unresolved and no non-bot comment after the first).
 threads() {
   local owner=${repo%%/*} name=${repo#*/} after="" page out all='[]' q qc
-  q='query($owner:String!,$name:String!,$num:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$num){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:100){pageInfo{hasNextPage endCursor} nodes{url createdAt author{__typename}}}}}}}}'
+  q='query($owner:String!,$name:String!,$num:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$num){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:100){pageInfo{hasNextPage endCursor} nodes{url createdAt publishedAt author{__typename}}}}}}}}'
   qc='query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{author{__typename}}}}}}'
+  # Every comment node must be an object with an author key, and a non-null author must carry __typename; a response
+  # with errors, or any other shape, fails (a null node must not pass as a deleted account's answer).
+  local okc='def okc: type == "object" and has("author") and (.author == null or ((.author | type) == "object" and (.author | has("__typename")))); '
   while :; do
     local a=(-f query="$q" -f owner="$owner" -f name="$name" -F num="$num")
     [ -n "$after" ] && a+=(-f after="$after")
     page=$(gh api graphql "${a[@]}") || return 1
+    printf '%s' "$page" | jq -e 'type == "object" and (has("errors") | not)' >/dev/null 2>&1 || return 1
     out=$(printf '%s' "$page" | jq -e '.data.repository.pullRequest.reviewThreads' 2>/dev/null) || return 1
+    printf '%s' "$out" | jq -e "$okc"'(.nodes | type) == "array" and all(.nodes[]; type == "object" and (.id | type) == "string" and (.isResolved | type) == "boolean" and (.comments.nodes | type) == "array" and all(.comments.nodes[]; okc))' >/dev/null 2>&1 || return 1
     # A thread is answered if any comment after the first is by a non-bot (null author: a deleted account).
     local nodes
-    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), at: (.comments.nodes[0].createdAt // ""), resolved: .isResolved,
+    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), at: (.comments.nodes[0] | (.publishedAt // .createdAt) // ""), resolved: .isResolved,
         answered: ([.comments.nodes[1:][] | select(.author == null or .author.__typename != "Bot")] | length > 0),
         more: .comments.pageInfo.hasNextPage, cursor: .comments.pageInfo.endCursor}') || return 1
     while IFS= read -r t; do
@@ -57,8 +63,10 @@ threads() {
       # Page on through a long thread only while no answer has been found and it isn't resolved.
       while [ "$ans" = false ] && [ "$more" = true ] && [ "$(printf '%s' "$t" | jq -r .resolved)" = false ]; do
         cp=$(gh api graphql -f query="$qc" -f id="$id" -f after="$cur") || return 1
+        printf '%s' "$cp" | jq -e 'type == "object" and (has("errors") | not)' >/dev/null 2>&1 || return 1
         cp=$(printf '%s' "$cp" | jq -ce '.data.node.comments') || return 1
-        ans=$(printf '%s' "$cp" | jq '[.nodes[] | select(.author == null or .author.__typename != "Bot")] | length > 0')
+        printf '%s' "$cp" | jq -e "$okc"'(.nodes | type) == "array" and all(.nodes[]; okc)' >/dev/null 2>&1 || return 1
+        ans=$(printf '%s' "$cp" | jq '[.nodes[] | select(.author == null or .author.__typename != "Bot")] | length > 0') || return 1
         more=$(printf '%s' "$cp" | jq -r .pageInfo.hasNextPage); cur=$(printf '%s' "$cp" | jq -r '.pageInfo.endCursor // ""')
       done
       all=$(printf '%s' "$all" | jq -c --argjson t "$t" --argjson a "$ans" '. + [{url: $t.url, at: $t.at, open: (($t.resolved | not) and ($a | not))}]') || return 1
@@ -147,11 +155,13 @@ if [ "$cmd" = check ]; then
   esac
 fi
 
-acks=() dry=0 body=""
+acks=() dry=0 body="" want=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --ack) [ $# -ge 2 ] || die "--ack needs a review id"; acks+=("$2"); shift 2 ;;
     --dry-run) dry=1; shift ;;
+    --head) [ $# -ge 2 ] || die "--head needs a sha"; want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]'); shift 2
+            [[ $want =~ ^[0-9a-f]{7,40}$ ]] || die "--head needs 7-40 hex characters, got '$want'" ;;
     --) shift; [ $# -le 1 ] || die "one BODY_FILE only"; [ $# = 0 ] || { [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift; } ;;
     -*) die "unknown option $1 (a BODY_FILE starting with - goes after --)" ;;
     *) [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift ;;
@@ -167,6 +177,7 @@ for a in "${acks[@]+"${acks[@]}"}"; do
 done
 
 load
+[ -z "$want" ] || [ "${head:0:${#want}}" = "$want" ] || die "the PR's head is ${head:0:7}, not $want (has GitHub seen the push yet?)"
 bad=0 ids='[]'
 for a in "${acks[@]+"${acks[@]}"}"; do
   a=$(printf '%s' "$a" | sed 's/^0*\([0-9]\)/\1/')

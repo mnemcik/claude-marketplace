@@ -13,18 +13,18 @@ mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'EOF'
 #!/bin/bash
 [ "$1" = api ] || exit 1; shift
-path="" jqf="" method=GET query="" after="" id=""
+path="" jqf="" method=GET query="" after="" id="" pag=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --jq) jqf=$2; shift 2 ;;
     --method) method=$2; shift 2 ;;
     --input) shift 2 ;;
-    --paginate) shift ;;
+    --paginate) pag=" paginate"; shift ;;
     -f|-F) case "$2" in query=*) query=${2#query=} ;; after=*) after=${2#after=} ;; id=*) id=${2#id=} ;; esac; shift 2 ;;
     *) path=$1; shift ;;
   esac
 done
-echo "$method $path" >> "$FIX/calls"
+echo "$method $path$pag" >> "$FIX/calls"
 if [ "$method" = POST ]; then cat > "$FIX/posted.json"; f="$FIX/post.json"
 elif [ "$path" = graphql ]; then
   case "$query" in
@@ -60,7 +60,7 @@ thread() {
   local cs='[]' i=0
   for t in "$@"; do
     if [ "$t" = null ]; then a=null; else a="{\"__typename\":\"$t\"}"; fi
-    cs=$(jq -c --argjson a "$a" --arg u "$U#discussion_r$id$i" --arg at "${TAT:-2026-12-13T20:00:00Z}" '. + [{url:$u, createdAt:$at, author:$a}]' <<< "$cs"); i=$((i+1))
+    cs=$(jq -c --argjson a "$a" --arg u "$U#discussion_r$id$i" --arg at "${TAT:-2026-12-13T20:00:00Z}" --arg pub "${TPUB:-${TAT:-2026-12-13T20:00:00Z}}" '. + [{url:$u, createdAt:$at, publishedAt:$pub, author:$a}]' <<< "$cs"); i=$((i+1))
   done
   jq -nc --arg id "$id" --argjson r "$res" --argjson c "$cs" '{id:$id, isResolved:$r, comments:{pageInfo:{hasNextPage:false, endCursor:null}, nodes:$c}}'
 }
@@ -106,6 +106,22 @@ setup; threads_page first "[$(thread T1 false User)]" false ""; run check o/r 5;
 
 setup; threads_page first '[{"id":"T9","isResolved":false,"comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}]' false ""
 run check o/r 5; expect "thread with no comments is open" 2 "open thread: thread T9 (no comments)"
+
+# Malformed thread data fails closed (exit 1), never as an answer.
+setup; t=$(thread T1 false Bot | jq -c '.comments.nodes += [null]'); threads_page first "[$t]" false ""
+run check o/r 5; expect "a null comment node fails" 1 "review threads"
+setup; t=$(thread T1 false Bot | jq -c '.comments.nodes += [{url:"u", createdAt:"t", author:{}}]'); threads_page first "[$t]" false ""
+run check o/r 5; expect "an author without __typename fails" 1 "review threads"
+setup; t=$(thread T1 false Bot | jq -c '.comments.nodes += [{url:"u", createdAt:"t"}]'); threads_page first "[$t]" false ""
+run check o/r 5; expect "a comment without an author key fails" 1 "review threads"
+setup; threads_page first "[null]" false ""; run check o/r 5; expect "a null thread node fails" 1 "review threads"
+setup; jq '. + {errors:[{message:"partial"}]}' "$FIX/threads-first.json" > "$FIX/x" && mv "$FIX/x" "$FIX/threads-first.json"
+run check o/r 5; expect "a response with errors fails" 1 "review threads"
+setup; t=$(thread T1 false Bot Bot | jq -c '.comments.pageInfo = {hasNextPage:true, endCursor:"K1"}'); threads_page first "[$t]" false ""
+echo '{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}' > "$FIX/node-T1-K1.json"
+run check o/r 5; expect "a null node on a later comments page fails" 1 "review threads"
+# Comments and reviews are read with --paginate.
+setup; run check o/r 5; grep -qx 'GET repos/o/r/issues/5/comments paginate' "$FIX/calls" && grep -qx 'GET repos/o/r/pulls/5/reviews paginate' "$FIX/calls" && ok || no "comments and reviews are read with --paginate: $(cat "$FIX/calls")"
 
 # 3. Reviews.
 setup; add_review 11 coderabbitai Bot CHANGES_REQUESTED "5 actionable comments"; run check o/r 5
@@ -154,6 +170,9 @@ add_review 13 coderabbitai Bot COMMENTED "same second" 2026-12-13T21:00:00Z; run
 setup; add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
 threads_page first "[$(TAT=2026-12-13T20:00:00Z thread T1 false Bot),$(TAT=2026-12-13T22:00:00Z thread T2 false Bot)]" false ""
 run check o/r 5 --line 1; expect "--line: only threads opened before" 2 "discussion_rT10" "discussion_rT20"
+setup; add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
+threads_page first "[$(TAT=2026-12-13T20:00:00Z TPUB=2026-12-13T22:00:00Z thread T1 false Bot)]" false ""
+run check o/r 5 --line 1; expect "--line: a thread drafted before but published after the line" 0 "clean"
 setup; add_review 11 coderabbitai Bot COMMENTED "x" 2026-12-13T20:00:00Z
 add_comment 1 me $'head `abc1234` ready: x\n\n<!-- pr-head-ready acked: 11 -->' 2026-12-13T21:00:00Z
 run check o/r 5 --line 1; expect "--line: the line's own marker acks" 0 "clean"
@@ -199,6 +218,12 @@ run check o/r 5; expect "answer past the first 100 comments" 0 "clean"
 echo '{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"author":{"__typename":"Bot"}}]}}}}' > "$FIX/node-T1-K1.json"
 run check o/r 5; expect "no answer in later comments" 2 "open thread"
 rm "$FIX/node-T1-K1.json"; run check o/r 5; expect "failed thread-comments page" 1 "review threads"
+
+# --head: the PR's head must be the commit named.
+setup; run post o/r 5 --head abcdef1 "$tmp/body.md"; expect "--head matches" 0 "posted:"
+setup; run post o/r 5 --head ABCDEF1234 "$tmp/body.md"; expect "--head matches, upper case" 0 "posted:"
+setup; run post o/r 5 --head 1234567 "$tmp/body.md"; expect "--head differs" 1 "not 1234567"; not_posted "--head differs"
+setup; run post o/r 5 --head xyz "$tmp/body.md"; expect "--head not hex" 1 "7-40 hex"; not_posted "--head not hex"
 
 # 9. Dry run.
 setup; run post o/r 5 --dry-run "$tmp/body.md"; expect "dry run" 0 'head `abcdef1` ready: fixed'; not_posted "dry run"

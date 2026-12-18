@@ -15,7 +15,7 @@ Line references are to `main` at `115f040` (`pr-workflow` 0.15.0).
 
 ```text
 pr-head-ready check OWNER/REPO NUMBER [--line COMMENT_ID]
-pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] [--] BODY_FILE
+pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--head SHA] [--dry-run] [--] BODY_FILE
 ```
 
 Bash, `gh` and `jq`, in the style of `pr-owner-post`. Exit codes: **0** clean (`check`) or posted / would post
@@ -38,6 +38,12 @@ the union of those ids over all such comments.
 
 **Reviews needing an answer:** each review with a `submitted_at` (pending reviews have none) whose body has a
 non-whitespace character, whatever its state (dismissed included) and author, whose `id` isn't in the acked set.
+
+**Thread data** must have the expected shape (every comment node an object with an `author` key, a non-null author
+with `__typename`, no `errors` in the response); otherwise exit 1. A thread's time for `--line` is its first comment's
+`publishedAt` (or `createdAt`).
+
+**`--head SHA`** (7–40 hex) on `post`: exit 1 unless the PR's head starts with it.
 
 **Open threads:** each thread with `isResolved` false that has no comment after its first one whose author is not a
 `Bot` (a null author, a deleted account, counts as not a bot).
