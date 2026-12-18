@@ -106,6 +106,8 @@ x/done-marker"
 printf '%s' "$(jq -nc --arg c "$tmp/nl"$'\n'"x" '{hook_event_name:"SessionStart",session_id:"s2n",agent_type:"pr-workflow:pr-author",cwd:$c}')" | "$BASH" "$gate"
 ok "a start folder with a newline isn't recorded" '[ -f "$tmp/data/sessions/s2n" ] && [ "$(wc -l < "$tmp/data/sessions/s2n" | tr -d " ")" = 1 ] && [ -z "$(cut -f2 "$tmp/data/sessions/s2n")" ]'
 ok "a start folder with a newline: unknown" 'gate_in "$(stop s2n "$A" "DONE a-1")" | grep -q "folder this session started in is unknown"'
+printf '%s' "$(jq -nc --arg c "$tmp/bare"$'\n' '{hook_event_name:"SessionStart",session_id:"s2l",agent_type:"pr-workflow:pr-author",cwd:$c}')" | "$BASH" "$gate"
+ok "a start folder with a trailing newline isn't recorded" '[ -z "$(cut -f2 "$tmp/data/sessions/s2l")" ]'
 printf '%s' "$(jq -nc '{hook_event_name:"SessionStart",session_id:"s2r",agent_type:"pr-workflow:pr-author",cwd:"rel"}')" | "$BASH" "$gate"
 ok "a relative start folder: unknown" 'gate_in "$(stop s2r "$A" "DONE a-1")" | grep -q "folder this session started in is unknown"'
 mkdir -p "$tmp/c"$'\033'"d"; touch "$tmp/c"$'\033'"d/done-marker"; printf '%s\t%s\n' "$now" "$tmp/c"$'\033'"d" > "$tmp/data/sessions/s2e"

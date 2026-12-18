@@ -31,10 +31,12 @@
 #   5. the watch older than PR_PANE_CLOSE_CEILING (86400 s), no done*  watch: notice; wait: exit 5
 # `watch` exits on `acked` or `superseded`; `wait` exits 3 on them.
 # Exit codes: 0 ok; 1 bad usage or state; 3, 4, 5 from `wait` as above. Text a session can
-# write (`notice`, `done-unverified`) is printed on one line, control characters removed and
-# double quotes turned single, inside double quotes marked as data.
+# write (`notice`, `done-unverified`) is printed on one line, only printable ASCII kept and
+# double quotes turned single, inside double quotes marked as data; every `target` value is
+# checked again on reading.
 
 set -u
+unset wpane  # only `watch` sets it (the pane it read once)
 export LC_ALL=C
 root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
 poll=${PR_PANE_CLOSE_POLL:-15}; case "$poll" in ''|*[!0-9]*|0) poll=15 ;; esac
@@ -65,12 +67,24 @@ put() {
   local t; t=$(mktemp "$(dirname "$1")/.tmp.XXXXXX") || return 1
   { printf '%s\n' "$2" > "$t" && mv -f "$t" "$1"; } || { rm -f "$t"; return 1; }
 }
-# tget KEY: a value from $W/target (the first line KEY=…).
-tget() { regular "$W/target" || return 1; sed -n "s/^$1=//p" "$W/target" | head -1; }
+# tget KEY: a value from $W/target (the first line KEY=…), checked again against the rules
+# `create` wrote it under (the session can write the state folder): a value that fails
+# prints nothing and returns 1.
+tget() {
+  local v; regular "$W/target" || return 1
+  v=$(sed -n "s/^$1=//p" "$W/target" | head -1)
+  case "$1" in
+    pane) case "$v" in %*) case "${v#%}" in ''|*[!0-9]*) return 1 ;; esac ;; *) return 1 ;; esac ;;
+    pid|created) case "$v" in ''|*[!0-9]*) return 1 ;; esac ;;
+    role) case "$v" in orchestrator|author) ;; *) return 1 ;; esac ;;
+    *) case "$v" in *[!A-Za-z0-9._-]*) return 1 ;; esac ;;
+  esac
+  printf '%s\n' "$v"
+}
 open_watch() { [ ! -e "$1/acked" ] && [ ! -e "$1/superseded" ] && regular "$1/target"; }
 first() { regular "$1" && head -1 "$1" | cut -d' ' -f1; }
 # note FILE: the text after the time stamp, quoted as data (one line, no control characters).
-note() { local t=""; regular "$1" && t=$(head -1 "$1" | cut -d' ' -f2- | tr -d '\000-\037\177' | tr '"' "'"); printf '"%s"' "$t"; }
+note() { local t=""; regular "$1" && t=$(head -1 "$1" | cut -d' ' -f2- | tr -cd '\040-\176' | tr '"' "'"); printf '"%s"' "$t"; }
 
 # alive: the pane exists and runs the pid (pane_pid is the pid, or its parent: a shell the
 # owner started claude from).

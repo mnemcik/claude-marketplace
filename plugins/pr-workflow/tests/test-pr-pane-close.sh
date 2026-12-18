@@ -203,5 +203,14 @@ echo "$(date +%s) s" > "$tmp/fake-done"; ln -s "$tmp/fake-done" "$root/$id11/don
 : > "$LOG"; timeout 3 "$BASH" "$pc" watch "$id11" >/dev/null
 ok "a linked done is ignored" '! grep -q kill-pane "$LOG"'
 
+# a target rewritten after create: values failing create's rules aren't printed.
+proc; p12=$P; echo "%12 $p12" >> "$PANES"
+id12=$(run create --pane %12 --pid "$p12" --name orch-x --role orchestrator --profile px)
+sed -i.bak "s/^name=.*/name=X$(printf '\033')[2J bad \"q\"/" "$root/$id12/target"
+out=$(run list --profile px)
+ok "list drops a target value that fails create's rules" 'printf "%s" "$out" | grep -q "name= " && ! printf "%s" "$out" | LC_ALL=C grep -q "[[:cntrl:]]" && ! printf "%s" "$out" | grep -q bad'
+printf '%s x\302\205y\342\200\250z\n' "$(date +%s)" > "$root/$id12/notice"
+out=$(run list --profile px)
+ok "notes keep only printable ASCII" 'printf "%s" "$out" | grep -qF "\"xyz\""'
 echo "pr-pane-close: $pass passed, $fail failed"
 [ "$fail" = 0 ]

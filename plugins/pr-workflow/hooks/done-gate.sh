@@ -50,7 +50,8 @@ put() { # FILE LINE, through a temp file in the same folder
 
 if [ "$event" = SessionStart ]; then
   { [ -e "$sfile" ] || [ -L "$sfile" ]; } && exit 0
-  cwd=$(j '.cwd // empty')
+  # Checked in jq, before command substitution drops a trailing newline.
+  cwd=$(j '(.cwd // "") | if type == "string" and (test("[[:cntrl:]]") | not) then . else "" end')
   # Only an absolute path without control characters is recorded (the record is one line,
   # split at a tab).
   case "$cwd" in /*) ;; *) cwd="" ;; esac
