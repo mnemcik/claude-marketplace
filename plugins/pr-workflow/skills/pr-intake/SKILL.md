@@ -195,4 +195,4 @@ Nothing is closed without the user's decision on that PR. Every author is treate
 
 ## Settings
 
-The repo lists, `gate_status`, `standing_merge`, `standing_triage` and `bot_logins` are the user's settings. Never change them yourself (`claude plugin configure`, `claude plugin install --config`, edits of `~/.claude/settings.json`, of the plugin's files, or of the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/` and `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`)).
+The repo lists, `gate_status`, `standing_merge`, `standing_triage` and `bot_logins` are the user's settings. Never change them yourself (`claude plugin configure`, `claude plugin install --config`, edits of `~/.claude/settings.json`, of the plugin's files, or of the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/`, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder)).

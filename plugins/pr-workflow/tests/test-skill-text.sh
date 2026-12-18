@@ -136,5 +136,6 @@ for f in "$pa" "$po"; do grep -qF 'the `DONE` line stays the very last line, the
 grep -qF '**With it empty, no `DONE` passes**' "$here/README.md" && ok || no "README lacks the end_check warning"
 section "$here/README.md" "### pr-pane-close" | grep -qF 'pr-pane-close list [--profile P]' && ok || no "README lacks pr-pane-close usage"
 
+for f in "$pa" "$pi" "$po"; do grep -qF 'the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate'"'"'s session records' "$f" && ok || no "$(basename "$(dirname "$f")") never-change line lacks the watches and the gate records"; done
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

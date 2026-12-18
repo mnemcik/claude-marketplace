@@ -68,7 +68,7 @@ In these repos every change starts as an issue. The maintainer side triages it; 
 
   Any other author behaves as before. Continuing is only the fallback: a later stage started on an earlier stage's branch gets a `branch:` line and claims as usual.
 - **End every message to the user with a status block**: the PR's state, what you do next, what you wait for and from whom, and any action the user must take. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`). In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
-- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/` and `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`) to change them.
+- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/`, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder) to change them.
 
 ## 3. Under an orchestrator
 
