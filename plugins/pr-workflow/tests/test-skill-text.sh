@@ -115,5 +115,13 @@ done
 grep -qF '"A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`)' "$here/skills/pr-author/SKILL.md" && ok || no "pr-author: A silent author lacks its path"
 grep -qF '"Settings", `${CLAUDE_SKILL_DIR}/../../README.md`' "$here/skills/pr-intake/SKILL.md" && ok || no "pr-intake: README Settings lacks its path"
 
+# "head ready" goes out only through pr-head-ready (#92).
+grep -q '^- \*\*Hand each head back\*\*.*only with `pr-head-ready post <owner/repo> <n> \[--ack <review id>\]… <file>`.*never with `gh pr comment`' "$pa" && ok || no "pr-author: Hand each head back does not require pr-head-ready post"
+[ "$(grep -c 'with `pr-head-ready post`' "$pa")" = 2 ] && ok || no "pr-author: the update and continuing-author head-ready lines must name pr-head-ready post"
+grep -q '^2\. \*\*The maintainer.s own correctness review.*run `pr-head-ready check <owner/repo> <n>` once: on exit 2, reply on the PR `not ready:`' "$pi" && ok || no "pr-intake step 2 does not run pr-head-ready check"
+grep -q '^### pr-head-ready$' "$here/README.md" && ok || no "README has no pr-head-ready section"
+grep -qx 'bash plugins/pr-workflow/tests/test-pr-head-ready.sh' "$here/README.md" && ok || no "README Tests lacks test-pr-head-ready.sh"
+[ -x "$here/bin/pr-head-ready" ] && ok || no "bin/pr-head-ready is not executable"
+
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
