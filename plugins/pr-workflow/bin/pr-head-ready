@@ -42,14 +42,14 @@ threads() {
   qc='query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{author{__typename}}}}}}'
   # Every comment node must be an object with an author key, and a non-null author must carry __typename; a response
   # with errors, or any other shape, fails (a null node must not pass as a deleted account's answer).
-  local okc='def okc: type == "object" and has("author") and (.author == null or ((.author | type) == "object" and (.author | has("__typename")))); '
+  local okc='def okc: type == "object" and has("author") and (.author == null or ((.author | type) == "object" and ((.author.__typename | type) == "string"))); '
   while :; do
     local a=(-f query="$q" -f owner="$owner" -f name="$name" -F num="$num")
     [ -n "$after" ] && a+=(-f after="$after")
     page=$(gh api graphql "${a[@]}") || return 1
     printf '%s' "$page" | jq -e 'type == "object" and (has("errors") | not)' >/dev/null 2>&1 || return 1
     out=$(printf '%s' "$page" | jq -e '.data.repository.pullRequest.reviewThreads' 2>/dev/null) || return 1
-    printf '%s' "$out" | jq -e "$okc"'(.nodes | type) == "array" and all(.nodes[]; type == "object" and (.id | type) == "string" and (.isResolved | type) == "boolean" and (.comments.nodes | type) == "array" and all(.comments.nodes[]; okc))' >/dev/null 2>&1 || return 1
+    printf '%s' "$out" | jq -e "$okc"'(.pageInfo.hasNextPage | type) == "boolean" and (.nodes | type) == "array" and all(.nodes[]; type == "object" and (.id | type) == "string" and (.isResolved | type) == "boolean" and (.comments.pageInfo.hasNextPage | type) == "boolean" and (.comments.nodes | type) == "array" and all(.comments.nodes[]; okc))' >/dev/null 2>&1 || return 1
     # A thread is answered if any comment after the first is by a non-bot (null author: a deleted account).
     local nodes
     nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), at: (.comments.nodes[0] | (.publishedAt // .createdAt) // ""), resolved: .isResolved,
@@ -62,10 +62,11 @@ threads() {
       more=$(printf '%s' "$t" | jq -r .more); cur=$(printf '%s' "$t" | jq -r '.cursor // ""')
       # Page on through a long thread only while no answer has been found and it isn't resolved.
       while [ "$ans" = false ] && [ "$more" = true ] && [ "$(printf '%s' "$t" | jq -r .resolved)" = false ]; do
+        [ -n "$cur" ] && [ "$cur" != null ] || return 1   # another page but no cursor: fail rather than loop
         cp=$(gh api graphql -f query="$qc" -f id="$id" -f after="$cur") || return 1
         printf '%s' "$cp" | jq -e 'type == "object" and (has("errors") | not)' >/dev/null 2>&1 || return 1
         cp=$(printf '%s' "$cp" | jq -ce '.data.node.comments') || return 1
-        printf '%s' "$cp" | jq -e "$okc"'(.nodes | type) == "array" and all(.nodes[]; okc)' >/dev/null 2>&1 || return 1
+        printf '%s' "$cp" | jq -e "$okc"'(.pageInfo.hasNextPage | type) == "boolean" and (.nodes | type) == "array" and all(.nodes[]; okc)' >/dev/null 2>&1 || return 1
         ans=$(printf '%s' "$cp" | jq '[.nodes[] | select(.author == null or .author.__typename != "Bot")] | length > 0') || return 1
         more=$(printf '%s' "$cp" | jq -r .pageInfo.hasNextPage); cur=$(printf '%s' "$cp" | jq -r '.pageInfo.endCursor // ""')
       done
