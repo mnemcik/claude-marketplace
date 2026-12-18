@@ -142,7 +142,7 @@ On any error of its own (bad input, no `jq`), the hook allows.
 
 In an orchestrator session, it looks at each open watch with role `author`, a `notice`, and a `target` profile equal to
 `PR_WORKFLOW_PROFILE` (empty equals empty). For each, it adds one `additionalContext` line, a statement of fact:
-`pr-workflow: author pane <pane> (<name>) was not closed: <reason> (watch <id>).` Then it writes `acked`.
+`pr-workflow: author pane <pane> (<name>) was not closed (watch <id>).`, then the watcher's note quoted as data. Then it writes `acked`. An orchestrator with a live watch on its own pane and Claude process (rotating) is shown nothing.
 
 ## R6 — skill text, README, version
 

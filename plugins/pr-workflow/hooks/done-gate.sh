@@ -75,7 +75,9 @@ tmo() {
   local s=$1; shift
   if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; return; fi
   "$@" & local p=$! k
-  ( sleep "$s"; kill -TERM "$p" 2>/dev/null; sleep 2; kill -KILL "$p" 2>/dev/null ) </dev/null >/dev/null 2>&1 & k=$!
+  ( trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+    sleep "$s" & sp=$!; wait "$sp"
+    kill -TERM "$p" 2>/dev/null; sleep 2; kill -KILL "$p" 2>/dev/null ) </dev/null >/dev/null 2>&1 & k=$!
   wait "$p"; local rc=$?
   kill "$k" 2>/dev/null; wait "$k" 2>/dev/null
   return $rc

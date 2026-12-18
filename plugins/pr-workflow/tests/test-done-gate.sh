@@ -174,10 +174,24 @@ ok "profile pb sees its own" 'PR_WORKFLOW_PROFILE=pb "$BASH" "$notices" <<< "$(n
 # A rotating orchestrator (an open orchestrator watch on its own pane) leaves the notice to its successor.
 a3=$("$BASH" "$pc" create --pane %31 --pid 2 --name a-3 --role author)
 echo "$now pane gone: test" > "$root/$a3/notice"
-o3=$("$BASH" "$pc" create --pane %40 --pid 2 --name orchestrator --role orchestrator)
-ok "rotating orchestrator: no notice" '[ -z "$(TMUX_PANE=%40 "$BASH" "$notices" <<< "$(nin "$O")")" ]'
+# A stale orchestrator watch on the same pane id (another pid) doesn't silence notices.
+o3=$("$BASH" "$pc" create --pane %5 --pid 2 --name orchestrator --role orchestrator)
+nb=$(nin "$O")
+out=$(under_claude '
+  id=$("$BASH" "'"$pc"'" create --pane %5 --pid $$ --name orchestrator-x --role orchestrator)
+  echo "$id" > "'"$tmp"'/ids"
+  "$BASH" "'"$notices"'" <<< "$1"' x "$nb")
+read -r o4 < "$tmp/ids"
+ok "rotating orchestrator (watch on its pane and Claude pid): no notice" '[ -z "$out" ]'
 ok "rotating orchestrator: notice left unacked" '[ ! -e "$root/$a3/acked" ]'
-ok "successor (another pane) gets it" 'TMUX_PANE=%41 "$BASH" "$notices" <<< "$(nin "$O")" | grep -q "a-3"'
+echo "$now pane gone: x" > "$root/$o4/notice"
+out=$(under_claude '"$BASH" "'"$notices"'" <<< "$1"' x "$nb")
+ok "its watch has a notice: it is told after all" 'printf "%s" "$out" | grep -q "a-3"'
+ok "successor (another pane) gets nothing left" '[ -z "$(TMUX_PANE=%41 "$BASH" "$notices" <<< "$(nin "$O")")" ]'
+a5=$("$BASH" "$pc" create --pane %32 --pid 2 --name a-5 --role author)
+echo "$now pane gone: test" > "$root/$a5/notice"
+out=$(under_claude '"$BASH" "'"$notices"'" <<< "$1"' x "$nb")
+ok "a stale watch on the same pane id silences nothing" 'printf "%s" "$out" | grep -q "a-5"'
 ok "an author session gets none" '[ -z "$(printf "%s" "$(nin "$A")" | "$BASH" "$notices")" ]'
 
 # hooks.json registers the gate and the notices.

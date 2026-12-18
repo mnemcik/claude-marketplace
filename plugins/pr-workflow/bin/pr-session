@@ -26,7 +26,7 @@
 #
 # --profile NAME runs the session on the profile ${XDG_CONFIG_HOME:-$HOME/.config}/
 # pr-workflow/profiles/NAME.json (the seven option values, optionally
-# context_budget_tokens) instead of the user-scope
+# context_budget_tokens and end_check) instead of the user-scope
 # options: they go into the settings as pluginConfigs for the plugin (its id derived
 # from this script's cache path, or --plugin-id), the session's environment gets
 # PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
@@ -170,7 +170,7 @@ if [ -n "$branch" ]; then
 fi
 
 # Profiles (#74). A profile is the owner's file of the seven option values (and, optionally,
-# context_budget_tokens, #81); it reaches
+# context_budget_tokens, #81, and end_check, #65); it reaches
 # the session only through the settings JSON below, never through a workspace file.
 profiles_dir="${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles"
 user_settings="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"

@@ -11,14 +11,33 @@ root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
 { [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; } || exit 0
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 prof=${PR_WORKFLOW_PROFILE:-}
-# A rotating orchestrator (an open orchestrator watch on its own pane: its successor waits on it)
-# leaves the notices to its successor, so none is used up by a session about to end.
-if [ -n "${TMUX_PANE:-}" ]; then
+# This session's Claude Code process: the first ancestor whose command's basename is claude.
+claude_pid() {
+  local p=$$ i=0 l c
+  while [ "$i" -lt 12 ]; do
+    l=$(ps -o ppid=,comm= -p "$p" 2>/dev/null) || return 1
+    [ -n "$l" ] || return 1
+    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//'); c=${c##*/}
+    if [ "$c" = claude ] && [ "$p" != $$ ]; then echo "$p"; return 0; fi
+    p=$(printf '%s' "$l" | awk '{print $1}')
+    case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    i=$((i + 1))
+  done
+  return 1
+}
+# A rotating orchestrator (a live orchestrator watch on this very session: its pane and its
+# Claude process, or the shell above it, as the DONE gate matches; no notice written; its
+# successor waits on it) leaves the notices to its successor, so none is used up by a session
+# about to end. A stale watch on a reused pane id doesn't count.
+if [ -n "${TMUX_PANE:-}" ] && cpid=$(claude_pid); then
+  cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
   for d in "$root"/w.*; do
     [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/target" || continue
-    { [ -e "$d/acked" ] || [ -e "$d/superseded" ] || [ -e "$d/closed" ]; } && continue
+    { [ -e "$d/acked" ] || [ -e "$d/superseded" ] || [ -e "$d/closed" ] || [ -e "$d/notice" ]; } && continue
     [ "$(sed -n 's/^role=//p' "$d/target" | head -1)" = orchestrator ] || continue
-    [ "$(sed -n 's/^pane=//p' "$d/target" | head -1)" = "$TMUX_PANE" ] && exit 0
+    [ "$(sed -n 's/^pane=//p' "$d/target" | head -1)" = "$TMUX_PANE" ] || continue
+    wpid=$(sed -n 's/^pid=//p' "$d/target" | head -1)
+    { [ "$wpid" = "$cpid" ] || { [ -n "$cparent" ] && [ "$wpid" = "$cparent" ]; }; } && exit 0
   done
 fi
 lines=""
