@@ -1,6 +1,6 @@
 {
   "name": "pr-workflow",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), pr-head-ready for the author's hand-over line, and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
@@ -60,6 +60,12 @@
       "description": "Context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it (400,000: 200,000 and 280,000 tokens).",
       "default": 400000,
       "min": 100000
+    },
+    "end_check": {
+      "type": "string",
+      "title": "End check",
+      "description": "Command (run with bash -c in the folder a role session started in) that exits 0 once the workspace's end step has run; an author's or orchestrator's DONE passes the DONE gate only when it does. The session can write that folder, so the command must not depend on its contents (absolute paths, no folder config). Empty: no DONE passes.",
+      "default": ""
     },
     "profile": {
       "type": "string",

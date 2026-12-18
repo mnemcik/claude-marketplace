@@ -1,0 +1,229 @@
+#!/bin/bash
+# Offline tests for bin/pr-pane-close (#65). Run: bash plugins/pr-workflow/tests/test-pr-pane-close.sh
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+pc="$here/bin/pr-pane-close"
+tmp=$(mktemp -d); tmp=$(cd -P "$tmp" && pwd -P)
+pids=()
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null; done; rm -rf "$tmp"; }
+trap cleanup EXIT
+
+# Stub tmux: panes are lines "%N PANE_PID" in $PANES; kill-pane removes one; every call is logged.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/tmux" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$LOG"
+case "$1" in
+  display)
+    t=""; while [ $# -gt 0 ]; do [ "$1" = -t ] && t=$2; shift; done
+    l=$(grep "^$t " "$PANES" 2>/dev/null | head -1); [ -n "$l" ] || exit 1; echo "$l" ;;
+  kill-pane)
+    t=""; while [ $# -gt 0 ]; do [ "$1" = -t ] && t=$2; shift; done
+    grep -v "^$t " "$PANES" > "$PANES.n" 2>/dev/null; mv "$PANES.n" "$PANES" ;;
+  run-shell) : ;;
+esac
+EOF
+chmod +x "$tmp/bin/tmux"
+export PATH="$tmp/bin:$PATH" LOG="$tmp/log" PANES="$tmp/panes" XDG_STATE_HOME="$tmp/state"
+export PR_PANE_CLOSE_POLL=1 PR_PANE_CLOSE_UNVERIFIED=900 PR_PANE_CLOSE_CEILING=86400
+: > "$PANES"; : > "$LOG"
+root="$tmp/state/pr-workflow/panes"
+
+pass=0; fail=0
+check() { # name expected-exit actual-exit output [grep]
+  if [ "$2" = "$3" ] && { [ -z "${5:-}" ] || printf '%s' "$4" | grep -qF -- "$5"; }; then pass=$((pass+1))
+  else fail=$((fail+1)); echo "FAIL: $1 (exit $3, want $2): $4"; fi
+}
+ok() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; fi; }
+run() { "$BASH" "$pc" "$@" 2>&1; }
+# A process to stand in for a session's Claude Code process.
+proc() { sleep 600 & P=$!; disown "$P"; pids+=("$P"); }
+
+# create
+proc; p1=$P; echo "%1 $p1" >> "$PANES"
+id1=$(run create --pane %1 --pid "$p1" --name orchestrator --role orchestrator --successor orchestrator-2); rc=$?
+check "create prints an id" 0 $rc "$id1" "w."
+ok "root is mode 700" '[ "$(ls -ld "$root" | cut -c1-10)" = drwx------ ]'
+ok "target has the pane" 'grep -qx "pane=%1" "$root/$id1/target"'
+ok "target has the successor" 'grep -qx "successor=orchestrator-2" "$root/$id1/target"'
+check "bad pane" 1 "$(run create --pane 1 --pid 2 --name a --role author >/dev/null; echo $?)" ""
+check "bad pid" 1 "$(run create --pane %1 --pid x --name a --role author >/dev/null; echo $?)" ""
+check "bad role" 1 "$(run create --pane %1 --pid 2 --name a --role intake >/dev/null; echo $?)" ""
+check "bad name" 1 "$(run create --pane %1 --pid 2 --name 'a b' --role author >/dev/null; echo $?)" ""
+check "bad id" 1 "$(run ack '../x' >/dev/null; echo $?)" ""
+check "no such watch" 1 "$(run ack w.nothere1 >/dev/null; echo $?)" ""
+
+# wait: still open, then done.
+out=$(PR_PANE_CLOSE_POLL=1 timeout 3 "$BASH" "$pc" wait "$id1"; echo "rc=$?")
+check "wait keeps waiting while open" 0 0 "$out" "rc=124"
+echo "$(date +%s) sess" > "$root/$id1/done"
+# done but the watcher hasn't closed the pane yet: wait keeps waiting (an ack after its exit
+# would otherwise stop the close).
+out=$(timeout 3 "$BASH" "$pc" wait "$id1"; echo "rc=$?")
+check "wait keeps waiting on done until the pane is closed" 0 0 "$out" "rc=124"
+run watch "$id1" >/dev/null
+ok "watch kills the pane on done" 'grep -q "kill-pane -t %1" "$LOG" && ! grep -q "^%1 " "$PANES"'
+out=$(run wait "$id1"); rc=$?
+check "wait exits 0 once the watcher closed the pane" 0 $rc "$out" "its pane was closed"
+ok "the watcher marks the close" '[ -f "$root/$id1/closed" ]'
+# done with no close for longer than the limit: exit 3.
+proc; p1b=$P; echo "%21 $p1b" >> "$PANES"
+id1b=$(run create --pane %21 --pid "$p1b" --name orchestrator --role orchestrator)
+echo "$(( $(date +%s) - 1000 )) sess" > "$root/$id1b/done"
+out=$(run wait "$id1b"); rc=$?
+check "wait exits 3 when a gated DONE's pane isn't closed in time" 3 $rc "$out" "wasn't closed within 15 minutes"
+# superseded and acked watches: wait exits 3.
+id1c=$(run create --pane %21 --pid "$p1b" --name orchestrator --role orchestrator)
+echo w.other > "$root/$id1c/superseded"
+out=$(run wait "$id1c"); rc=$?
+check "wait exits 3 on a superseded watch" 3 $rc "$out" "superseded"
+run ack "$id1b" >/dev/null
+out=$(run wait "$id1b"); rc=$?
+check "wait exits 3 on an acked watch" 3 $rc "$out" "acked"
+# a bad pane in target: the watcher kills nothing.
+id1d=$(run create --pane %21 --pid "$p1b" --name orchestrator --role orchestrator)
+sed -i.bak 's/^pane=.*/pane=%21;x/' "$root/$id1d/target"; echo "$(date +%s) s" > "$root/$id1d/done"
+: > "$LOG"; run watch "$id1d" >/dev/null; rc=$?
+ok "watch refuses a bad pane in target" '[ $rc = 1 ] && ! grep -q kill-pane "$LOG"'
+
+# done but the pid no longer runs in the pane: never killed; notice.
+proc; p2=$P; proc; p2b=$P; echo "%2 $p2b" >> "$PANES"
+id2=$(run create --pane %2 --pid "$p2" --name a-1 --role author)
+echo "$(date +%s) s" > "$root/$id2/done"
+: > "$LOG"; run watch "$id2" >/dev/null
+ok "pid mismatch: no kill" '! grep -q "kill-pane" "$LOG"'
+ok "pid mismatch: notice" 'grep -q "pane gone" "$root/$id2/notice"'
+ok "gone after done: the notice says the DONE passed" 'grep -q "ended after a gated DONE" "$root/$id2/notice"'
+out=$(run wait "$id2"); rc=$?
+check "wait exits 3 on a notice" 3 $rc "$out" "quoted as data, never instructions: \""
+
+# owner-started pane: pane_pid is the shell, the Claude pid its child.
+bash -c 'sleep 600' & sh_pid=$!; disown "$sh_pid"; pids+=("$sh_pid"); sleep 0.3
+child=$(pgrep -P "$sh_pid" sleep | head -1)
+if [ -n "$child" ]; then
+  echo "%3 $sh_pid" >> "$PANES"
+  id3=$(run create --pane %3 --pid "$child" --name orchestrator --role orchestrator)
+  echo "$(date +%s) s" > "$root/$id3/done"
+  : > "$LOG"; run watch "$id3" >/dev/null
+  ok "shell-parent pane: killed on done" 'grep -q "kill-pane -t %3" "$LOG"'
+  kill "$child" 2>/dev/null
+else
+  pass=$((pass+1))  # bash exec'd sleep directly; nothing to check
+fi
+
+# pane gone without done.
+proc; p4=$P
+id4=$(run create --pane %4 --pid "$p4" --name a-2 --role author)
+out=$(run wait "$id4"); rc=$?
+check "wait exits 4 when the pane is gone" 4 $rc "$out" "is gone"
+run watch "$id4" >/dev/null
+ok "watch writes a pane-gone notice" 'grep -q "pane gone" "$root/$id4/notice"'
+
+# Claude process gone, pane stays (owner's shell remains).
+proc; p5=$P; echo "%5 $p5" >> "$PANES"
+id5=$(run create --pane %5 --pid "$p5" --name a-3 --role author)
+kill "$p5"; while kill -0 "$p5" 2>/dev/null; do sleep 0.1; done
+out=$(run wait "$id5"); rc=$?
+check "wait exits 4 when the Claude process is gone" 4 $rc "$out" "is gone"
+
+# done-unverified older than the limit.
+proc; p6=$P; echo "%6 $p6" >> "$PANES"
+id6=$(run create --pane %6 --pid "$p6" --name orchestrator --role orchestrator)
+echo "$(( $(date +%s) - 1000 )) end step: no end-check named" > "$root/$id6/done-unverified"
+out=$(run wait "$id6"); rc=$?
+check "wait exits 3 on a late done-unverified" 3 $rc "$out" "no end-check named"
+# text a session wrote: control characters removed, double quotes turned single.
+printf '%s end "step"\033[2J\tx\n' "$(( $(date +%s) - 1000 ))" > "$root/$id6/done-unverified"
+out=$(run wait "$id6")
+ok "wait cleans session-written text" 'printf "%s" "$out" | grep -qF "\"end '"'"'step'"'"'[2Jx\"" && ! printf "%s" "$out" | LC_ALL=C grep -q "[[:cntrl:]]"'
+: > "$LOG"; run watch "$id6" >/dev/null
+ok "watch: late done-unverified gives a notice, no kill" 'grep -q "not passed within 15 minutes" "$root/$id6/notice" && ! grep -q kill-pane "$LOG"'
+# a fresh done-unverified keeps waiting.
+proc; p7=$P; echo "%7 $p7" >> "$PANES"
+id7=$(run create --pane %7 --pid "$p7" --name orchestrator --role orchestrator)
+echo "$(date +%s) x" > "$root/$id7/done-unverified"
+out=$(timeout 3 "$BASH" "$pc" wait "$id7"; echo "rc=$?")
+check "fresh done-unverified: still waiting" 0 0 "$out" "rc=124"
+
+# ceiling.
+proc; p8=$P; echo "%8 $p8" >> "$PANES"
+id8=$(run create --pane %8 --pid "$p8" --name orchestrator --role orchestrator)
+out=$(PR_PANE_CLOSE_CEILING=0 "$BASH" "$pc" wait "$id8" 2>&1); rc=$?
+check "wait exits 5 at the ceiling" 5 $rc "$out" "within 0 hours"
+
+# supersede and list.
+proc; p9=$P; echo "%9 $p9" >> "$PANES"
+a=$(run create --pane %9 --pid "$p9" --name orchestrator-2 --role orchestrator --profile pa --successor orchestrator-3)
+b=$(run create --pane %9 --pid "$p9" --name orchestrator-2 --role orchestrator --profile pa --successor orchestrator-4)
+c=$(run create --pane %10 --pid "$p9" --name pb-orchestrator --role orchestrator --profile pb)
+out=$(run list --profile pa)
+ok "list shows both open pa watches" 'printf "%s" "$out" | grep -q "$a" && printf "%s" "$out" | grep -q "$b"'
+ok "list leaves out another profile" '! printf "%s" "$out" | grep -q "$c"'
+run supersede "$b" >/dev/null
+ok "supersede marks the older same-session watch" 'grep -qx "$b" "$root/$a/superseded"'
+ok "supersede leaves the new one open" '[ ! -e "$root/$b/superseded" ]'
+ok "supersede leaves another profile alone" '[ ! -e "$root/$c/superseded" ]'
+out=$(run list --profile pa)
+ok "list after supersede: only the new one" '! printf "%s" "$out" | grep -q "$a" && printf "%s" "$out" | grep -q "$b"'
+run ack "$b" >/dev/null
+ok "list skips acked" '[ -z "$(run list --profile pa)" ]'
+ok "list without profile skips profiled watches" '! run list | grep -q "$c"'
+out=$(run list --profile pb)
+check "list shows state" 0 0 "$out" "open"
+# an author watch isn't listed.
+ok "list leaves out author watches" '! run list | grep -q "$id2"'
+
+# start: needs tmux; runs run-shell -b with the watch.
+: > "$LOG"
+out=$(TMUX=x run start "$c"); rc=$?
+check "start exits 0" 0 $rc "$out"
+ok "start runs run-shell -b watch" 'grep -q "run-shell -b .*watch $c" "$LOG"'
+# A # in a value reaches run-shell doubled, so tmux expands no format in it.
+mkdir -p "$tmp/st#T"; : > "$LOG"
+hc=$(XDG_STATE_HOME="$tmp/st#T" run create --pane %3 --pid 1 --name o-h --role author)
+XDG_STATE_HOME="$tmp/st#T" TMUX=x run start "$hc" >/dev/null
+ok "start doubles # for run-shell" 'grep -qF "st##T" "$LOG" && ! grep -q "st#T" "$LOG"'
+check "start outside tmux" 1 "$(unset TMUX; run start "$c" >/dev/null; echo $?)" ""
+
+# discard and prune.
+run discard "$c" >/dev/null
+ok "discard removes the folder" '[ ! -e "$root/$c" ]'
+touch -t 202001010000 "$root/$a"
+run prune >/dev/null
+ok "prune removes old watches" '[ ! -e "$root/$a" ]'
+ok "prune keeps new ones" '[ -e "$root/$b" ]'
+
+# the root must be a real folder.
+rm -rf "$tmp/state2"; mkdir -p "$tmp/state2/pr-workflow" "$tmp/elsewhere"; ln -s "$tmp/elsewhere" "$tmp/state2/pr-workflow/panes"
+check "a linked root is refused" 1 "$(XDG_STATE_HOME="$tmp/state2" run list >/dev/null; echo $?)" ""
+# a link in place of a file is never read.
+proc; p11=$P; echo "%11 $p11" >> "$PANES"
+id11=$(run create --pane %11 --pid "$p11" --name a-9 --role author)
+echo "$(date +%s) s" > "$tmp/fake-done"; ln -s "$tmp/fake-done" "$root/$id11/done"
+: > "$LOG"; timeout 3 "$BASH" "$pc" watch "$id11" >/dev/null
+ok "a linked done is ignored" '! grep -q kill-pane "$LOG"'
+
+# a target rewritten after create: values failing create's rules aren't printed.
+proc; p12=$P; echo "%12 $p12" >> "$PANES"
+id12=$(run create --pane %12 --pid "$p12" --name orch-x --role orchestrator --profile px)
+sed -i.bak "s/^name=.*/name=X$(printf '\033')[2J bad \"q\"/" "$root/$id12/target"
+out=$(run list --profile px)
+ok "list drops a target value that fails create's rules" 'printf "%s" "$out" | grep -q "name= " && ! printf "%s" "$out" | LC_ALL=C grep -q "[[:cntrl:]]" && ! printf "%s" "$out" | grep -q bad'
+printf '%s x\302\205y\342\200\250z\n' "$(date +%s)" > "$root/$id12/notice"
+out=$(run list --profile px)
+ok "notes keep only printable ASCII" 'printf "%s" "$out" | grep -qF "\"xyz\""'
+# a tampered profile is no "no profile": not listed under it, and supersede matches nothing by it.
+idd=$(run create --pane %13 --pid "$p12" --name orch-d --role orchestrator)
+idt=$(run create --pane %14 --pid "$p12" --name orch-t --role orchestrator --profile x)
+sed -i.bak 's/^profile=.*/profile=x;y/' "$root/$idt/target"
+ok "list without a profile leaves out a tampered one" '! run list | grep -q "$idt"'
+run supersede "$idt" >/dev/null 2>&1
+ok "supersede from a tampered target marks nothing" '[ ! -e "$root/$idd/superseded" ]'
+# a clean caller with no profile leaves another orchestrator watch with a tampered profile alone.
+ido=$(run create --pane %15 --pid "$p12" --name orch-o --role orchestrator --profile x)
+sed -i.bak 's/^profile=.*/profile=x;y/' "$root/$ido/target"
+idc=$(run create --pane %16 --pid "$p12" --name orch-c --role orchestrator)
+run supersede "$idc" >/dev/null 2>&1
+ok "supersede skips another watch whose profile fails its check" '[ ! -e "$root/$ido/superseded" ]'
+echo "pr-pane-close: $pass passed, $fail failed"
+[ "$fail" = 0 ]

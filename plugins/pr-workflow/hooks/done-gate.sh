@@ -1,0 +1,220 @@
+#!/bin/bash
+# pr-workflow DONE gate (#65): a role session's `DONE <window>` counts only once its
+# checklist passes, checked here rather than remembered by the session.
+#
+# Events (hooks.json):
+#   SessionStart       records the session's start time and folder (once per session id)
+#   Stop               when the final message's last line is `DONE <name>`: the checklist;
+#                      unticked items block the stop (once; with stop_hook_active the stop
+#                      goes through) and start the pane watch's clock (`done-unverified`);
+#                      all ticked writes `done` into the session's pane watch
+#   PreToolUse         SendMessage whose first line is `DONE <name>`: denied while an item fails
+#
+# The checklist (orchestrator: all three; author: the end step only):
+#   hand-over  a comment by the authenticated account whose first line is exactly
+#              `Orchestrator hand-over`, on the one open `PR flow batch:` tracker, made at or
+#              after this session's start
+#   end step   the plugin setting end_check (CLAUDE_PLUGIN_OPTION_END_CHECK; never a file the
+#              session can write) names a command, and it exits 0 within 60 s, run with
+#              bash -c in the folder the session started in
+#   timers     the Stop input's background_tasks and session_crons are empty, and no
+#              caffeinate or systemd-inhibit runs below a tool shell of this session (Claude
+#              Code's own keep-awake, a direct child of its process, doesn't count)
+# Pane watches are bin/pr-pane-close's folders under
+# ${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes. Bad input or a missing jq allows.
+export LC_ALL=C
+input=$(cat) || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+
+j() { printf '%s' "$input" | jq -r "$1" 2>/dev/null; }
+role=$(j 'if has("agent_id") then "" else (.agent_type // "") end') || exit 0
+case "$role" in
+  pr-workflow:pr-orchestrator|pr-orchestrator) role=orchestrator ;;
+  pr-workflow:pr-author|pr-author) role=author ;;
+  *) exit 0 ;;
+esac
+event=$(j '.hook_event_name // empty') || exit 0
+session=$(j '.session_id // empty') || exit 0
+data=${CLAUDE_PLUGIN_DATA:-}
+[ -n "$session" ] && [ -n "$data" ] || exit 0
+safe_session=$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_')
+sdir="$data/sessions"
+mkdir -p "$sdir" 2>/dev/null || exit 0
+{ [ -d "$sdir" ] && [ ! -L "$sdir" ]; } || exit 0
+sfile="$sdir/$safe_session"
+regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+put() { # FILE LINE, through a temp file in the same folder
+  local t; t=$(mktemp "$(dirname "$1")/.tmp.XXXXXX" 2>/dev/null) || return 0
+  { printf '%s\n' "$2" > "$t" && mv -f "$t" "$1"; } 2>/dev/null || rm -f "$t"
+}
+
+if [ "$event" = SessionStart ]; then
+  { [ -e "$sfile" ] || [ -L "$sfile" ]; } && exit 0
+  # Checked in jq, before command substitution drops a trailing newline.
+  cwd=$(j '(.cwd // "") | if type == "string" and (test("[[:cntrl:]]") | not) then . else "" end')
+  # Only an absolute path without control characters is recorded (the record is one line,
+  # split at a tab).
+  case "$cwd" in /*) ;; *) cwd="" ;; esac
+  case "$cwd" in *[[:cntrl:]]*) cwd="" ;; esac
+  put "$sfile" "$(date +%s)"$'\t'"$cwd"
+  find "$sdir" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
+  exit 0
+fi
+
+# The DONE line: the last non-blank line of the final message (Stop), the first line of the
+# message (SendMessage).
+done_re='^DONE [A-Za-z0-9._-]+$'
+case "$event" in
+  Stop) line=$(j '.last_assistant_message // ""' | sed 's/[[:space:]]*$//' | grep -v '^$' | tail -1) ;;
+  PreToolUse)
+    [ "$(j '.tool_name // empty')" = SendMessage ] || exit 0
+    line=$(j '.tool_input.message // ""' | head -1 | sed 's/[[:space:]]*$//') ;;
+  *) exit 0 ;;
+esac
+printf '%s' "$line" | grep -Eq "$done_re" || exit 0
+done_name=${line#DONE }
+
+# tmo SECONDS CMD...: CMD with a time limit (a non-zero exit past it); without `timeout`, a background
+# kill does the same, so a hanging check can't outlast the hook's own timeout.
+tmo() {
+  local s=$1; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; return; fi
+  "$@" & local p=$! k
+  ( trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+    sleep "$s" & sp=$!; wait "$sp"
+    kill -TERM "$p" 2>/dev/null; sleep 2; kill -KILL "$p" 2>/dev/null ) </dev/null >/dev/null 2>&1 & k=$!
+  wait "$p"; local rc=$?
+  kill "$k" 2>/dev/null; wait "$k" 2>/dev/null
+  return $rc
+}
+
+# This session's Claude Code process: the first ancestor whose command's basename is claude.
+claude_pid() {
+  local p=$$ i=0 l c
+  while [ "$i" -lt 12 ]; do
+    l=$(ps -o ppid=,comm= -p "$p" 2>/dev/null) || return 1
+    [ -n "$l" ] || return 1
+    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//'); c=${c##*/}
+    if [ "$c" = claude ] && [ "$p" != $$ ]; then echo "$p"; return 0; fi
+    p=$(printf '%s' "$l" | awk '{print $1}')
+    case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    i=$((i + 1))
+  done
+  return 1
+}
+cpid=$(claude_pid) || cpid=""
+cparent=""; [ -n "$cpid" ] && cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
+
+start="" scwd=""
+if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi
+case "$start" in ''|*[!0-9]*) start="" ;; esac
+
+items=()
+# Hand-over (orchestrator).
+if [ "$role" = orchestrator ]; then
+  repo=$(printf '%s' "${CLAUDE_PLUGIN_OPTION_TRACKER_REPO:-}" | tr -d '[:space:]')
+  if [ -z "$repo" ]; then
+    repo=$(printf '%s' "${CLAUDE_PLUGIN_OPTION_INTAKE_REPOS:-}" | cut -d, -f1 | tr -d '[:space:]')
+  fi
+  if [ -z "$start" ]; then
+    items+=("hand-over: this session's start time is unknown (it started before pr-workflow 0.17.0's hook ran), so a hand-over comment can't be dated after it")
+  elif ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' \
+       || printf '%s' "$repo" | grep -Eq '(^|/)\.{1,2}(/|$)'; then
+    items+=("hand-over: no tracker repo is configured (tracker_repo or intake_repos)")
+  else
+    login=$(tmo 20 gh api user --jq .login 2>/dev/null) || login=""
+    # gh's own exit status decides "didn't answer"; jq runs on its output afterwards.
+    if raw=$(tmo 20 gh api --paginate "repos/$repo/issues?state=open&per_page=100" 2>/dev/null); then
+      trackers=$(printf '%s' "$raw" | jq -r '.[]? | select(.pull_request == null) | select((.title // "") | startswith("PR flow batch:")) | .number' 2>/dev/null) || trackers="ERR"
+    else trackers="ERR"; fi
+    n=$(printf '%s\n' "$trackers" | grep -c '^[0-9][0-9]*$' || true)
+    if [ -z "$login" ] || [ "$trackers" = ERR ]; then
+      items+=("hand-over: GitHub didn't answer (gh api user / issues on $repo), so the hand-over comment can't be checked")
+    elif [ "$n" != 1 ]; then
+      items+=("hand-over: $n open \`PR flow batch:\` trackers in $repo (exactly one is needed)")
+    else
+      since=$(jq -nr --argjson e "$start" '$e | todate')
+      if raw=$(tmo 20 gh api --paginate "repos/$repo/issues/$trackers/comments?since=$since&per_page=100" 2>/dev/null); then
+        found=$(printf '%s' "$raw" | jq -r --arg l "$login" --argjson e "$start" \
+          '.[]? | select(.user.login == $l) | select((.created_at | fromdate) >= $e) | select(((.body // "") | split("\n")[0] | sub("\r$"; "")) == "Orchestrator hand-over") | .id' 2>/dev/null) || found="ERR"
+        [ "$found" = ERR ] || found=$(printf '%s\n' "$found" | head -1)
+      else found="ERR"; fi
+      if [ "$found" = ERR ]; then
+        items+=("hand-over: GitHub didn't answer (comments on $repo#$trackers)")
+      elif [ -z "$found" ]; then
+        items+=("hand-over: no comment headed \`Orchestrator hand-over\` by $login on $repo#$trackers since this session started")
+      fi
+    fi
+  fi
+fi
+# End step (both roles). The command comes from the owner's plugin setting, not from the
+# workspace, so a session can't choose what this hook runs.
+check=${CLAUDE_PLUGIN_OPTION_END_CHECK:-}
+case "$check" in *[![:space:]]*) ;; *) check="" ;; esac
+if [ -z "$check" ]; then
+  items+=("end step: no end check is set: the owner sets the plugin setting \`end_check\` (a command that exits 0 once the workspace's end step has run); until then no DONE passes")
+elif case "$scwd" in /*) false ;; *) true ;; esac || case "$scwd" in *[[:cntrl:]]*) true ;; *) false ;; esac || [ ! -d "$scwd" ]; then
+  items+=("end step: the folder this session started in is unknown (it started before pr-workflow 0.17.0's hook ran, or the folder is gone)")
+elif ! (cd "$scwd" && tmo 60 bash -c "$check") </dev/null >/dev/null 2>&1; then
+  items+=("end step: the end check failed (the \`end_check\` setting, run in $scwd): run the workspace's end step first")
+fi
+# Timers and keep-awake (orchestrator).
+if [ "$role" = orchestrator ]; then
+  if [ "$event" = Stop ]; then
+    nb=$(j '((.background_tasks // []) | length) + ((.session_crons // []) | length)')
+    case "$nb" in ''|*[!0-9]*) nb=0 ;; esac
+    [ "$nb" -gt 0 ] && items+=("timers: $nb background task(s) or scheduled job(s) still run in this session; stop them")
+  fi
+  if [ -n "$cpid" ]; then
+    left=$(ps -A -o pid=,ppid=,comm= 2>/dev/null | awk -v root="$cpid" '
+      { pid[NR]=$1; ppid[NR]=$2; c=$3; sub(/.*\//, "", c); comm[NR]=c }
+      END { d[root]=1; changed=1
+        while (changed) { changed=0; for (i=1; i<=NR; i++) if (d[ppid[i]] && !d[pid[i]]) { d[pid[i]]=1; changed=1 } }
+        for (i=1; i<=NR; i++) if (d[pid[i]] && ppid[i] != root && (comm[i]=="caffeinate" || comm[i]=="systemd-inhibit")) printf "%s %s\n", comm[i], pid[i] }')
+    [ -n "$left" ] && items+=("timers: keep-awake still runs below this session ($(printf '%s' "$left" | tr '\n' ' ' | sed 's/ $//')); stop it")
+  fi
+fi
+
+# The session's open pane watches: target pane = $TMUX_PANE and pid = this Claude pid.
+root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
+watches=()
+if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; then
+  for d in "$root"/w.*; do
+    [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/target" || continue
+    [ -e "$d/acked" ] || [ -e "$d/superseded" ] && continue
+    [ "$(sed -n 's/^pane=//p' "$d/target" | head -1)" = "$TMUX_PANE" ] || continue
+    wpid=$(sed -n 's/^pid=//p' "$d/target" | head -1)
+    # The pane's pid: Claude itself, or the shell tmux started it under when that shell didn't exec.
+    [ "$wpid" = "$cpid" ] || { [ -n "$cparent" ] && [ "$wpid" = "$cparent" ]; } || continue
+    watches+=("$d")
+  done
+fi
+
+list=$(printf -- '- %s\n' ${items[@]+"${items[@]}"})
+if [ ${#items[@]} -eq 0 ]; then
+  if [ "$event" = Stop ]; then
+    for d in ${watches[@]+"${watches[@]}"}; do
+      [ "$(sed -n 's/^name=//p' "$d/target" | head -1)" = "$done_name" ] && put "$d/done" "$(date +%s) $session"
+    done
+  fi
+  exit 0
+fi
+
+msg="pr-workflow DONE gate: \`DONE $done_name\` doesn't count yet; unticked:
+$list"
+if [ "$event" = PreToolUse ]; then
+  jq -nc --arg m "$msg
+Deal with these, then send DONE again." '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $m}}'
+  exit 0
+fi
+for d in ${watches[@]+"${watches[@]}"}; do
+  { [ -e "$d/done-unverified" ] || [ -L "$d/done-unverified" ]; } || put "$d/done-unverified" "$(date +%s) $(printf '%s' "$list" | tr '\n' ' ')"
+done
+if [ "$(j '.stop_hook_active // false')" = true ]; then
+  jq -nc --arg m "$msg
+The stop goes through, but this pane stays open: the pane watcher reports it to the next orchestrator after 15 minutes." '{systemMessage: $m}'
+else
+  jq -nc --arg m "$msg
+Deal with these, then end with the DONE line again." '{decision: "block", reason: $m}'
+fi
+exit 0

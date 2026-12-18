@@ -14,7 +14,7 @@ cat > "$tmp/bin/tmux" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >> "$LOG"
 case "$1" in
-  display) echo "${FAKE_SESSION:-sess}" ;;
+  display) case "$*" in *pane_id*) echo "%7 ${FAKE_PANE_PID:-4242}" ;; *) echo "${FAKE_SESSION:-sess}" ;; esac ;;
   list-windows)
     case "$*" in
       *window_name*) printf '%s\n' ${FAKE_WINDOWS:-} ;;
@@ -28,6 +28,9 @@ chmod +x "$tmp/bin/tmux"
 export PATH="$tmp/bin:$PATH" LOG="$tmp/log" PR_SESSION_WAIT=0
 # Never the real profiles or user settings (#74).
 export XDG_CONFIG_HOME="$tmp/xdg" CLAUDE_CONFIG_DIR="$tmp/claude-config"; unset PR_WORKFLOW_PROFILE
+# Never the real pane watches (#65).
+export XDG_STATE_HOME="$tmp/xdg-state"; unset TMUX_PANE
+watches="$tmp/xdg-state/pr-workflow/panes"
 echo "Workspace preamble line." > "$tmp/ws/.claude/pr-workflow/preamble.md"
 st="$tmp/state"
 I=https://github.com/o/r/issues/5
@@ -325,7 +328,7 @@ export TMUX=fake; : > "$LOG"
 out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
 check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
 launch a-w1; s=$(setting "$tmp/args-a-w1")
-check "[1] pluginConfigs = a's values + the default budget + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {context_budget_tokens:400000, profile:"a"}')"
+check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {context_budget_tokens:400000, end_check:"", profile:"a"}')"
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
@@ -349,6 +352,12 @@ out=$(pa --profile a "${pid[@]}" --window a-w2 --orchestrator a-orchestrator); r
 check "[81] profile with a budget starts" 0 $rc "$out" "started @9 a-w2"
 launch a-w2
 check "[81] the profile's budget is passed" 0 0 "$(setting "$tmp/args-a-w2" | jq -c '.pluginConfigs["pr-workflow@m"].options.context_budget_tokens')" "300000"
+# The end check (#65): optional in a profile, passed when present.
+mkprof a "$(printf '%s' "$A" | jq -c '. + {end_check:"test -f .done"}')"
+out=$(pa --profile a "${pid[@]}" --window a-w3 --orchestrator a-orchestrator); rc=$?
+check "#65 profile with an end check starts" 0 $rc "$out" "started @9 a-w3"
+launch a-w3
+check "#65 the profile's end check is passed" 0 0 "$(setting "$tmp/args-a-w3" | jq -r '.pluginConfigs["pr-workflow@m"].options.end_check')" "test -f .done"
 unset TMUX; mkprof a "$A"
 # [3] bad profiles: nothing written.
 bad() { # label expected-substring
@@ -373,6 +382,8 @@ mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong ty
 for v in '"300000"' 50000 300000.5 1e12 null; do
   mkprof z "$(printf '%s' "$A" | jq -c ".context_budget_tokens = $v")"; bad "budget $v" "context_budget_tokens must be a whole number from 100000 to below 1e12"
 done
+mkprof z "$(printf '%s' "$A" | jq -c '.end_check = 7')"; bad "end check not a string" "end_check must be a string without control characters"
+mkprof z "$(printf '%s' "$A" | jq -c '.end_check = "a\nb"')"; bad "end check with a newline" "end_check must be a string without control characters"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = 7')"; bad "repo list not a string" "intake_repos must be a string"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = "o/z1, not a repo"')"; bad "bad repo entry" "bad repo not a repo"
 mkprof z "$(printf '%s' "$A" | jq -c '.tracker_repo = "x"')"; bad "bad tracker" "bad tracker_repo x"
@@ -537,6 +548,53 @@ out=$(run --role intake --window intake-n --dir "$tmp/ws" --orchestrator o); che
 launch intake-n
 [ "$(setting "$tmp/args-intake-n")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
 check "[11] no variable in the launcher" 0 0 "$(grep -c PR_WORKFLOW_PROFILE "$(pl)")" "0"
+unset TMUX PR_SESSION_CLAUDE
+
+# Pane close-out (#65).
+nw() { ls -d "$watches"/w.* 2>/dev/null | wc -l | tr -d ' '; }
+ln -sf "$(command -v bash)" "$tmp/bin/claude"   # a fake Claude Code process named claude; pr-session runs in a shell below it, as from the Bash tool
+export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
+rm -rf "$watches"
+out=$(unset TMUX; run --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator); rc=$?
+check "#65 manual mode: no watch" 2 $rc "$(nw)" "0"
+check "#65 manual mode: no predecessor line" 0 0 "$(grep -c '^predecessor-watch:' "$(pm "$out")")" "0"
+export TMUX=fake
+: > "$LOG"
+out=$(TMUX_PANE=%3 "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
+check "#65 successor starts" 0 $rc "$out" "started @9 orchestrator-2"
+w=$(ls -d "$watches"/w.* 2>/dev/null | head -1)
+check "#65 successor: one watch" 0 0 "$(nw)" "1"
+check "#65 watch on the calling pane" 0 0 "$(cat "$w/target" 2>/dev/null)" "pane=%3"
+check "#65 watch names the predecessor" 0 0 "$(cat "$w/target" 2>/dev/null)" "name=orchestrator"
+check "#65 watch names the successor" 0 0 "$(cat "$w/target" 2>/dev/null)" "successor=orchestrator-2"
+check "#65 watch has the Claude pid" 0 0 "$(grep -c '^pid=[0-9][0-9]*$' "$w/target" 2>/dev/null)" "1"
+check "#65 first message has the watch" 0 0 "$(cat "$(plp)")" "predecessor-watch: $(basename "$w")"
+check "#65 watcher started" 0 0 "$(cat "$LOG")" "run-shell -b"
+rm -rf "$watches"
+out=$(TMUX_PANE=%3 PR_SESSION_CLAUDE_PID=none run --role orchestrator --window orchestrator-3 --dir "$tmp/ws" --orchestrator orchestrator); rc=$?
+check "#65 no Claude ancestor: starts anyway" 0 $rc "$out" "no pane watch for orchestrator"
+check "#65 no Claude ancestor: no watch" 0 0 "$(nw)" "0"
+rm -rf "$watches"
+out=$(TMUX_PANE=%3 "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
+check "#65 first orchestrator: no watch" 0 $rc "$(nw)" "0"
+: > "$LOG"
+out=$(run --role author --window a-w1 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
+w=$(ls -d "$watches"/w.* 2>/dev/null | head -1)
+check "#65 author: watch on its new pane" 0 $rc "$(cat "$w/target" 2>/dev/null)" "pane=%7"
+check "#65 author: pane pid" 0 0 "$(cat "$w/target" 2>/dev/null)" "pid=4242"
+check "#65 author: role" 0 0 "$(cat "$w/target" 2>/dev/null)" "role=author"
+check "#65 author: no predecessor line" 0 0 "$(grep -c '^predecessor-watch:' "$(plp)")" "0"
+check "#65 author: watcher started" 0 0 "$(cat "$LOG")" "watch $(basename "$w")"
+rm -rf "$watches"
+out=$(FAKE_GONE=1 run --role author --window a-w2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
+check "#65 window gone: exit 6" 6 $rc "$out" "closed"
+check "#65 window gone: watch discarded" 0 0 "$(nw)" "0"
+out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you trust?' run --role author --window a-w3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
+check "#65 trust prompt: exit 5" 5 $rc "$out" "TRUST PROMPT"
+check "#65 trust prompt: watch kept" 0 0 "$(nw)" "1"
+rm -rf "$watches"
+out=$(TMUX_PANE=%3 FAKE_WINDOWS="orchestrator-4" "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator-4 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
+check "#65 refused start: no watch" 1 $rc "$(nw)" "0"
 unset TMUX PR_SESSION_CLAUDE
 
 echo "pr-session tests: $pass passed, $fail failed"

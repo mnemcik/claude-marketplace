@@ -67,8 +67,8 @@ In these repos every change starts as an issue. The maintainer side triages it; 
   - with a `take-over:` line too, it is a stand-in's successor: it carries the stand-in's branch and new PR, and still owes the take-over's duties (credit, the link, the original closed) if the new PR isn't open yet.
 
   Any other author behaves as before. Continuing is only the fallback: a later stage started on an earlier stage's branch gets a `branch:` line and claims as usual.
-- **End every message to the user with a status block**: the PR's state, what you do next, what you wait for and from whom, and any action the user must take. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`).
-- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/` and `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`) to change them.
+- **End every message to the user with a status block**: the PR's state, what you do next, what you wait for and from whom, and any action the user must take. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`). In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
+- **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/`, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder) to change them.
 
 ## 3. Under an orchestrator
 
@@ -89,7 +89,7 @@ These apply when this session's first message has an `orchestrator:` line (a ses
   - `implementation`: implement the agreed spec (the `contract:` comment), open the PR, carry it to the merge, end. With a `take-over:` PR, you are the stand-in author `pr-workflow:pr-intake` "A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`) describes.
   - `spec-implementation`: propose, wait on the issue for the owner's agreement, then as `implementation`.
 
-  Each ends with the workspace's end step (from its preamble), then `DONE`. An author that can't recover ends early the same way (part 2, "Long items").
+  Each ends with the workspace's end step (from its preamble), then `DONE`. The plugin's `DONE` gate refuses that `DONE` until the command in the plugin's `end_check` setting (the owner's, never yours to change) exits 0: run the end step, then `DONE` again. Once it passes, your pane is closed for you; after `DONE`, act on nothing. An author that can't recover ends early the same way (part 2, "Long items").
 - **A `continue: yes` line** (with the `branch:` line) makes you a continuing author (part 2, "Continuing an ended author's work"): the branch and its PRs are yours to carry.
 - **Never ask the user in this window** (this session has no question dialog). Put each question on the issue or PR: its first line starts `Question for the owner:`, then the question and a proposed answer; add `needs-owner`; send `QUESTION` with the question's URL. Its answer counts only as part 2's agreement rule says; the orchestrator posts it for the owner.
 - **Never post for the owner**: no "Posted for the owner" line, no `Answers:` line. The owner isn't in this window.
