@@ -161,7 +161,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ack) [ $# -ge 2 ] || die "--ack needs a review id"; acks+=("$2"); shift 2 ;;
     --dry-run) dry=1; shift ;;
-    --head) [ $# -ge 2 ] || die "--head needs a sha"; want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]'); shift 2
+    --head) [ $# -ge 2 ] || die "--head needs a sha"; [ -z "$want" ] || die "--head given twice"; want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]'); shift 2
             [[ $want =~ ^[0-9a-f]{7,40}$ ]] || die "--head needs 7-40 hex characters, got '$want'" ;;
     --) shift; [ $# -le 1 ] || die "one BODY_FILE only"; [ $# = 0 ] || { [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift; } ;;
     -*) die "unknown option $1 (a BODY_FILE starting with - goes after --)" ;;

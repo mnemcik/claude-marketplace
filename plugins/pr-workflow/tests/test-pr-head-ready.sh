@@ -233,6 +233,7 @@ setup; run post o/r 5 --head abcdef1 "$tmp/body.md"; expect "--head matches" 0 "
 setup; run post o/r 5 --head ABCDEF1234 "$tmp/body.md"; expect "--head matches, upper case" 0 "posted:"
 setup; run post o/r 5 --head 1234567 "$tmp/body.md"; expect "--head differs" 1 "not 1234567"; not_posted "--head differs"
 setup; run post o/r 5 --head xyz "$tmp/body.md"; expect "--head not hex" 1 "7-40 hex"; not_posted "--head not hex"
+setup; run post o/r 5 --head 1234567 --head abcdef1 "$tmp/body.md"; expect "--head given twice" 1 "given twice"; not_posted "--head given twice"
 
 # 9. Dry run.
 setup; run post o/r 5 --dry-run "$tmp/body.md"; expect "dry run" 0 'head `abcdef1` ready: fixed'; not_posted "dry run"
