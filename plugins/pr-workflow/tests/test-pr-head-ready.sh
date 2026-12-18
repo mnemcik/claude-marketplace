@@ -104,6 +104,9 @@ setup; threads_page first "[$(thread T1 true Bot)]" false ""; run check o/r 5; e
 setup; threads_page first "[$(thread T1 false Bot null)]" false ""; run check o/r 5; expect "deleted-account reply answers" 0 "clean"
 setup; threads_page first "[$(thread T1 false User)]" false ""; run check o/r 5; expect "maintainer thread without reply open" 2 "open thread"
 
+setup; threads_page first '[{"id":"T9","isResolved":false,"comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}]' false ""
+run check o/r 5; expect "thread with no comments is open" 2 "open thread: thread T9 (no comments)"
+
 # 3. Reviews.
 setup; add_review 11 coderabbitai Bot CHANGES_REQUESTED "5 actionable comments"; run check o/r 5
 expect "un-acked review" 2 "review needs an answer: $U#pullrequestreview-11 (coderabbitai, CHANGES_REQUESTED) — pass --ack 11"
@@ -134,6 +137,8 @@ setup; add_review 11 coderabbitai Bot COMMENTED "x"; add_comment 1 me $'head `ab
 run check o/r 5; expect "marker not on the last line" 2 "pass --ack 11"
 setup; add_review 11 coderabbitai Bot COMMENTED "x"; add_comment 1 me $'some note\n<!-- pr-head-ready acked: 11 -->'
 run check o/r 5; expect "marker on a comment that isn't a head-ready line" 2 "pass --ack 11"
+setup; add_review 11 coderabbitai Bot COMMENTED "x"; add_comment 1 me $'\nhead `abc1234` ready: x\n<!-- pr-head-ready acked: 11 -->'
+run check o/r 5; expect "head-ready line not on the first line" 2 "pass --ack 11"
 setup; add_review 11 coderabbitai Bot COMMENTED "x"; add_comment 1 me $'head `abc1234` ready: x\n<!-- pr-head-ready acked: 11,x -->'
 run check o/r 5; expect "malformed marker" 2 "pass --ack 11"
 setup; add_review 11 coderabbitai Bot COMMENTED "x"; add_comment 1 me $'head `abc1234` ready: x\r\n\r\n<!-- pr-head-ready acked: 11 -->  \r\n'
@@ -144,6 +149,10 @@ setup; printf 'x\n<!-- pr-head-ready acked: 1 -->\n' > "$tmp/m.md"; run post o/r
 setup; printf 'x <!-- pr-head-ready\n' > "$tmp/m.md"; run post o/r 5 "$tmp/m.md"; expect "body with marker prefix" 1 "marker"; not_posted "marker prefix"
 setup; printf ' \n\n' > "$tmp/e.md"; run post o/r 5 "$tmp/e.md"; expect "blank body" 1 "empty"; not_posted "blank body"
 setup; run post o/r 5 "$tmp/none.md"; expect "missing body" 1 "no such file"
+setup; cp "$tmp/body.md" "$tmp/-x.md"; run post o/r 5 "$tmp/-x.md"; expect "absolute path with - inside" 0 "posted:"
+setup; (cd "$tmp" && "$hr" post o/r 5 -x.md >/dev/null 2>&1); [ $? = 1 ] && ok || no "-x.md without -- is an unknown option"
+setup; out=$(cd "$tmp" && "$hr" post o/r 5 -- -x.md 2>&1); rc=$?; expect "-- then a body starting with -" 0 "posted:"
+setup; run post o/r 5 -- "$tmp/body.md" "$tmp/body.md"; expect "two bodies after --" 1 "one BODY_FILE"
 setup; run post o/r 5; expect "no body" 1 "BODY_FILE missing"
 
 # 7. Failed reads and a closed PR.
@@ -197,6 +206,11 @@ run frob o/r 5; expect "unknown command" 1 "unknown command"
 run check o/r; expect "missing number" 1 "usage"
 run check 'o/r;x' 5; expect "bad repo" 1 "OWNER/REPO"
 run check o/r 5x; expect "bad number" 1 "NUMBER"
+run check "$(printf 'o/r\n../../x')" 5; expect "repo spanning lines" 1 "OWNER/REPO"
+run check ../.. 5; expect "dot-dot repo" 1 "OWNER/REPO"
+run check o/. 5; expect "dot repo name" 1 "OWNER/REPO"
+run check o.x/r.y 5; [ "$rc" != 1 ] || ! printf '%s' "$out" | grep -q 'OWNER/REPO' && ok || no "dotted names accepted"
+setup; printf '{"state":"open","head":{"sha":"%s\\nzz"}}' "$H" > "$FIX/repos_o_r_pulls_5.json"; run check o/r 5; expect "head spanning lines" 1 "can't read the head"
 run check o/r 5 extra; expect "check extra args" 1 "only"
 run --help; expect "help" 0 "pr-head-ready check OWNER/REPO NUMBER"
 

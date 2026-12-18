@@ -4,7 +4,7 @@
 #
 # Usage:
 #   pr-head-ready check OWNER/REPO NUMBER
-#   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] BODY_FILE
+#   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] [--] BODY_FILE
 #
 # Open items:
 # - a review thread that isn't resolved and has no comment after its first one from an account that isn't a bot
@@ -44,7 +44,7 @@ threads() {
     out=$(printf '%s' "$page" | jq -e '.data.repository.pullRequest.reviewThreads' 2>/dev/null) || return 1
     # A thread is answered if any comment after the first is by a non-bot (null author: a deleted account).
     local nodes
-    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // ""), resolved: .isResolved,
+    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), resolved: .isResolved,
         answered: ([.comments.nodes[1:][] | select(.author == null or .author.__typename != "Bot")] | length > 0),
         more: .comments.pageInfo.hasNextPage, cursor: .comments.pageInfo.endCursor}') || return 1
     while IFS= read -r t; do
@@ -76,15 +76,16 @@ load() {
   pr=$(gh api "repos/$repo/pulls/$num") || die "can't read $repo#$num"
   st=$(printf '%s' "$pr" | jq -r '.state // ""'); head=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
   [ "$st" = open ] || die "$repo#$num is not an open PR (state: ${st:-unknown})"
-  printf '%s' "$head" | grep -Eq '^[0-9a-f]{40}$' || die "can't read the head of $repo#$num"
+  [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
   local cm
   cm=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {u: (.user.login // ""), b: (.body // ""), url: .html_url}') || die "can't list the comments of $repo#$num"
-  # The acked set: ids in the marker on the last non-empty line of a "head <sha> ready" comment by this account.
+  # The acked set: ids in the marker on the last non-empty line of a comment by this account whose first line
+  # starts "head <sha> ready".
   acked=$(printf '%s' "$cm" | jq -sc --arg me "$me" '
     [ .[] | select(.u == $me)
       | (.b | gsub("\r"; "") | split("\n") | map(sub("[ \t]+$"; ""))) as $l
       | ($l | map(select(length > 0))) as $ne
-      | select(($ne | length) > 1 and ($ne[0] | test("^head `[0-9a-f]{7,40}` ready")))
+      | select(($ne | length) > 1 and ($l[0] | test("^head `[0-9a-f]{7,40}` ready")))
       | ($ne[-1] | capture("^<!-- pr-head-ready acked: (?<ids>([0-9]+(,[0-9]+)*)?) -->$")?) as $m
       | select($m != null) | . as $c
       | ($m.ids | split(",") | map(select(length > 0)))[] | {key: ., value: $c.url} ]
@@ -93,14 +94,15 @@ load() {
   thr=$(threads) || die "can't read the review threads of $repo#$num"
 }
 
-# Prints the open items, leaving out reviews whose ids are in $1 (a JSON array); returns 2 if any, else 0.
+# Prints the open items, leaving out reviews whose ids are in $1 (a JSON array); returns 2 if any, 0 if none,
+# 1 if it can't compute them.
 report() {
-  local skip=$1 n=0 line
-  while IFS= read -r line; do [ -n "$line" ] && { echo "open thread: $line"; n=$((n+1)); }; done \
-    <<< "$(printf '%s' "$thr" | jq -r '.[] | select(.open) | .url')"
-  while IFS= read -r line; do [ -n "$line" ] && { echo "review needs an answer: $line"; n=$((n+1)); }; done \
-    <<< "$(printf '%s' "$reviews" | jq -r --argjson a "$acked" --argjson s "$skip" '.[] | select((.id | in($a)) | not) | select(.id as $i | $s | index($i) | not) | "\(.url) (\(.user), \(.state)) — pass --ack \(.id)"')"
-  [ "$n" = 0 ]
+  local skip=$1 n=0 line tl rl
+  tl=$(printf '%s' "$thr" | jq -r '.[] | select(.open) | .url') || return 1
+  rl=$(printf '%s' "$reviews" | jq -r --argjson a "$acked" --argjson s "$skip" '.[] | select((.id | in($a)) | not) | select(.id as $i | $s | index($i) | not) | "\(.url) (\(.user), \(.state)) — pass --ack \(.id)"') || return 1
+  while IFS= read -r line; do [ -n "$line" ] && { echo "open thread: $line"; n=$((n+1)); }; done <<< "$tl"
+  while IFS= read -r line; do [ -n "$line" ] && { echo "review needs an answer: $line"; n=$((n+1)); }; done <<< "$rl"
+  [ "$n" = 0 ] || return 2
 }
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
@@ -112,14 +114,20 @@ case "$cmd" in
 esac
 repo=${1:-}; num=${2:-}
 [ $# -ge 2 ] && shift 2 || die "usage: pr-head-ready $cmd OWNER/REPO NUMBER …"
-printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "OWNER/REPO expected, got '$repo'"
+# Whole-string matches ([[ =~ ]], not grep, which matches line by line); no `.` or `..` as owner or name.
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "OWNER/REPO expected, got '$repo'"
+case "/$repo/" in */./*|*/../*) die "OWNER/REPO expected, got '$repo'" ;; esac
 case "$num" in ''|*[!0-9]*) die "NUMBER expected, got '$num'" ;; esac
 
 if [ "$cmd" = check ]; then
   [ $# -eq 0 ] || die "check takes OWNER/REPO NUMBER only"
   load
-  if report '[]'; then echo "clean: $repo#$num @ ${head:0:7}"; exit 0; fi
-  exit 2
+  report '[]'; rc=$?
+  case $rc in
+    0) echo "clean: $repo#$num @ ${head:0:7}"; exit 0 ;;
+    2) exit 2 ;;
+    *) die "can't compute the open items" ;;
+  esac
 fi
 
 acks=() dry=0 body=""
@@ -127,13 +135,14 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ack) [ $# -ge 2 ] || die "--ack needs a review id"; acks+=("$2"); shift 2 ;;
     --dry-run) dry=1; shift ;;
-    -*) die "unknown option $1" ;;
+    --) shift; [ $# -le 1 ] || die "one BODY_FILE only"; [ $# = 0 ] || { [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift; } ;;
+    -*) die "unknown option $1 (a BODY_FILE starting with - goes after --)" ;;
     *) [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift ;;
   esac
 done
 [ -n "$body" ] || die "BODY_FILE missing"
 [ -f "$body" ] || die "no such file: $body"
-text=$(cat "$body") || die "can't read $body"
+text=$(cat -- "$body") || die "can't read $body"
 printf '%s' "$text" | grep -q '[^[:space:]]' || die "BODY_FILE is empty"
 case "$text" in *"$MARK"*) die "BODY_FILE contains the pr-head-ready marker (the command adds it)" ;; esac
 for a in "${acks[@]+"${acks[@]}"}"; do
@@ -149,15 +158,16 @@ for a in "${acks[@]+"${acks[@]}"}"; do
   fi
   prev=$(printf '%s' "$acked" | jq -r --arg i "$a" '.[$i] // ""')
   [ -n "$prev" ] && echo "--ack $a: already acked in $prev"
-  ids=$(printf '%s' "$ids" | jq -c --arg i "$a" '. + [$i]')
+  ids=$(printf '%s' "$ids" | jq -c --arg i "$a" '. + [$i]') || die "can't record --ack $a"
 done
 out=$(report "$ids"); open=$?
+[ "$open" = 0 ] || [ "$open" = 2 ] || die "can't compute the open items"
 if [ "$bad" = 1 ] || [ "$open" != 0 ]; then
   echo "REFUSED: $repo#$num @ ${head:0:7} isn't ready to hand back:"
   [ -n "$out" ] && printf '%s\n' "$out"
   exit 2
 fi
-list=$(printf '%s' "$ids" | jq -r 'unique_by(tonumber) | sort_by(tonumber) | join(",")')
+list=$(printf '%s' "$ids" | jq -r 'unique_by(tonumber) | sort_by(tonumber) | join(",")') || die "can't build the marker"
 final=$(printf 'head `%s` ready: %s\n\n%s acked: %s -->' "${head:0:7}" "$text" "$MARK" "$list")
 if [ "$dry" = 1 ]; then echo "OK (dry run): would post on $repo#$num:"; printf '%s\n' "$final"; exit 0; fi
 url=$(jq -n --arg b "$final" '{body:$b}' | gh api --method POST "repos/$repo/issues/$num/comments" --input - --jq .html_url) || die "posting failed"

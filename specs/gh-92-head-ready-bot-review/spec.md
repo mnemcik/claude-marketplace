@@ -12,7 +12,7 @@ Line references are to `main` at `115f040` (`pr-workflow` 0.15.0).
 
 ```text
 pr-head-ready check OWNER/REPO NUMBER
-pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] BODY_FILE
+pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] [--] BODY_FILE
 ```
 
 Bash, `gh` and `jq`, in the style of `pr-owner-post`. Exit codes: **0** clean (`check`) or posted / would post
@@ -49,8 +49,8 @@ review needs an answer: <review html_url> (<login>, <state>) — pass --ack <id>
 **`post`:**
 1. BODY_FILE must exist and hold a non-whitespace character, and must not contain `<!-- pr-head-ready`; otherwise exit
    1 (`BODY_FILE contains the pr-head-ready marker`, `BODY_FILE is empty`).
-2. Each `--ack ID` must be a decimal number naming a review with a `submitted_at` and a non-blank body; otherwise exit
-   2, `--ack <id>: no such review`. One already in the acked set is accepted and noted:
+2. Each `--ack ID` must be a decimal number (otherwise exit 1, a usage error) naming a review with a `submitted_at`
+   and a non-blank body (otherwise exit 2, `--ack <id>: no such review`). One already in the acked set is accepted and noted:
    `--ack <id>: already acked in <comment url>`.
 3. Open threads and reviews needing an answer that no `--ack` names are printed as in `check`, with `REFUSED:` first;
    exit 2.
