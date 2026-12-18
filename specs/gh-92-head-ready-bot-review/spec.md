@@ -50,7 +50,7 @@ with `__typename`, no `errors` in the response); otherwise exit 1. A thread's ti
 
 **`check --line ID`** (the intake's check of one "head ready" comment): `ID` must be a decimal number (leading zeros
 ignored) naming a comment on the PR by the authenticated account whose first line starts ``head `<hex>` ready``
-(otherwise exit 1). Only reviews whose `submitted_at`, threads whose first comment's `createdAt`, and marked
+(otherwise exit 1). Only reviews whose `submitted_at`, threads whose first comment's `publishedAt` (or `createdAt`), and marked
 comments whose `created_at` is at or before that comment's `created_at` count (same second counts: the times are whole
 seconds, and counting errs toward "not ready").
 
@@ -89,8 +89,10 @@ review needs an answer: <review html_url> (<login>, <state>) — pass --ack <id>
   line" / "posts 'head `<sha>` ready'" say "with `pr-head-ready post`".
 - **`pr-intake` step 2** (`:74`): before a round on a "head ready" line by its own account (marked or not), run
   `pr-head-ready check <owner/repo> <n> --line <that comment's id>` once. Exit 2: reply on the PR `not ready:` with the lines it printed, and
-  start no round until a new "head ready" line. Exit 1: run it again on the next wake. A line by another account keeps
-  today's rule (the outside-contributor sentence).
+  start no round until a new "head ready" line. Exit 1 refusing the line itself (`no "head ready" comment by …`): reply
+  on the PR `not ready: post the line with pr-head-ready post` and start no round until a new "head ready" line (owner's
+  answer on the PR, issuecomment-7844680093). Any other exit 1: run it again on the next wake. A line by another account
+  keeps today's rule (the outside-contributor sentence).
 - **README:** the roles paragraph's author sentence says the line is posted with `pr-head-ready`; a `### pr-head-ready`
   section after `### pr-owner-post` (usage, what it checks, the marker, exit codes, the limits from the analysis); the
   test command in "Tests".
