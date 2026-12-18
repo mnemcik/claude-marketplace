@@ -544,7 +544,7 @@ unset TMUX PR_SESSION_CLAUDE
 
 # Pane close-out (#65).
 nw() { ls -d "$watches"/w.* 2>/dev/null | wc -l | tr -d ' '; }
-ln -sf "$(command -v bash)" "$tmp/bin/claude"   # a fake Claude Code ancestor named claude
+ln -sf "$(command -v bash)" "$tmp/bin/claude"   # a fake Claude Code process named claude; pr-session runs in a shell below it, as from the Bash tool
 export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
 rm -rf "$watches"
 out=$(unset TMUX; run --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator); rc=$?
@@ -552,7 +552,7 @@ check "#65 manual mode: no watch" 2 $rc "$(nw)" "0"
 check "#65 manual mode: no predecessor line" 0 0 "$(grep -c '^predecessor-watch:' "$(pm "$out")")" "0"
 export TMUX=fake
 : > "$LOG"
-out=$(TMUX_PANE=%3 "$tmp/bin/claude" "$ps" --state-dir "$st" --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
+out=$(TMUX_PANE=%3 "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator-2 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
 check "#65 successor starts" 0 $rc "$out" "started @9 orchestrator-2"
 w=$(ls -d "$watches"/w.* 2>/dev/null | head -1)
 check "#65 successor: one watch" 0 0 "$(nw)" "1"
@@ -567,7 +567,7 @@ out=$(TMUX_PANE=%3 PR_SESSION_CLAUDE_PID=none run --role orchestrator --window o
 check "#65 no Claude ancestor: starts anyway" 0 $rc "$out" "no pane watch for orchestrator"
 check "#65 no Claude ancestor: no watch" 0 0 "$(nw)" "0"
 rm -rf "$watches"
-out=$(TMUX_PANE=%3 "$tmp/bin/claude" "$ps" --state-dir "$st" --role orchestrator --window orchestrator --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
+out=$(TMUX_PANE=%3 "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
 check "#65 first orchestrator: no watch" 0 $rc "$(nw)" "0"
 : > "$LOG"
 out=$(run --role author --window a-w1 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
@@ -585,7 +585,7 @@ out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you tr
 check "#65 trust prompt: exit 5" 5 $rc "$out" "TRUST PROMPT"
 check "#65 trust prompt: watch kept" 0 0 "$(nw)" "1"
 rm -rf "$watches"
-out=$(TMUX_PANE=%3 FAKE_WINDOWS="orchestrator-4" "$tmp/bin/claude" "$ps" --state-dir "$st" --role orchestrator --window orchestrator-4 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
+out=$(TMUX_PANE=%3 FAKE_WINDOWS="orchestrator-4" "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator-4 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
 check "#65 refused start: no watch" 1 $rc "$(nw)" "0"
 unset TMUX PR_SESSION_CLAUDE
 
