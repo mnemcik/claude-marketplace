@@ -60,7 +60,7 @@ thread() {
   local cs='[]' i=0
   for t in "$@"; do
     if [ "$t" = null ]; then a=null; else a="{\"__typename\":\"$t\"}"; fi
-    cs=$(jq -c --argjson a "$a" --arg u "$U#discussion_r$id$i" '. + [{url:$u, author:$a}]' <<< "$cs"); i=$((i+1))
+    cs=$(jq -c --argjson a "$a" --arg u "$U#discussion_r$id$i" --arg at "${TAT:-2026-12-13T20:00:00Z}" '. + [{url:$u, createdAt:$at, author:$a}]' <<< "$cs"); i=$((i+1))
   done
   jq -nc --arg id "$id" --argjson r "$res" --argjson c "$cs" '{id:$id, isResolved:$r, comments:{pageInfo:{hasNextPage:false, endCursor:null}, nodes:$c}}'
 }
@@ -70,8 +70,8 @@ add_review() { # id user type state body [submitted_at|null]
     '. + [{id:$id, html_url:("'$U'#pullrequestreview-\($id)"), user:{login:$u, type:$t}, state:$s, body:$b, submitted_at:(if $sa == "null" then null else $sa end)}]' \
     "$FIX/repos_o_r_pulls_5_reviews.json" > "$FIX/x" && mv "$FIX/x" "$FIX/repos_o_r_pulls_5_reviews.json"
 }
-add_comment() { # id user body
-  jq --argjson id "$1" --arg u "$2" --arg b "$3" '. + [{id:$id, html_url:("'$U'#issuecomment-\($id)"), user:{login:$u}, body:$b}]' \
+add_comment() { # id user body [created_at]
+  jq --argjson id "$1" --arg u "$2" --arg b "$3" --arg at "${4:-2026-12-13T21:00:00Z}" '. + [{id:$id, html_url:("'$U'#issuecomment-\($id)"), user:{login:$u}, body:$b, created_at:$at}]' \
     "$FIX/repos_o_r_issues_5_comments.json" > "$FIX/x" && mv "$FIX/x" "$FIX/repos_o_r_issues_5_comments.json"
 }
 posted() { jq -r .body "$FIX/posted.json" 2>/dev/null; }
@@ -144,6 +144,28 @@ run check o/r 5; expect "malformed marker" 2 "pass --ack 11"
 setup; add_review 11 coderabbitai Bot COMMENTED "x"; add_comment 1 me $'head `abc1234` ready: x\r\n\r\n<!-- pr-head-ready acked: 11 -->  \r\n'
 run check o/r 5; expect "CRLF and trailing spaces" 0 "clean"
 
+# 5b. check --line: only reviews, threads and markers at or before that comment count.
+setup; add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
+add_review 11 coderabbitai Bot COMMENTED "early" 2026-12-13T20:00:00Z; run check o/r 5 --line 1; expect "--line: earlier review counts" 2 "pass --ack 11"
+setup; add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
+add_review 12 coderabbitai Bot COMMENTED "late" 2026-12-13T22:00:00Z; run check o/r 5 --line 1; expect "--line: later review left out" 0 "clean"
+run check o/r 5; expect "without --line the later review counts" 2 "pass --ack 12"
+add_review 13 coderabbitai Bot COMMENTED "same second" 2026-12-13T21:00:00Z; run check o/r 5 --line 1; expect "--line: same-second review counts" 2 "pass --ack 13" "pass --ack 12"
+setup; add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
+threads_page first "[$(TAT=2026-12-13T20:00:00Z thread T1 false Bot),$(TAT=2026-12-13T22:00:00Z thread T2 false Bot)]" false ""
+run check o/r 5 --line 1; expect "--line: only threads opened before" 2 "discussion_rT10" "discussion_rT20"
+setup; add_review 11 coderabbitai Bot COMMENTED "x" 2026-12-13T20:00:00Z
+add_comment 1 me $'head `abc1234` ready: x\n\n<!-- pr-head-ready acked: 11 -->' 2026-12-13T21:00:00Z
+run check o/r 5 --line 1; expect "--line: the line's own marker acks" 0 "clean"
+setup; add_review 11 coderabbitai Bot COMMENTED "x" 2026-12-13T20:00:00Z
+add_comment 1 me $'head `abc1234` ready: x' 2026-12-13T21:00:00Z
+add_comment 2 me $'head `abc1234` ready: y\n\n<!-- pr-head-ready acked: 11 -->' 2026-12-13T22:00:00Z
+run check o/r 5 --line 1; expect "--line: a later marker doesn't ack" 2 "pass --ack 11"
+run check o/r 5 --line 2; expect "--line on the later line" 0 "clean"
+setup; run check o/r 5 --line 77; expect "--line: unknown comment" 1 "no such comment"
+setup; run check o/r 5 --line x1; expect "--line: non-numeric" 1 "numeric id"
+setup; run check o/r 5 --line; expect "--line without a value" 1 "needs a comment id"
+
 # 6. BODY_FILE.
 setup; printf 'x\n<!-- pr-head-ready acked: 1 -->\n' > "$tmp/m.md"; run post o/r 5 "$tmp/m.md"; expect "body with marker" 1 "contains the pr-head-ready marker"; not_posted "body with marker"
 setup; printf 'x <!-- pr-head-ready\n' > "$tmp/m.md"; run post o/r 5 "$tmp/m.md"; expect "body with marker prefix" 1 "marker"; not_posted "marker prefix"
@@ -185,16 +207,17 @@ r405() {
   add_review 6321928078 me User COMMENTED "Maintainer review 1"
   add_review 6321958059 coderabbitai Bot CHANGES_REQUESTED "5 actionable comments inline"
   for i in 1 2 3 4 5; do add_review $((6321960000 + i)) me User COMMENTED ""; done
-  add_comment 7681164141 me $'head `06ce4c6` ready: fixed all of review 1'
+  add_comment 7681164141 me $'head `06ce4c6` ready: fixed all of review 1' 2026-12-13T21:57:43Z
 }
 r405
 n="[$(thread M1 false User User),$(thread M2 false User User),$(thread M3 false User User),$(thread M4 false User User),$(thread M5 false User User)"
 threads_page first "$n,$(thread C1 false Bot),$(thread C2 false Bot),$(thread C3 false Bot),$(thread C4 false Bot),$(thread C5 false Bot)]" false ""
+run check o/r 5 --line 7681164141; expect "#405: the intake's check of the hand-written 21:57 line" 2 "pass --ack 6321958059"
 run post o/r 5 --ack 6321928078 "$tmp/body.md"
 expect "#405 at 21:57 refused" 2 "pass --ack 6321958059"; not_posted "#405 21:57"
 [ "$(printf '%s\n' "$out" | grep -c '^open thread:')" = 5 ] && ok || no "#405 at 21:57: five open threads"
 # 22:07: the author replied on CodeRabbit's threads; intake review 2 is in; CodeRabbit confirmed on two threads.
-add_review 6322467370 me User COMMENTED "Intake review 2"
+add_review 6322467370 me User COMMENTED "Intake review 2" 2026-12-13T22:02:37Z
 threads_page first "$n,$(thread C1 false Bot User Bot),$(thread C2 false Bot User),$(thread C3 false Bot User Bot),$(thread C4 false Bot User),$(thread C5 false Bot User)]" false ""
 run post o/r 5 --ack 6321928078 "$tmp/body.md"; expect "#405 at 22:07 needs the other acks" 2 "pass --ack 6322467370"
 run post o/r 5 --ack 6321928078 --ack 6321958059 --ack 6322467370 "$tmp/body.md"; expect "#405 at 22:07 posts" 0 "posted:"

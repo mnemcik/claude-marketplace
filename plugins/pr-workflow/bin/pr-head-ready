@@ -3,7 +3,7 @@
 # with text has an answer. Part of the pr-workflow plugin (skills pr-workflow:pr-author and pr-workflow:pr-intake).
 #
 # Usage:
-#   pr-head-ready check OWNER/REPO NUMBER
+#   pr-head-ready check OWNER/REPO NUMBER [--line COMMENT_ID]
 #   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] [--] BODY_FILE
 #
 # Open items:
@@ -14,7 +14,9 @@
 #   a comment by the authenticated account whose first line starts "head `<sha>` ready". `post` writes that line;
 #   a marker anywhere else, or by another account, acks nothing.
 #
-# `check` prints each open item and exits 2, or prints "clean: …" and exits 0.
+# `check` prints each open item and exits 2, or prints "clean: …" and exits 0. With --line (the intake's check of
+# one "head ready" comment, by its id), it counts only what came at or before that comment: reviews submitted,
+# threads opened and markers posted then; later ones stay under the intake's other rules.
 # `post` refuses (exit 2, printing the open items) while any is open that no --ack names. --ack takes a review's id
 # (the number in its #pullrequestreview-<id> URL), stating the author read that review and answered its findings
 # on the PR; an id naming no submitted review with text is refused (exit 2), one already acked is accepted with a
@@ -35,7 +37,7 @@ usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 # Every review thread of the PR as {url, open} (open: unresolved and no non-bot comment after the first).
 threads() {
   local owner=${repo%%/*} name=${repo#*/} after="" page out all='[]' q qc
-  q='query($owner:String!,$name:String!,$num:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$num){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:100){pageInfo{hasNextPage endCursor} nodes{url author{__typename}}}}}}}}'
+  q='query($owner:String!,$name:String!,$num:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$num){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:100){pageInfo{hasNextPage endCursor} nodes{url createdAt author{__typename}}}}}}}}'
   qc='query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{author{__typename}}}}}}'
   while :; do
     local a=(-f query="$q" -f owner="$owner" -f name="$name" -F num="$num")
@@ -44,7 +46,7 @@ threads() {
     out=$(printf '%s' "$page" | jq -e '.data.repository.pullRequest.reviewThreads' 2>/dev/null) || return 1
     # A thread is answered if any comment after the first is by a non-bot (null author: a deleted account).
     local nodes
-    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), resolved: .isResolved,
+    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), at: (.comments.nodes[0].createdAt // ""), resolved: .isResolved,
         answered: ([.comments.nodes[1:][] | select(.author == null or .author.__typename != "Bot")] | length > 0),
         more: .comments.pageInfo.hasNextPage, cursor: .comments.pageInfo.endCursor}') || return 1
     while IFS= read -r t; do
@@ -59,7 +61,7 @@ threads() {
         ans=$(printf '%s' "$cp" | jq '[.nodes[] | select(.author == null or .author.__typename != "Bot")] | length > 0')
         more=$(printf '%s' "$cp" | jq -r .pageInfo.hasNextPage); cur=$(printf '%s' "$cp" | jq -r '.pageInfo.endCursor // ""')
       done
-      all=$(printf '%s' "$all" | jq -c --argjson t "$t" --argjson a "$ans" '. + [{url: $t.url, open: (($t.resolved | not) and ($a | not))}]') || return 1
+      all=$(printf '%s' "$all" | jq -c --argjson t "$t" --argjson a "$ans" '. + [{url: $t.url, at: $t.at, open: (($t.resolved | not) and ($a | not))}]') || return 1
     done <<< "$nodes"
     [ "$(printf '%s' "$out" | jq -r .pageInfo.hasNextPage)" = true ] || break
     after=$(printf '%s' "$out" | jq -r .pageInfo.endCursor)
@@ -78,11 +80,17 @@ load() {
   [ "$st" = open ] || die "$repo#$num is not an open PR (state: ${st:-unknown})"
   [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
   local cm
-  cm=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {u: (.user.login // ""), b: (.body // ""), url: .html_url}') || die "can't list the comments of $repo#$num"
+  cm=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {id: (.id | tostring), u: (.user.login // ""), b: (.body // ""), url: .html_url, at: .created_at}') || die "can't list the comments of $repo#$num"
   # The acked set: ids in the marker on the last non-empty line of a comment by this account whose first line
   # starts "head <sha> ready".
-  acked=$(printf '%s' "$cm" | jq -sc --arg me "$me" '
-    [ .[] | select(.u == $me)
+  # With --line, the time of that comment: later reviews, threads and markers don't count.
+  lt=""
+  if [ -n "$line_id" ]; then
+    lt=$(printf '%s' "$cm" | jq -rs --arg i "$line_id" 'map(select(.id == $i)) | .[0].at // ""') || die "can't read the comments of $repo#$num"
+    [ -n "$lt" ] || die "--line $line_id: no such comment on $repo#$num"
+  fi
+  acked=$(printf '%s' "$cm" | jq -sc --arg me "$me" --arg lt "$lt" '
+    [ .[] | select(.u == $me) | select($lt == "" or .at <= $lt)
       | (.b | gsub("\r"; "") | split("\n") | map(sub("[ \t]+$"; ""))) as $l
       | ($l | map(select(length > 0))) as $ne
       | select(($ne | length) > 1 and ($l[0] | test("^head `[0-9a-f]{7,40}` ready")))
@@ -90,7 +98,7 @@ load() {
       | select($m != null) | . as $c
       | ($m.ids | split(",") | map(select(length > 0)))[] | {key: ., value: $c.url} ]
     | reverse | from_entries') || die "can't read the markers"
-  reviews=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | select(.submitted_at != null) | select((.body // "") | test("\\S")) | {id: (.id | tostring), url: .html_url, user: (.user.login // "ghost"), state}' | jq -sc .) || die "can't list the reviews of $repo#$num"
+  reviews=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | select(.submitted_at != null) | select((.body // "") | test("\\S")) | {id: (.id | tostring), url: .html_url, user: (.user.login // "ghost"), state, at: .submitted_at}' | jq -sc .) || die "can't list the reviews of $repo#$num"
   thr=$(threads) || die "can't read the review threads of $repo#$num"
 }
 
@@ -98,14 +106,15 @@ load() {
 # 1 if it can't compute them.
 report() {
   local skip=$1 n=0 line tl rl
-  tl=$(printf '%s' "$thr" | jq -r '.[] | select(.open) | .url') || return 1
-  rl=$(printf '%s' "$reviews" | jq -r --argjson a "$acked" --argjson s "$skip" '.[] | select((.id | in($a)) | not) | select(.id as $i | $s | index($i) | not) | "\(.url) (\(.user), \(.state)) — pass --ack \(.id)"') || return 1
+  tl=$(printf '%s' "$thr" | jq -r --arg lt "$lt" '.[] | select(.open) | select($lt == "" or .at <= $lt) | .url') || return 1
+  rl=$(printf '%s' "$reviews" | jq -r --argjson a "$acked" --argjson s "$skip" --arg lt "$lt" '.[] | select($lt == "" or .at <= $lt) | select((.id | in($a)) | not) | select(.id as $i | $s | index($i) | not) | "\(.url) (\(.user), \(.state)) — pass --ack \(.id)"') || return 1
   while IFS= read -r line; do [ -n "$line" ] && { echo "open thread: $line"; n=$((n+1)); }; done <<< "$tl"
   while IFS= read -r line; do [ -n "$line" ] && { echo "review needs an answer: $line"; n=$((n+1)); }; done <<< "$rl"
   [ "$n" = 0 ] || return 2
 }
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
+line_id=""
 case "$cmd" in
   check|post) ;;
   -h|--help) usage; exit 0 ;;
@@ -120,7 +129,13 @@ case "/$repo/" in */./*|*/../*) die "OWNER/REPO expected, got '$repo'" ;; esac
 case "$num" in ''|*[!0-9]*) die "NUMBER expected, got '$num'" ;; esac
 
 if [ "$cmd" = check ]; then
-  [ $# -eq 0 ] || die "check takes OWNER/REPO NUMBER only"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --line) [ $# -ge 2 ] || die "--line needs a comment id"; line_id=$2; shift 2
+              case "$line_id" in ''|*[!0-9]*) die "--line needs a comment's numeric id, got '$line_id'" ;; esac ;;
+      *) die "check takes OWNER/REPO NUMBER [--line COMMENT_ID] only" ;;
+    esac
+  done
   load
   report '[]'; rc=$?
   case $rc in

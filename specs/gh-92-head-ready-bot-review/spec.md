@@ -4,6 +4,9 @@
 - **Analysis:** [analysis.md](analysis.md) (options, evidence from #405, limits)
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/92#issuecomment-7843099895: options A and D, no
   hook; the thread rule; review bodies acked once by REST id, recorded in a marker; `pr-workflow` 0.16.0, not breaking.
+- **Gap answered:** https://github.com/mnemcik/claude-marketplace/issues/92#issuecomment-7843575395: the intake's
+  check counts only reviews submitted, and threads opened, before the line it checks (`check --line <comment id>`);
+  later ones stay under the existing rules; `post` is unchanged.
 - **Size:** S
 
 Line references are to `main` at `115f040` (`pr-workflow` 0.15.0).
@@ -11,7 +14,7 @@ Line references are to `main` at `115f040` (`pr-workflow` 0.15.0).
 ## 1. `bin/pr-head-ready`
 
 ```text
-pr-head-ready check OWNER/REPO NUMBER
+pr-head-ready check OWNER/REPO NUMBER [--line COMMENT_ID]
 pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--dry-run] [--] BODY_FILE
 ```
 
@@ -38,6 +41,11 @@ non-whitespace character, whatever its state (dismissed included) and author, wh
 
 **Open threads:** each thread with `isResolved` false that has no comment after its first one whose author is not a
 `Bot` (a null author, a deleted account, counts as not a bot).
+
+**`check --line ID`** (the intake's check of one "head ready" comment): `ID` must be a decimal number naming a comment
+on the PR (otherwise exit 1). Only reviews whose `submitted_at`, threads whose first comment's `createdAt`, and marked
+comments whose `created_at` is at or before that comment's `created_at` count (same second counts: the times are whole
+seconds, and counting errs toward "not ready").
 
 **`check`** prints one line per finding and exits 2 if there is any, else prints `clean: <repo>#<n> @ <sha7>` and
 exits 0:
@@ -73,7 +81,7 @@ review needs an answer: <review html_url> (<login>, <state>) — pass --ack <id>
 - **`pr-author` update from the default branch** (`:44`) and **continuing author** (`:66`): "post the 'head ready'
   line" / "posts 'head `<sha>` ready'" say "with `pr-head-ready post`".
 - **`pr-intake` step 2** (`:74`): before a round on a "head ready" line by its own account (marked or not), run
-  `pr-head-ready check <owner/repo> <n>` once. Exit 2: reply on the PR `not ready:` with the lines it printed, and
+  `pr-head-ready check <owner/repo> <n> --line <that comment's id>` once. Exit 2: reply on the PR `not ready:` with the lines it printed, and
   start no round until a new "head ready" line. Exit 1: run it again on the next wake. A line by another account keeps
   today's rule (the outside-contributor sentence).
 - **README:** the roles paragraph's author sentence says the line is posted with `pr-head-ready`; a `### pr-head-ready`
