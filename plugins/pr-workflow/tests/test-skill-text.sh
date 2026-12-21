@@ -115,5 +115,31 @@ done
 grep -qF '"A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`)' "$here/skills/pr-author/SKILL.md" && ok || no "pr-author: A silent author lacks its path"
 grep -qF '"Settings", `${CLAUDE_SKILL_DIR}/../../README.md`' "$here/skills/pr-intake/SKILL.md" && ok || no "pr-intake: README Settings lacks its path"
 
+# "head ready" goes out only through pr-head-ready (#92).
+grep -q '^- \*\*Hand each head back\*\*.*only with `pr-head-ready post <owner/repo> <n> \[--ack <review id>\]… <file>`.*never with `gh pr comment`' "$pa" && ok || no "pr-author: Hand each head back does not require pr-head-ready post"
+[ "$(grep -c 'with `pr-head-ready post`' "$pa")" = 2 ] && ok || no "pr-author: the update and continuing-author head-ready lines must name pr-head-ready post"
+grep -q '^2\. \*\*The maintainer.s own correctness review.*run `pr-head-ready check <owner/repo> <n> --line <that comment.s id>` once: it counts only reviews submitted, threads opened and acks posted up to that line.*On exit 2, reply on the PR `not ready:`' "$pi" && ok || no "pr-intake step 2 does not run pr-head-ready check"
+grep -q '^2\. \*\*The maintainer.s own correctness review.*when it refuses the line itself.*reply on the PR `not ready: post the line with pr-head-ready post` and start no round' "$pi" && ok || no "pr-intake step 2: a refused line gets not ready"
+grep -q '^2\. \*\*The maintainer.s own correctness review.*keeps the rule below like a line by another account' "$pi" && no "pr-intake step 2 still lets a refused line take the outside-contributor rule" || ok
+grep -q '^### pr-head-ready$' "$here/README.md" && ok || no "README has no pr-head-ready section"
+grep -qx 'bash plugins/pr-workflow/tests/test-pr-head-ready.sh' "$here/README.md" && ok || no "README Tests lacks test-pr-head-ready.sh"
+[ -x "$here/bin/pr-head-ready" ] && ok || no "bin/pr-head-ready is not executable"
+
+# #65: the DONE gate and the pane watches.
+for t in '`pr-pane-close wait <id>` as a background task' 'run `pr-pane-close ack <id>` before cold-start step 2' 'You don'"'"'t close author windows.' '**The `DONE` gate**' 'Nothing re-arms a wait on its own.'; do
+  grep -qF "$t" "$po" && ok || no "pr-orchestrator lacks: $t"
+done
+grep -qF "If the predecessor's window is gone without the signal" "$po" && no "pr-orchestrator still has the old window-gone rule" || ok
+grep -qF 'until the command in the plugin'"'"'s `end_check` setting' "$pa" && ok || no "pr-author lacks the DONE gate"
+for f in "$pa" "$po"; do grep -qF 'end-check:' "$f" && no "$(basename "$(dirname "$f")") still names a preamble end-check line" || ok; done
+for f in "$pa" "$po"; do grep -qF 'the `DONE` line stays the very last line, the status block above it' "$f" && ok || no "$(basename "$(dirname "$f")") lacks DONE-last-line"; done
+grep -qF '**With it empty, no `DONE` passes**' "$here/README.md" && ok || no "README lacks the end_check warning"
+section "$here/README.md" "### pr-pane-close" | grep -qF 'pr-pane-close list [--profile P]' && ok || no "README lacks pr-pane-close usage"
+
+for f in "$pa" "$pi" "$po"; do grep -qF 'the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate'"'"'s session records' "$f" && ok || no "$(basename "$(dirname "$f")") never-change line lacks the watches and the gate records"; done
+grep -qF 'run `ack <id>` once the owner has decided, whatever the decision' "$po" && ok || no "pr-orchestrator: successor ack after any decision"
+grep -qF 'run `pr-pane-close ack` on your own watch' "$po" && ok || no "pr-orchestrator: predecessor acks a called-off rotation"
+grep -qF '(the id from `pr-pane-close list`, with `--profile <p>` under a profile, whose `pane=` is your `$TMUX_PANE`)' "$po" && ok || no "pr-orchestrator: own watch found by profile and pane"
+grep -qF 'If the owner calls your rotation off (you go on working; this overrides "act on nothing" when the gate refused your `DONE`)' "$po" && ok || no "pr-orchestrator: called-off step overrides act-on-nothing"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

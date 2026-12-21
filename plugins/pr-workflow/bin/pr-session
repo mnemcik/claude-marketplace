@@ -26,7 +26,7 @@
 #
 # --profile NAME runs the session on the profile ${XDG_CONFIG_HOME:-$HOME/.config}/
 # pr-workflow/profiles/NAME.json (the seven option values, optionally
-# context_budget_tokens) instead of the user-scope
+# context_budget_tokens and end_check) instead of the user-scope
 # options: they go into the settings as pluginConfigs for the plugin (its id derived
 # from this script's cache path, or --plugin-id), the session's environment gets
 # PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
@@ -40,11 +40,18 @@
 # then watches its screen for up to PR_SESSION_WAIT seconds (default 20).
 # Manual mode (no $TMUX, or --print): prints the command; starts nothing.
 #
+# Pane close-out (#65, full mode only): a successor orchestrator (--role orchestrator with
+# --orchestrator other than --window) gets a watch on the calling pane ($TMUX_PANE and the
+# caller's Claude Code pid) and a "predecessor-watch: <id>" line; an author gets a watch on
+# its new pane. On exit 0 or 5 the watch is superseded-checked and started under the tmux
+# server (bin/pr-pane-close); a failed start discards it. Old watches are pruned.
+#
 # Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
 # 2 manual mode (command printed); 5 the session stopped at a trust prompt, the start
 # folder's or an added folder's (the owner answers it in that window); 6 the window
 # closed right after start.
-# PR_SESSION_CLAUDE (tests and manual checks only) replaces the `claude` command.
+# PR_SESSION_CLAUDE (tests and manual checks only) replaces the `claude` command;
+# PR_SESSION_CLAUDE_PID=none (tests only) finds no Claude Code process above this command.
 
 set -u
 export LC_ALL=C
@@ -163,7 +170,7 @@ if [ -n "$branch" ]; then
 fi
 
 # Profiles (#74). A profile is the owner's file of the seven option values (and, optionally,
-# context_budget_tokens, #81); it reaches
+# context_budget_tokens, #81, and end_check, #65); it reaches
 # the session only through the settings JSON below, never through a workspace file.
 profiles_dir="${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles"
 user_settings="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"
@@ -232,7 +239,8 @@ check_values='
           (["author_repos","intake_repos","tracker_repo"][] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string")
         else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
-          (keys[] as $k | select((keys7 + ["context_budget_tokens"] | index($k)) == null) | "unknown key \($k)"),
+          (keys[] as $k | select((keys7 + ["context_budget_tokens","end_check"] | index($k)) == null) | "unknown key \($k)"),
+          (select(has("end_check")) | .end_check | select(type != "string" or test("[[:cntrl:]\u2028\u2029]")) | "end_check must be a string without control characters"),
           (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number from 100000 to below 1e12"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
@@ -374,7 +382,7 @@ if [ "$profiled" = 1 ]; then
     done
   done
   if [ -n "$profile" ]; then
-    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, context_budget_tokens: (.context_budget_tokens // 400000)} + {profile: $p}') \
+    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // "")} + {profile: $p}') \
       || die "can't read profile $profile"
   fi
 fi
@@ -389,6 +397,35 @@ fi
 
 # Every check is done; from here on files are written.
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
+
+# Pane close-out (#65): a watch made below is removed again unless the start succeeds.
+pc="$(cd -P "$(dirname "$0")" && pwd)/pr-pane-close"
+watch="" keep=0
+trap '[ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1' EXIT
+# claude_pid: the first ancestor of this script whose command's basename is claude.
+# PR_SESSION_CLAUDE_PID=none (tests only) skips the lookup; it can't name a pid.
+claude_pid() {
+  local p=$$ i=0 l c
+  [ "${PR_SESSION_CLAUDE_PID:-}" = none ] && return 1
+  while [ "$i" -lt 12 ]; do
+    l=$(ps -o ppid=,comm= -p "$p" 2>/dev/null) || return 1
+    [ -n "$l" ] || return 1
+    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//'); c=${c##*/}
+    if [ "$c" = claude ] && [ "$p" != $$ ]; then echo "$p"; return 0; fi
+    p=$(printf '%s' "$l" | awk '{print $1}')
+    case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    i=$((i + 1))
+  done
+  return 1
+}
+if [ "$manual" = 0 ] && [ "$role" = orchestrator ] && [ "$orch" != "$window" ]; then
+  cpid=$(claude_pid) || cpid=""
+  if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ]; then
+    watch=$(bash "$pc" create --pane "$TMUX_PANE" --pid "$cpid" --name "$orch" --role orchestrator \
+      --profile "$profile" --successor "$window") || watch=""
+  fi
+  [ -n "$watch" ] || echo "pr-session: no pane watch for $orch (no tmux pane or Claude Code process found above this command); the owner closes its window" >&2
+fi
 
 # The settings.
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
@@ -432,6 +469,7 @@ prompt="$run_dir/prompt.md"
     if [ -n "${kv#*:}" ]; then echo "${kv%%:*}: ${kv#*:}"; fi
   done
   if [ "$cont" = 1 ]; then echo "continue: yes"; fi
+  if [ -n "$watch" ]; then echo "predecessor-watch: $watch"; fi
 } > "$prompt" || die "can't write $prompt"
 
 args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
@@ -451,6 +489,20 @@ launcher="$run_dir/launcher.sh"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
   || die "tmux new-window failed"
+if [ "$role" = author ]; then
+  pinfo=$(tmux display -p -t "$wid" '#{pane_id} #{pane_pid}' 2>/dev/null) || pinfo=""
+  watch=$(bash "$pc" create --pane "${pinfo%% *}" --pid "${pinfo#* }" --name "$window" --role author \
+    --profile "$profile" 2>/dev/null) || watch=""
+  [ -n "$watch" ] || echo "pr-session: no pane watch for $window (its pane couldn't be read); the owner closes its window" >&2
+fi
+# A started session keeps its watch: superseding older ones, then the watcher.
+start_watch() {
+  keep=1
+  bash "$pc" prune >/dev/null 2>&1
+  [ -n "$watch" ] || return 0
+  bash "$pc" supersede "$watch" >/dev/null 2>&1
+  bash "$pc" start "$watch" >/dev/null 2>&1 || echo "pr-session: the pane watcher for watch $watch didn't start; the owner closes that window" >&2
+}
 
 # Watch the new window: a trust prompt (the start folder's, or an added folder's)
 # stops a session until someone answers it.
@@ -463,12 +515,13 @@ while :; do
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
-    echo "TRUST PROMPT in window $window ($wid): an added folder isn't trusted; the owner must answer it there (README \"Trust\")"; exit 5
+    start_watch; echo "TRUST PROMPT in window $window ($wid): an added folder isn't trusted; the owner must answer it there (README \"Trust\")"; exit 5
   fi
   if printf '%s\n' "$pane" | grep -q 'Quick safety check'; then
-    echo "TRUST PROMPT in window $window ($wid): the owner must answer it there (an added-folder prompt can follow)"; exit 5
+    start_watch; echo "TRUST PROMPT in window $window ($wid): the owner must answer it there (an added-folder prompt can follow)"; exit 5
   fi
   [ "$t" -ge "$wait" ] && break
   sleep 2; t=$((t+2))
 done
+start_watch
 echo "started $wid $window"
