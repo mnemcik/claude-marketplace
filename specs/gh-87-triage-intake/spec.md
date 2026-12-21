@@ -9,6 +9,8 @@
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7929498103: this spec and the plan at
   `9390521`, with the five points of
   https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7929293178 as proposed.
+- **Amended:** https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7930115326: in section 1.2 a
+  `reopened` event counts only when the owner's account did it.
 - **Size:** M. Two PRs: A in `mnemcik/claude-marketplace`, B in `mnemcik/consigliere`.
 
 Line references are to `main` at `bb07599` (`pr-workflow` 0.17.0).
@@ -29,8 +31,8 @@ Line references are to `main` at `bb07599` (`pr-workflow` 0.17.0).
 ### 1.2 What counts as this triage (`:57`, `:65`)
 
 A question, answer, triage comment or override post counts only if it is newer than the issue's last triage end: the
-later of its latest `labeled` event for `triaged` and its latest `reopened` event (with neither, everything counts). It
-was the latest `unlabeled` event for `needs-triage`. `reopened` is there because a closed duplicate never gets
+later of its latest `labeled` event for `triaged` and its latest `reopened` event by the owner's account (with neither,
+everything counts). It was the latest `unlabeled` event for `needs-triage`. `reopened` is there because a closed duplicate never gets
 `triaged`; without it, an old "close it" answer would close the reopened issue again.
 
 - **Resume** (standing triage, cut off midway): a triage comment that counts is applied without a new one:
