@@ -243,6 +243,14 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.18.0 — 2026-12-21 — (breaking) every open issue without `triaged` is waiting for triage
+
+- **Breaking:** the intake no longer reads `needs-triage`. Triage ends by adding a lasting `triaged` label, and the sweep lists every open issue without it; removing it sends an issue back. Before, only issues carrying `needs-triage` were triaged, and nothing put that label on an issue filed with `gh issue create` or in a repo without issue templates, so such an issue never reached triage and looked the same as a triaged one. ([#87](https://github.com/mnemcik/claude-marketplace/issues/87))
+- **Added in `pr-intake`:** exception (e): an outcome other than values (kept open without a priority, duplicate, not valid), or a type or priority different from one already set, always goes to the owner.
+- **Added in `pr-intake`:** the switch-over: in a repo not yet switched over the intake triages nothing until the owner has answered one question on the issues already open; the `triaged` label's description holds the state.
+- **Changed in `pr-intake` and `pr-orchestrator`:** an override posts the owner's values, then removes `triaged`; whoever creates a batch or release hold tracker adds `triaged`; the batch-tracker exclusion also checks that the owner's account opened the issue. A triage question closes with its triage: once `triaged` was added or the issue reopened by the owner's account after it, it no longer holds `needs-owner`. The intake sets `needs-owner` before it posts a question, restores it on an open question that lost it, and clears it where every question is settled. It never names a private repo or its issues in a public one.
+- **README:** a "Triage" section with the update steps.
+
 ### 0.17.0 — 2026-12-18 — (breaking) a role session's DONE is checked, and its pane closes by itself
 
 - **Breaking:** an author's or orchestrator's `DONE <window>` counts only once the new `DONE` gate passes, and the gate needs the new setting `end_check` (a profile may set it too): a command that exits 0 once the workspace's end step has run. With it empty no `DONE` passes. It is a setting, not a line in the workspace, because the gate runs it outside Claude Code's permission checks; it runs in the session's start folder, so it must not depend on that folder's contents. Sessions started before the update can't pass either (the gate has no record of their start). A rotating orchestrator could end without the workspace's end step, and its window stayed open after `DONE`. ([#65](https://github.com/mnemcik/claude-marketplace/issues/65))
