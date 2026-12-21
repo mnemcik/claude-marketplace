@@ -158,8 +158,8 @@ for t in "select(all(.labels[]; .name | ascii_downcase != \"triaged\"))" 'run it
          'set `needs-owner` on it, then post' 'An open question found without the label gets it back' 'names or quotes a private repo or its issues' \
          'on one open issue in one of the repos it covers' 'a private repo gets its own, on an issue of its own' 'a tracker in a private repo only on that repo'"'"'s own question' \
          'Before asking, look for a question by the owner'"'"'s account' 'or a type or priority different from one already set on the issue' \
-         'A description holds 100 characters at most' 'before the answer, don'"'"'t reopen it: post the same question on another open issue' \
-         'take `needs-owner` off an issue that has questions of the intake'"'"'s when all of them are closed or answered and applied' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
+         'A description holds 100 characters at most' 'before the answer, neither reopen it nor ask again: the question stands where it is, and an answer there counts' \
+         'nothing else on it waits for the owner: no other open question, marked or not' 'take `needs-owner` off an issue that has questions of the intake'"'"'s when all of them are closed or answered and applied' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
          'only after that post lands removes `triaged`, if the issue carries it' 'on an issue opened by the owner'"'"'s account' 'run the triage sweep ("Issues")'; do
   printf '%s' "$iss" | grep -qF -- "$t" && ok || no "pr-intake Issues lacks: $t"
 done

@@ -10,7 +10,7 @@
   `9390521`, with the five points of
   https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7929293178 as proposed.
 - **Amended:** https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7930115326: in section 1.2 a
-  `reopened` event counts only when the owner's account did it.
+  `reopened` event counts only when the owner's account did it (section 1.3 and criterion 11 say the same).
 - **Size:** M. Two PRs: A in `mnemcik/claude-marketplace`, B in `mnemcik/consigliere`.
 
 Line references are to `main` at `bb07599` (`pr-workflow` 0.17.0).
@@ -49,7 +49,7 @@ everything counts). It was the latest `unlabeled` event for `needs-triage`. `reo
 Asked whatever the setting says: kept open without a priority, duplicate, not valid, or a type or priority different
 from one already set. Kept open: `triaged`, no priority, the owner's answer on the issue is the record. Duplicate or not
 valid: the owner closes it, or answers "close it" and the intake closes it with a comment linking the answer; it gets no
-`triaged`, so a reopened issue is assessed again, and the old question no longer counts.
+`triaged`, so an issue the owner reopens is assessed again, and the old question no longer counts.
 
 ### 1.4 The switch-over, as a rule in `pr-intake`
 
@@ -138,7 +138,7 @@ Line 129 ("An issue that hasn't been triaged has no priority yet and isn't in th
 8. WHEN the switch-over is cut off, THEN the next session finishes it before sweeping.
 9. WHEN an account other than the owner's opens an issue titled `PR flow batch: …`, THEN it is swept.
 10. WHEN an issue is filed through a consigliere template after B, THEN it has its type and no label.
-11. WHEN an issue closed as a duplicate is reopened, THEN it is triaged afresh and its old answer isn't applied.
+11. WHEN the owner reopens an issue closed as a duplicate, THEN it is triaged afresh and its old answer isn't applied.
 12. WHEN an override was posted but not applied before the switch-over, THEN the switch-over proposes its values.
 
 Unchanged: exceptions (a)–(d), the triage comment's form, `triage-applied` and its listing, the form of an override post.
