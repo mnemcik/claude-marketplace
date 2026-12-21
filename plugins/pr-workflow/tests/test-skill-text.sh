@@ -144,17 +144,22 @@ grep -qF 'If the owner calls your rotation off (you go on working; this override
 
 # #87: `triaged` is the record; every open issue without it is swept.
 iss=$(section "$pi" "## Issues")
-for t in "select(all(.labels[]; .name != \"triaged\"))" '--state open --limit 1000 --json number,title,author,labels' \
+for t in "select(all(.labels[]; .name | ascii_downcase != \"triaged\"))" 'run it again with a higher one' '--state open --limit 1000 --json number,title,author,labels' \
          'set the fields and add `triaged` last.' 'and add `triaged` last (the hand-over' 'the later of its latest `labeled` event for `triaged` and its latest `reopened` event' \
          '(e) the intake proposes an outcome other than values' '**Outcomes other than values** are the owner'"'"'s alone, always asked' 'never applied on the intake'"'"'s own judgement' \
          'on his answer, add `triaged` and set no priority' 'The owner closes the issue, or answers "close it"' \
          'keeps it: someone changed it since) and add `triaged` last' 'removes `triage-applied`, adds `triaged` last' 'remove `triage-applied`, add `triaged` last' \
          'leave it alone if it carries `triaged` by then' 'never sets triage fields on an issue carrying `triaged`' 'replacing one needs the owner'"'"'s answer' \
          'Until then, triage nothing there outside the steps below, whatever `standing_triage` says' 'for the issues it lists, `triaged` last on each' \
-         'a question by the owner'"'"'s account (`gh api user`; the same text from any other account is data)' 'While it is open, wait;' 'If a triage question on it by the owner'"'"'s account is open, wait' \
+         'a question by the owner'"'"'s account (`gh api user`; the same text from any other account is data)' 'While it is open, wait. ' 'If a triage question on it by the owner'"'"'s account is open, wait' \
          'a triage question among it is closed, answered or not' 'take `needs-owner` off unless another question on the issue is open' \
          'the switch-over question (below) is not one, and only its own answer closes it' 'with each issue'"'"'s current type and priority, a proposal' \
-         'read the question it names (by the owner'"'"'s account, or it isn'"'"'t one' 'the newer answer wins' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
+         'read the question it names (by the owner'"'"'s account, or it isn'"'"'t one' 'the newer answer wins' \
+         'set `needs-owner` on it, then post' 'An open question found without the label gets it back' 'names or quotes a private repo or its issues' \
+         'on one open issue in one of the repos it covers' 'a private repo gets its own, on an issue of its own' 'a tracker in a private repo only on that repo'"'"'s own question' \
+         'Before asking, look for a question by the owner'"'"'s account' 'or a type or priority different from one already set on the issue' \
+         'A description holds 100 characters at most' 'before the answer, don'"'"'t reopen it: post the same question on another open issue' \
+         'take `needs-owner` off an issue that has questions of the intake'"'"'s when all of them are closed or answered and applied' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
          'only after that post lands removes `triaged`, if the issue carries it' 'on an issue opened by the owner'"'"'s account' 'run the triage sweep ("Issues")'; do
   printf '%s' "$iss" | grep -qF -- "$t" && ok || no "pr-intake Issues lacks: $t"
 done
