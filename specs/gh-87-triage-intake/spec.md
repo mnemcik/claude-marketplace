@@ -3,9 +3,12 @@
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/87
 - **Analysis:** [analysis.md](analysis.md). It recommended keeping `needs-triage` as a second way in; the owner decided
   otherwise (below), so its text on `needs-triage` is superseded.
-- **Agreed so far:** https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7843367757: decisions 1 and
+- **Agreed first:** https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7843367757: decisions 1 and
   3–7 as proposed; decision 2 changed: `needs-triage` does not stay, an open issue without `triaged` is waiting for
   triage, new or sent back.
+- **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7929498103: this spec and the plan at
+  `9390521`, with the five points of
+  https://github.com/mnemcik/claude-marketplace/issues/87#issuecomment-7929293178 as proposed.
 - **Size:** M. Two PRs: A in `mnemcik/claude-marketplace`, B in `mnemcik/consigliere`.
 
 Line references are to `main` at `bb07599` (`pr-workflow` 0.17.0).
