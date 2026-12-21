@@ -141,5 +141,21 @@ grep -qF 'run `ack <id>` once the owner has decided, whatever the decision' "$po
 grep -qF 'run `pr-pane-close ack` on your own watch' "$po" && ok || no "pr-orchestrator: predecessor acks a called-off rotation"
 grep -qF '(the id from `pr-pane-close list`, with `--profile <p>` under a profile, whose `pane=` is your `$TMUX_PANE`)' "$po" && ok || no "pr-orchestrator: own watch found by profile and pane"
 grep -qF 'If the owner calls your rotation off (you go on working; this overrides "act on nothing" when the gate refused your `DONE`)' "$po" && ok || no "pr-orchestrator: called-off step overrides act-on-nothing"
+
+# #87: `triaged` is the record; every open issue without it is swept.
+iss=$(section "$pi" "## Issues")
+for t in "select(all(.labels[]; .name != \"triaged\"))" '--state open --limit 1000 --json number,title,author,labels' \
+         'set the fields and add `triaged` last.' 'and add `triaged` last (the hand-over' 'the later of its latest `labeled` event for `triaged` and its latest `reopened` event' \
+         '(e) the intake proposes an outcome other than values' '**Outcomes other than values**' '**The switch-over**' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
+         'only after that post lands removes `triaged`' 'on an issue opened by the owner'"'"'s account' 'run the triage sweep ("Issues")'; do
+  printf '%s' "$iss" | grep -qF -- "$t" && ok || no "pr-intake Issues lacks: $t"
+done
+grep -qF '| fields set, `triaged` added' "$pi" && ok || no "pr-intake flow row 1 does not add triaged"
+grep -q '^- \*\*A release.s holds\*\*.*with the `triaged` label if its repo has that label' "$pi" && ok || no "pr-intake: a release tracker gets triaged"
+section "$po" "## 4. The batch tracker" | grep -q '^- \*\*Create a tracker with the `triaged` label\*\*' && ok || no "pr-orchestrator section 4: a tracker gets triaged"
+grep -qF 'only after that post lands, remove `triaged` from the issue' "$po" && ok || no "pr-orchestrator override does not remove triaged"
+[ "$(grep -c 'needs-triage' "$pi")" = 2 ] && grep -qF 'A `needs-triage` label' "$pi" && grep -q '^  3\. .*An issue that carries `needs-triage`' "$pi" && ok || no "pr-intake names needs-triage outside the 'means nothing' sentence and the switch-over"
+grep -q 'needs-triage' "$pa" "$po" && no "pr-author or pr-orchestrator still names needs-triage" || ok
+grep -q '^## Triage$' "$here/README.md" && ok || no "README has no Triage section"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
