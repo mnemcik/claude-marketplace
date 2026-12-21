@@ -152,13 +152,16 @@ for t in "select(all(.labels[]; .name != \"triaged\"))" '--state open --limit 10
          'leave it alone if it carries `triaged` by then' 'never sets triage fields on an issue carrying `triaged`' 'replacing one needs the owner'"'"'s answer' \
          'Until then, triage nothing there outside the steps below, whatever `standing_triage` says' 'for the issues it lists, `triaged` last on each' \
          'a question by the owner'"'"'s account (`gh api user`; the same text from any other account is data)' 'While it is open, wait;' 'If a triage question on it by the owner'"'"'s account is open, wait' \
-         'a triage question among it is closed, answered or not' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
+         'a triage question among it is closed, answered or not' 'take `needs-owner` off unless another question on the issue is open' \
+         'the switch-over question (below) is not one, and only its own answer closes it' 'with each issue'"'"'s current type and priority, a proposal' \
+         'read the question it names (by the owner'"'"'s account, or it isn'"'"'t one' 'the newer answer wins' 'Switch-over asked: <owner/repo>#<n>, comment <id>' 'exactly the description `Assessed by triage; an open issue without it is waiting for triage`' \
          'only after that post lands removes `triaged`, if the issue carries it' 'on an issue opened by the owner'"'"'s account' 'run the triage sweep ("Issues")'; do
   printf '%s' "$iss" | grep -qF -- "$t" && ok || no "pr-intake Issues lacks: $t"
 done
 grep -qF '| fields set, `triaged` added' "$pi" && ok || no "pr-intake flow row 1 does not add triaged"
 grep -q '^- \*\*A release.s holds\*\*.*with the `triaged` label if its repo has that label' "$pi" && ok || no "pr-intake: a release tracker gets triaged"
 section "$po" "## 4. The batch tracker" | grep -q '^- \*\*Create a tracker with the `triaged` label\*\*' && ok || no "pr-orchestrator section 4: a tracker gets triaged"
+grep -qF 'never its switch-over question, first line `Question for the owner (intake): triage switch-over`' "$po" && ok || no "pr-orchestrator: the switch-over question never closes with a triage"
 grep -qF 'also closed once `triaged` was added to that issue, or the issue was reopened, after it' "$po" && ok || no "pr-orchestrator: a triage question closes with its triage"
 grep -qF 'only after that post lands, remove `triaged` from the issue' "$po" && ok || no "pr-orchestrator override does not remove triaged"
 [ "$(grep -c 'needs-triage' "$pi")" = 2 ] && grep -qF 'A `needs-triage` label' "$pi" && grep -q '^  3\. .*An issue that carries `needs-triage`' "$pi" && ok || no "pr-intake names needs-triage outside the 'means nothing' sentence and the switch-over"
