@@ -26,13 +26,13 @@ it unindented, also where it follows a list bullet; the templates too):
 **Status words.** *Now*, *Item state* and *Waits on* take these words and no others:
 - *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, or the session is at a `dialog`), `✅ done` (*Waits on* is `none`), `⚠️ problem` (the session is `ended` or `gone` before its item is done, for an intake always; or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
 - *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, which has no author to hand it over), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them (the last merged one stays the PR shown), and `merged` only after the last; another entry's PRs don't count.
-- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`. A held release PR waits on whoever clears its first open hold, as the last hold report posted on it says when no check ran in this wake, and on the `intake` when there is no report yet.
+- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`. A release PR waits on the `intake` when no hold check ran in this wake; otherwise on whoever clears its first open hold, and with none open and all else ready, on the `owner` for the go.
 - `unknown` where it couldn't be read, `–` where a column doesn't apply.
 
 **Every block follows its template**: the same headings and fields in the same order, none added.
 - The session's first block ends its heading line with ` · pr-workflow <version>`.
 - The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
-- **Owner to do** comes first and names each thing only the owner can do, every entry under "Questions for the owner" included, the labelled ones too. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow, but only when every read behind it worked. When one failed, the heading is `**🔴 Owner to do: <count> + unknown**`, or `**⚠️ Owner to do: unknown**` with nothing known.
+- **Owner to do** comes first and names each thing only the owner can do, every entry under "Questions for the owner" included, the labelled ones too, one line per item even when several of these apply. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow, but only when every read behind it worked. When one failed, the heading is `**🔴 Owner to do: <count> + unknown**`, or `**⚠️ Owner to do: unknown**` with nothing known.
 - Any other empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
 - An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
 - Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
@@ -104,10 +104,10 @@ The bullet keeps its first words and its version sentence, and gives this templa
 - <what>: <why>
 ```
 
-- **Owner to do:** each entry of the next section, a release PR waiting for the owner's go, a merge that needs the owner's yes, and anything else only the owner can do.
+- **Owner to do:** each entry of the next section, a release PR that waits on the `owner`, a merge that needs the owner's yes, and anything else only the owner can do.
 - **Questions for the owner:** every open question in the intake repos, whoever asked it: a marked one, or one this intake asked without the mark, by the URL of the comment that asks it, the switch-over question and those on draft advisories included; then each `needs-owner` item with no such question.
 - **PRs:** one row per open PR in the intake repos, and per PR merged or closed since the last full block.
-- **Release holds:** each open release PR, with `no holds recorded`, `no open holds`, or `held for` and the open holds as links (a checklist hold: `<count> checklist items` and the hold report's URL); `not checked this wake` and the last hold report's URL instead of a result and time when no check ran in this wake.
+- **Release holds:** each open release PR, with `no holds recorded`, `no open holds`, or `held for` and the open holds as links (a checklist hold: `<count> checklist items` and the hold report's URL); `not checked this wake` instead of a result and time when no check ran in this wake.
 - **Applied without the owner:** as "Issues" says without an orchestrator; under one, the single line `listed by the orchestrator`.
 - **The last block before the session ends** (a rotation included) adds this section at its end, without its last line when no fresh session should start:
 
