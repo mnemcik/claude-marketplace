@@ -50,6 +50,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## analysis
 
+### 0.6.0 — 2026-12-22 — the related issues come first
+
+- **Added:** step 1 searches for related issues before it validates the item: all titles of open and recently closed issues in every repo the item touches, a text search of all issues, and the links between them. Every issue that has something in common with the item is included without asking the owner: the options are weighed against it, and the analysis says what happens to it. An analysis once passed five review rounds without naming the issue closest to it. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
+- **Added:** the template's **Related issues** section and an optional `covers:` field. The search record names no tracker the document's readers can't see.
+- **Changed:** an analysis that solves another issue too, or settles a question that issue leaves open, is a full one. The skill still posts nothing.
+
 ### 0.5.0 — 2026-12-01 — acceptance criteria, change size, the item's folder (breaking)
 
 - **Changed (breaking):** an item that changes a repo (an issue in its tracker, or an item the owner says changes it) gets its `analysis.md` in `specs/<tracker>-<id>-<slug>/` on the item's branch, in a checkout of that repo, at either depth and in a cg workspace too (was: the workspace project or `docs/analysis/`). Prefixes `gh`, `fj`, or a Jira item's lower-cased key. It is written for that repo's readers (repo and public evidence; private context that matters becomes a question to the owner), and a private-context check runs on the draft's current content and is reported with its content hash. The skill writes the file and never commits or pushes it.
@@ -90,6 +96,13 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ---
 
 ## verified-analysis
+
+### 0.3.0 — 2026-12-22 — related issues are reviewed, shown and linked
+
+- **Added:** a **Related issues** review lens in every round. The reviewer gets the saved issue lists, and a missed issue that would change the scope or the design is at least a should-fix. A short review can't be skipped when related issues were found. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
+- **Added:** the related issues are presented before the recommendation and the decisions.
+- **Added:** once the owner has agreed the decisions, each included issue they affect gets a comment, and the item and every included issue are linked, without a separate question.
+- **Requires:** `analysis` 0.6.0 or newer. Update `analysis` to 0.6.0 too (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`): updating a plugin doesn't upgrade a dependency that is already installed.
 
 ### 0.2.0 — 2026-12-01 — criteria lens, publishing, the not-valid path
 
@@ -242,6 +255,10 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ---
 
 ## pr-workflow
+
+### 0.20.0 — 2026-12-22 — an author finds the related issues first
+
+- **Added in `pr-author`:** before the owner is asked to agree, the analysis or the proposed agreement includes every related issue, open and closed, in every repo the item touches, and says what happens to each. After the agreement, the affected issues get a comment and the related ones are linked, by the next author if the one who asked has ended. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
 
 ### 0.19.0 — 2026-12-22 — the status blocks have a fixed template
 

@@ -10,7 +10,7 @@ Turns one backlog item into a **reviewed, decision-ready analysis**: the draft f
 
 It holds only how the two parts work together: the order, the hand-off between them, the coverage record and the outcomes. How to analyse lives in `analysis`; how to review lives in `independent-review`.
 
-**It stops for the owner's decision and never starts implementing.** No code edits, no issue comments, no tickets, no commits or pushes, unless the owner asks for them (for a repo item's analysis and a not-valid item: the lines in the decision table, step 3).
+**It stops for the owner's decision and never starts implementing.** No code edits, no issue comments, no tickets, no commits or pushes, unless the owner asks for them (for a repo item's analysis and a not-valid item: the lines in the decision table, step 3). The one exception: once the owner has agreed the decisions, the related issues get their comments and links without a separate question (step 5).
 
 ## Arguments
 
@@ -18,13 +18,14 @@ It holds only how the two parts work together: the order, the hand-off between t
 
 ## Dependencies
 
-The plugin declares both parts as dependencies (`analysis` 0.5.0 or newer, and `independent-review`), so installing it installs them. Before doing anything, check that both skills are available in this session (`analysis:analysis` and `independent-review:independent-review`). If either is missing, stop and say which one; never fall back to analysing or reviewing without it.
+The plugin declares both parts as dependencies (`analysis` 0.6.0 or newer, and `independent-review`), so installing it installs them. Before doing anything, check that both skills are available in this session (`analysis:analysis` and `independent-review:independent-review`). If either is missing, stop and say which one; never fall back to analysing or reviewing without it.
 
 ## Step 1 — Analysis
 
 Run the `analysis` skill (Skill tool, `analysis:analysis`) on the item. It settles the workspace, the depth (Short or Full) and the output location, asks the framing questions it needs, and ends at **ready for review** with:
 - the draft's path (the analysis document for Full or a repo item, the scratch file for Short) and its content hash;
 - the draft verdict, the validity verdict, the change size and the open decisions;
+- the included related issues and what happens to each, any search not done or only partly done, and the path of the saved lists and issue texts;
 - for a repo item, the private-context check's result on that hash.
 
 Use those as the input to step 2. The depth rules in `analysis` apply throughout. If the analysis has to move up to Full during the review (a second open decision or a load-bearing assumption appears): a repo item's `analysis.md` is expanded in place to the full form and the review continues on it with the next delta round, at the first-round word cap (most of the file is new). Any other item: write the analysis document from the `analysis` skill's template (`templates/analysis.md` in its skill directory) at the location `analysis` gives for a full analysis, with `verdict: pending review`, and continue the review on the document as the next round: pass that round number, the scratch file's last reviewed content hash and snapshot as the previous version, and the earlier findings, so the reviewer checks them against the document. Ask for the first-round word cap for this round: nearly the whole document is new.
@@ -34,7 +35,7 @@ Use those as the input to step 2. The depth rules in `analysis` apply throughout
 A **blocking gate** before step 3, at both depths.
 
 **Skipping it:**
-- **Short depth only:** when the item is really straightforward (one obvious answer, follows an existing pattern, trivially reversible). The coverage line then says `no independent review: <why>`. **Never for a not-valid draft.**
+- **Short depth only:** when the item is really straightforward (one obvious answer, follows an existing pattern, trivially reversible). The coverage line then says `no independent review: <why>`. **Never for a not-valid draft**, and never when the search for related issues found one to include, or wasn't done or only partly done.
 
 A **not-valid draft** (validity verdict "not valid") is reviewed too, before anything is published or closed, scoped to the validity question and its evidence.
 
@@ -42,25 +43,28 @@ A **not-valid draft** (validity verdict "not valid") is reviewed too, before any
    - the target: the draft's path from step 1 (the analysis document, or the Short depth's scratch file);
    - `caller mode: verified-analysis skill`;
    - the kind: `analysis`, and the lenses: builder check, claim check, missed option, hidden constraints, governing rules, and the extra lens **Acceptance criteria**: *"Every criterion is testable (a WHEN that can be set up, a THEN that can be observed), and together they cover the item: each behaviour the item asks for has a criterion, and for a bug the unchanged behaviour is named. Also: the change size fits the criteria."*;
-   - a not-valid draft: scoped to the validity question and its evidence (lenses: claim check, governing rules);
-   - its sources: the files and URLs the analysis cites;
+   - in every round, at both depths, the extra lens **Related issues**: *"The analysis says where and how it searched for related issues, and that covers every repo the item touches. Read the saved issue lists yourself: is an issue missing that touches the same behaviour? Is it right what each included issue has in common with the item? Does the recommendation fit all of them, and does the analysis say what it decides for each? A missing or incomplete search, or a missed issue that would change the scope or the design, is at least a should-fix."* Trackers the document's readers can't see are only recorded as searched, partly searched or not searched, without names: that wording is not a gap, "not searched" is;
+   - a not-valid draft: scoped to the validity question and its evidence (lenses: claim check, governing rules, Related issues without its question about the recommendation);
+   - its sources: the files and URLs the analysis cites, and the saved issue lists and issue texts (the reviewer can't query a tracker itself). For a repo item, never the ones in `not-visible/`;
    - `do not write log.md; the caller records it` (in caller mode the record is yours: sub-step 3 below);
-   - Short depth: scoped to the one decision;
+   - Short depth: scoped to the one decision and the related issues;
    - from round 2 on: **the round number, the previous version and snapshot path, and the earlier findings** to regression-check. The previous version is the content hash in the last returned coverage block. The review skill saved its snapshot at `<scratchpad>/independent-review/snapshots/<target-filename>-<hash>`; check that the file exists before passing it. Without these inputs the review treats the call as round 1, and the regression check against earlier findings is lost.
 2. **Use the returned piles as they are.** The review skill validates and sorts the findings itself: fix / owner's / rejected; builder questions: answered / minor / owner's.
 3. **Write the returned coverage block** into the analysis's `Review` section (a repo item: always its `analysis.md`, at either depth; other Short items: into the decisions record or idea Notes, outside cg into the final message, **with its content hash**, since the scratch file may not outlive the session). In cg, also add the review's line to the project's `log.md`: in caller mode, the record is yours.
 4. **Apply the fix pile** to the analysis. You are the caller and own the target. For a repo item, run the private-context check (`analysis`, "A repo item") again after each fix. **If the fix pile is empty,** there's nothing to re-review: go to step 3.
+   A related issue the review found missing is included as `analysis` step 1 says, without asking the owner; the next round checks it.
 5. **After any substantive fix, call again for the delta round**, until a round comes back `clean`. There is no round limit: don't pass one. If a round's remaining blockers and should-fixes are all in the owner's pile, there is nothing to fix: continue to step 3 with them listed.
 
 ## Step 3 — Present
 
 In this order:
 1. **The validity verdict** from the analysis.
-2. **The recommendation and the alternatives.**
-3. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.** For a valid repo item the table always carries the publish line; for a not-valid item, those of lines 1–3 that apply (below).
-4. **A coverage line:** which review ran, on what version, and what wasn't verified. Short: also the draft's line of what recon checked.
-5. **The change size** (S / M / L, or `none: not valid`) with its line of why, and whether it confirms or changes an existing estimate.
-6. **A verdict:** proceed / needs clarification / don't proceed. Write it into the document's `verdict` field and `Verdict` section (Full, or a repo item at either depth), replacing `pending review`.
+2. **The related issues:** which are included, what they have in common with the item, and what happens to each, including what is decided for it. Say "none found" too, and name any search not done or only partly done.
+3. **The recommendation and the alternatives.**
+4. **Every open decision**, in a table (decision, recommended answer, status). **Approval covers only what is listed.** For a valid repo item the table always carries the publish line; for a not-valid item, those of lines 1–3 that apply (below).
+5. **A coverage line:** which review ran, on what version, and what wasn't verified. Short: also the draft's line of what recon checked.
+6. **The change size** (S / M / L, or `none: not valid`) with its line of why, and whether it confirms or changes an existing estimate.
+7. **A verdict:** proceed / needs clarification / don't proceed. Write it into the document's `verdict` field and `Verdict` section (Full, or a repo item at either depth), replacing `pending review`.
 
 **These force "needs clarification":**
 - any assumption that could flip the recommendation, until it's verified (checking it is a prerequisite, not a follow-up);
@@ -93,6 +97,15 @@ For a full analysis, give a short summary and the document's path; don't paste t
 - **Publish a repo item's analysis:** write the recorded answers and the verdict into `analysis.md` (the coverage blocks are already there, step 2) → run the private-context check on that content → commit `analysis.md` and push the item's branch. Report the push with `Private-context check: passed at <final content hash>`. Publishing needs a passed check on the current content hash; if a later change touches the document, check again before the next push.
 - **The not-valid path:** post the comment (first run the private-context check on the current content, for any item) → close the item → delete the branch. Only the agreed lines, in that order; nothing else. The analysis never merges. If line 3 is agreed and line 1 wasn't carried out, first put a copy of the analysis in the final message. In every case, before deleting the branch: remove `analysis.md` only if it is untracked (a tracked one goes with the branch; if it has uncommitted changes, ask before discarding them), and the item's `specs/<tracker>-<id>-<slug>/` folder only if it is then empty; ask if the folder holds anything else. Then either remove the worktree made for the item or switch the checkout back to the branch it was on, so the branch isn't checked out when it is deleted.
 
+**Then comment on and link the related issues** of a valid item, once the owner has agreed the decisions. No line in the table and no question: report what was posted.
+- **A comment on each included issue that a decision affects:** what was decided, what it means for that issue, and a link to where it is recorded (a published analysis by its commit, not its branch). Where nothing its readers can open was published, the comment says it in full instead. An issue no decision affects gets none; a closed one only if a decision changes its outcome.
+- **It says what the owner actually decided,** not what was recommended. If his answers leave open what applies to an issue, ask before posting there.
+- **A link between the item and every included issue.** A dependency (one can't be done before the other) uses the tracker's own link (GitHub: `gh issue edit <n> --add-blocked-by <issue>`; Jira: its issue links). For the rest, on GitHub, a mention is enough, because GitHub shows it on both issues: one comment on the item names every included issue that has no link yet. Other trackers: their "relates to" link, or a comment on both sides where they have none. An idea or project file: a line in both.
+- **A native link that is refused** becomes a mention on GitHub, or a comment on both sides elsewhere; report it.
+- **Nothing twice:** a link that exists isn't made again. A comment counts as already there only if it states the current decision; otherwise a new one says what changed.
+- **Nothing private:** run the private-context check on each comment, and never link or mention an issue where its readers can't see the other one. Report the links left out for that reason, in the session only.
+- Nothing else on those issues: no closing, no fields, no labels.
+
 Then **propose** the next step. Create it only once the owner says so:
 - **implement now** (in a new turn, under the repo's normal workflow);
 - **a project or todo items**;
@@ -104,7 +117,7 @@ A new decision found later, during implementation, goes back to the owner: stop 
 ## Never
 
 - Implement, edit code, or open a PR during the analysis.
-- Post to the source issue or ticket, close it, push or delete a branch without the owner's agreed line.
+- Post to the source issue or ticket, close it, push or delete a branch without the owner's agreed line. The comments and links on related issues (step 5) need no line, but never go out before the owner has agreed the decisions.
 - Publish anything without a passed private-context check on its current content hash.
 - Present a recommendation without the review (or a stated reason it was skipped).
 - Turn an assumption into a decision stated as fact.

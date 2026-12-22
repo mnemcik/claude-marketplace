@@ -10,6 +10,7 @@ The unreviewed part of an analysis: one backlog item turned into a draft, ready 
 
 **What it does:**
 - **Validates the item** before anything else: does the problem exist, is the expected behaviour right, is it still current, is it the right problem. A report is a claim, not evidence.
+- **Finds the related issues first** (since 0.6.0), open and closed, in every repo the item touches, and includes each one that has something in common with the item: the options are weighed against it, and the analysis says what happens to it. It doesn't ask whether to include one.
 - **Gathers evidence:** every load-bearing claim cited or tagged as an assumption with a confidence; time-sensitive external claims checked at the source.
 - **Recommends one option**, with 0–3 credible alternatives, each with its trade-off, when it's the wrong choice and its rabbit holes, plus a hidden-constraints check.
 - **Proposes acceptance criteria** for the recommended option (WHEN / THEN scenarios; for a bug also current, expected and unchanged behaviour) and a **change size** (S / M / L) with one line of why.

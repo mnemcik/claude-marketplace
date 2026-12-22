@@ -1,6 +1,6 @@
 {
   "name": "verified-analysis",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pick up one backlog item with a reviewed, decision-ready analysis: the analysis skill's draft, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner and the owner's answers recorded; a repo item's analysis is published, or a not-valid item closed, only on the owner's go. Never implements.",
   "author": {
     "name": "Matus Nemcik"
@@ -8,7 +8,7 @@
   "dependencies": [
     {
       "name": "analysis",
-      "version": ">=0.5.0"
+      "version": ">=0.6.0"
     },
     "independent-review"
   ]

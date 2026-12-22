@@ -263,5 +263,11 @@ grep -q '^- \*\*Release holds:\*\*.*waits on whoever clears its first open hold:
 grep -qF 'the coordinating side to start a fresh intake session' "$pi" && ok || no "pr-intake: Rotating no longer asks for a fresh session"
 grep -qF "Your first status block names the \`pr-workflow\` version you loaded" "$po" && ok || no "pr-orchestrator: first block names the version"
 for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` version you loaded" "$f" && ok || no "$(basename "$(dirname "$f")"): first block names the version"; done
+# Related issues before an agreement (#105).
+ri=$(awk '/^- \*\*Related issues first\.\*\*/{on=1; print; next} on && /^- /{on=0} on{print}' "$pa")
+[ -n "$ri" ] && ok || no "pr-author has no 'Related issues first' bullet"
+for t in 'in every repo the item touches' 'without asking the owner' 'what happens to it' 'comment on each included issue a decision affects' 'whichever author starts from the owner' 'never name a private tracker'; do
+  grep -qF -- "$t" <<<"$ri" && ok || no "pr-author related issues lacks: $t"
+done
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

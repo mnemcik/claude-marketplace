@@ -1,0 +1,39 @@
+#!/bin/bash
+# Offline checks of what the `verified-analysis` text says. Run: bash plugins/verified-analysis/tests/test-skill-text.sh
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+sk="$here/skills/verified-analysis/SKILL.md"; pj="$here/.claude-plugin/plugin.json"
+pass=0; fail=0
+ok() { pass=$((pass+1)); }
+no() { fail=$((fail+1)); echo "FAIL: $1"; }
+section() { awk -v h="$2" 'index($0,h)==1{on=1; next} on && /^## /{on=0} on{print}' "$1"; }
+in_text() { if grep -qF -- "$2" <<<"$1"; then ok; else no "$3"; fi; }
+
+# The dependency range and the prose name the same analysis version.
+v=$(jq -r '.dependencies[] | objects | select(.name=="analysis") | .version' "$pj")
+[ "$v" = ">=0.6.0" ] && ok || no "dependency on analysis is '$v', not >=0.6.0 (the first version with the related-issues search)"
+in_text "$(section "$sk" "## Dependencies")" "\`analysis\` ${v#>=} or newer" "Dependencies prose doesn't name analysis ${v#>=}"
+
+# Related issues (#105): handed over, reviewed, presented, then commented on and linked.
+in_text "$(section "$sk" "## Step 1")" 'the path of the saved lists and issue texts' "step 1 doesn't take over the saved lists"
+s2=$(section "$sk" "## Step 2")
+lens=$(grep -F 'extra lens **Related issues**' <<<"$s2")
+[ -n "$lens" ] && ok || no "step 2 has no Related issues lens"
+for t in 'in every round, at both depths' 'Read the saved issue lists yourself' 'is an issue missing' 'at least a should-fix'; do
+  in_text "$lens" "$t" "the lens lacks: $t"
+done
+grep -F 'a not-valid draft: scoped' <<<"$s2" | grep -qF 'Related issues' && ok || no "a not-valid draft isn't reviewed with the lens"
+in_text "$s2" 'never the ones in `not-visible/`' "the reviewer could be given trackers the readers can't see"
+grep -F '**Short depth only:**' <<<"$s2" | grep -qF 'related issues' && ok || no "a review can be skipped although related issues were found"
+s3=$(section "$sk" "## Step 3")
+n() { grep -nF -- "$1" <<<"$s3" | head -1 | cut -d: -f1; }
+a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**The recommendation and the alternatives.**'); d=$(n '**Every open decision**')
+[ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
+s5=$(section "$sk" "## Step 5")
+for t in '**Then comment on and link the related issues**' 'once the owner has agreed the decisions' 'No line in the table and no question' \
+  'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
+  in_text "$s5" "$t" "step 5 lacks: $t"
+done
+in_text "$(section "$sk" "## Never")" 'never go out before the owner has agreed the decisions' "Never doesn't bar comments before the agreement"
+echo "text tests of verified-analysis: $pass passed, $fail failed"
+[ "$fail" = 0 ]
