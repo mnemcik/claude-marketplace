@@ -67,7 +67,39 @@ In these repos every change starts as an issue. The maintainer side triages it; 
   - with a `take-over:` line too, it is a stand-in's successor: it carries the stand-in's branch and new PR, and still owes the take-over's duties (credit, the link, the original closed) if the new PR isn't open yet.
 
   Any other author behaves as before. Continuing is only the fallback: a later stage started on an earlier stage's branch gets a `branch:` line and claims as usual.
-- **End every message to the user with a status block**: the PR's state, what you do next, what you wait for and from whom, and any action the user must take. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`). In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
+- **End every message to the user with a status block**, this one, or with the one line "When" (below) gives. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`). In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
+
+```markdown
+**Status** <YYYY-MM-DD HH:MM> UTC · <item> · PR <PR, or "none">
+
+**🔴 Owner to do: <count>**
+1. <what> (<where: a URL or a window>)
+
+- **Now:** <now>
+- **Item state:** <item state>
+- **Next:** <the author's next step>
+- **Waits on:** <waits on>
+```
+
+<!-- status-words -->
+**When.** The full status block goes in the session's first and last message, and in every message where something it shows changed since the last full block (a time or an age alone is no change). Any other message ends with one line instead: `Status unchanged since <HH:MM> UTC · 🔴 Owner to do: <count>`, or `… · ✅ Owner to do: none`. That line is not a status block: a rule about the last status block means the last full one. If you can't tell what the last full block showed (after a compaction), write the full block.
+
+**Status words.** *Now*, *Item state* and *Waits on* take these words and no others:
+- *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, or the session is at a `dialog`), `✅ done` (*Waits on* is `none`), `⚠️ problem` (the session is `ended` or `gone` before the item is done, or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
+- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, which has no author to hand it over), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them (the last merged one stays the PR shown), and `merged` only after the last; another entry's PRs don't count.
+- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`. A held release PR waits on whoever clears its first open hold, and on the `intake` while its holds weren't checked in this wake.
+- `unknown` where it couldn't be read, `–` where a column doesn't apply.
+
+**Every block follows its template**: the same headings and fields in the same order, none added.
+- The session's first block ends its heading line with ` · pr-workflow <version>`.
+- The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
+- **Owner to do** comes first and names each thing only the owner can do, a question to answer included. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow.
+- Any other empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
+- An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
+- Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
+- A session its profile check stopped writes no block, only which values differ.
+<!-- /status-words -->
+
 - **Don't change these settings yourself.** The repo lists, `standing_merge` and `standing_triage` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/`, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder) to change them.
 
 ## 3. Under an orchestrator

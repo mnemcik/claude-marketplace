@@ -243,6 +243,13 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.19.0 — 2026-12-22 — the status blocks have a fixed template
+
+- **Added in the three role skills:** the status block is a literal template instead of a list of contents, with one set of state words shared by all three. "Owner to do" comes first, marked 🔴 with a count or ✅, and each window or PR row starts with a mark and its word (`🔴 owner`, `🟢 working`, `⏳ waiting`, `✅ done`, `⚠️ problem`). Before, each session worded and ordered its block its own way. ([#55](https://github.com/mnemcik/claude-marketplace/issues/55))
+- **Changed:** the full block goes only in a session's first and last message and where something it shows changed; any other message ends with one line. A failed read shows as `unknown`, never as `none`.
+- **Changed in `pr-intake`:** its block has the release holds, and its last one an "End" section saying it is safe to restart.
+- The blocks are still filled in by hand; the script that reads the state (`pr-status`) is the second part of #55.
+
 ### 0.18.0 — 2026-12-21 — (breaking) every open issue without `triaged` is waiting for triage
 
 - **Breaking:** the intake no longer reads `needs-triage`. Triage ends by adding a lasting `triaged` label, and the sweep lists every open issue without it; removing it sends an issue back. Before, only issues carrying `needs-triage` were triaged, and nothing put that label on an issue filed with `gh issue create` or in a repo without issue templates, so such an issue never reached triage and looked the same as a triaged one. ([#87](https://github.com/mnemcik/claude-marketplace/issues/87))

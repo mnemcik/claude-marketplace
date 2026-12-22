@@ -172,5 +172,84 @@ grep -qF 'only after that post lands, remove `triaged` from the issue' "$po" && 
 [ "$(grep -c 'needs-triage' "$pi")" = 2 ] && grep -qF 'A `needs-triage` label' "$pi" && grep -q '^  3\. .*An issue that carries `needs-triage`' "$pi" && ok || no "pr-intake names needs-triage outside the 'means nothing' sentence and the switch-over"
 grep -q 'needs-triage' "$pa" "$po" && no "pr-author or pr-orchestrator still names needs-triage" || ok
 grep -q '^## Triage$' "$here/README.md" && ok || no "README has no Triage section"
+# Status blocks (#55): the shared rules are the same in the three role skills, and each role's template is exactly this.
+wblock() { awk '/<!-- status-words -->/{on=1} on{print} /<!-- \/status-words -->/{on=0}' "$1"; }
+wref=$(wblock "$po")
+for f in "$pa" "$pi"; do [ -n "$wref" ] && [ "$(wblock "$f")" = "$wref" ] && ok || no "status-words block in $(basename "$(dirname "$f")") is missing or differs from pr-orchestrator's"; done
+for t in '**When.** The full status block goes in the session'"'"'s first and last message, and in every message where something it shows changed' \
+         '`Status unchanged since <HH:MM> UTC · 🔴 Owner to do: <count>`, or `… · ✅ Owner to do: none`' 'a rule about the last status block means the last full one' \
+         '`🔴 owner`' '`✅ done`' '`⚠️ problem`' '`🟢 working`' '`⏳ waiting`' \
+         '`analysis`' '`spec`' '`implementing`' '`PR open`' '`head ready`' '`merged`' '`closed`' '`stop point reached`' \
+         '`owner`, `author`, `intake`, `CI`' '`none` once the item state is' '`unknown` where it couldn'"'"'t be read' \
+         'first block ends its heading line with ` · pr-workflow <version>`'; do
+  printf '%s' "$wref" | grep -qF -- "$t" && ok || no "status-words block lacks: $t"
+done
+tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^\*\*Status\*\* /){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
+same_tmpl() { # $1 skill file, expected template on stdin
+  [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s status template differs from the agreed one"
+}
+same_tmpl "$po" <<'T'
+**Status** <YYYY-MM-DD HH:MM> UTC · batch <tracker URL, or "none yet">
+
+**🔴 Owner to do: <count>**
+1. <what> (<where: a URL or a window>)
+
+**Questions for the owner**
+- <item> <question URL> (asked <age>)
+- <item> labelled, no marked question
+
+**Windows**
+| Now | Window | Item | Stop | Session | Item state | Waits on |
+|---|---|---|---|---|---|---|
+| <now> | <window> | <item>, PR <PR> | <stop> | <session> | <item state> | <waits on> |
+
+**Applied without the owner**
+- <item>: <type>, <priority>, <size>
+
+**Couldn't read**
+- <what>: <why>
+T
+same_tmpl "$pi" <<'T'
+**Status** <YYYY-MM-DD HH:MM> UTC · intake
+
+**🔴 Owner to do: <count>**
+1. <what> (<where: a URL or a window>)
+
+**Questions for the owner**
+- <item> <question URL> (asked <age>)
+- <item> labelled, no marked question
+
+**PRs**
+| Now | Item | Item state | Waits on | Next |
+|---|---|---|---|---|
+| <now> | <PR> | <item state> | <waits on> | <the intake's next step> |
+
+**Release holds**
+- <release PR> @ <sha7>: <result> (checked <HH:MM> UTC)
+
+**Applied without the owner**
+- <item>: <type>, <priority>, <size>
+
+**Couldn't read**
+- <what>: <why>
+T
+same_tmpl "$pa" <<'T'
+**Status** <YYYY-MM-DD HH:MM> UTC · <item> · PR <PR, or "none">
+
+**🔴 Owner to do: <count>**
+1. <what> (<where: a URL or a window>)
+
+- **Now:** <now>
+- **Item state:** <item state>
+- **Next:** <the author's next step>
+- **Waits on:** <waits on>
+T
+for w in 'working' 'at prompt' 'dialog' 'ended' 'gone' 'unknown'; do
+  section "$po" "## 12. Status block" | grep '^- \*\*\*Session\*\*\*' | grep -qF "\`$w\`" && ok || no "pr-orchestrator's Session words lack $w"
+done
+grep -A1 '^\*\*End\*\*$' "$pi" | grep -qx -- '- safe to restart; no watcher runs' && ok || no "pr-intake has no End section"
+grep -qF 'the coordinating side to start a fresh intake session' "$pi" && ok || no "pr-intake: Rotating no longer asks for a fresh session"
+grep -qF "Your first status block names the \`pr-workflow\` version you loaded" "$po" && ok || no "pr-orchestrator: first block names the version"
+for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` version you loaded" "$f" && ok || no "$(basename "$(dirname "$f")"): first block names the version"; done
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
