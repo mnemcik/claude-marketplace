@@ -33,7 +33,7 @@ An analysis can pass its review without anyone having looked for the issues it b
 issues", "duplicate", "recon", "verified-analysis" and the name of the skill; the links in #105 and in the issues
 found; unmerged branches here that change the two skills (none). The review of this spec added #64, #89 and consigliere#358.
 
-**Included** (they have something in common with this item):
+**Included** (work on one could change what the other should do):
 
 | Issue | What they have in common | What happens to it |
 |---|---|---|
@@ -43,10 +43,11 @@ found; unmerged branches here that change the two skills (none). The review of t
 | consigliere#260 triage doesn't say how duplicates and dependencies are recorded | The same relations, recorded at triage | Stays its own item. Decided here: how an analysis records them (section 3). Triage should use the same form |
 | #64 the PR rules' hook refuses the first issue search in each configured repo | Every analysis now searches several repos, so it meets that refusal once in each. It costs a retry and can pull a PR role into the session | Stays its own item, and is worth doing soon. Not a blocker: a refused search is retried or recorded as not done |
 | #62 the riskiest assumption is never tested | Also changes how `analysis` chooses a design (step 4) | Stays its own item. The options it asks for are then also weighed against the included issues |
+| #93 how an author's analysis decisions reach the owner under an orchestrator | The same hand-over: the author who proposes may have ended when the owner answers | Stays its own item. Decided here: the comments and links are made by whichever author starts from the agreement (section 4) |
 | consigliere#358 mechanical steps should be code | Fetching the lists is mechanical | Stays its own item; see "Options considered" |
 
-**Looked at, nothing in common that matters:** #89 (token cost of the flow; see "Limits"), #93 (how an analysis's decisions
-reach the owner), #36 (a stale example in `independent-review`, which isn't changed), #61 (review rounds that don't
+**Looked at, left out:** #89 (token cost of the flow; see "Limits"), #38 (uncommitted changes on the not-valid path, which
+this doesn't touch), #36 (a stale example in `independent-review`, which isn't changed), #61 (review rounds that don't
 converge), cg-extensions#50 (the planned extension runs the `analysis` skill, so it gets this rule). **History:** #10
 (recon named its sources and recorded them, without a reviewer check; not enough for #434), #12 (built the structure this
 extends). **The example:** consigliere#434, #261, #339, not changed by this.
@@ -71,9 +72,10 @@ A new part, **Related issues**, after Recon and before "Validate the item itself
 - **Save what was read** for the review, under `<scratchpad>/analysis/<slug>-issues/`: each list as fetched, and each
   candidate's body and comments, with those the document's readers can't see in a subfolder of their own.
 - **A refused or failed search** is retried, or recorded as not done. It never counts as "nothing found".
-- **Include every issue that has something in common** with the item: the same problem, the same behaviour, text or code,
-  or a dependency either way. The owner isn't asked about it. Included means, as far as the common part goes:
-  - its problem is part of the restated question, and recon covers it;
+- **Include every issue that has something in common** with the item: the same problem, the same behaviour, the same text
+  or code, or a dependency either way. The test: could work on one change what the other should do? A closed issue is
+  included only if its outcome still limits the design; otherwise it is named as history. The owner isn't asked about it. Included means, as far as the common part goes:
+  - the problem as restated in step 0 is updated to cover it, and recon is extended to it;
   - every option is weighed against it: a design that only works for this item says so;
   - the analysis says **what happens to it**: solved here (in the same or its own pull request), or stays its own item,
     with whatever this analysis decides for it.
@@ -84,7 +86,8 @@ A new part, **Related issues**, after Recon and before "Validate the item itself
   in one line where a reader would expect to see them. "Nothing found" is written down too.
 - **Duplicates** stay with the existing validity question ("Is it still current?"), which now has the search to answer it
   from. A duplicate takes the not-valid path, as today.
-- **Depth:** an analysis that solves another issue too, or decides something for it, is a full one.
+- **Depth:** an analysis that solves another issue too, or settles a question that issue leaves open, is a full one.
+  Weighing the options against an included issue doesn't need full depth by itself.
 - **Private trackers:** a repo item's document never names a tracker or an issue its readers can't see. The search
   record then says only "trackers not visible here: searched", "partly searched" (one refused or narrowed) or "not
   searched". If such an issue matters, the existing rule on private context applies: it becomes a question to the owner
@@ -122,14 +125,17 @@ The search runs at both depths. A short analysis records it in a few lines.
   decisions: which are included, what they have in common, and what happens to each. "None found", and any search not done
   or only partly done, are said too.
 - **Comments and links.** The decision table gets **one line** for all of it, "comment on and link the related issues",
-  naming them. It isn't a separate question: the owner answers it with the other decisions. Once agreed, step 5 (Hand-off)
-  does it after the decisions are recorded, for a valid item:
+  naming each one and, in a few words, what is decided for it, because approval covers only what is listed. It isn't a
+  separate question: the owner answers it with the other decisions. Once agreed, step 5 (Hand-off) does it for a valid
+  item, after the decisions are recorded and the analysis is published:
   - **a comment on each included issue that a decision affects:** what was decided, what it means for that issue, and a
-    link to where it is recorded. An issue no decision affects gets none;
+    link to where it is recorded (a published analysis by its commit, not its branch). Where nothing its readers can open
+    was published, the comment says it in full instead. An issue no decision affects gets none;
   - **a link between the item and every included issue.** A dependency (one can't be done before the other) uses the
     tracker's own link (GitHub: "blocked by"; Jira: its issue links). For the rest, on GitHub, a mention is enough, because GitHub then shows it on both issues: a
     comment on the item names every included issue that has no link yet. Other trackers use their own "relates to"
-    link, or a comment on both sides where they have none;
+    link, or a comment on both sides where they have none. For an idea or project file, the link is a line in both. A
+    native link that is refused becomes a mention, and the report says so;
   - a link or comment that is already there isn't made again, and closed issues get a comment only if a decision changes
     their outcome;
   - **nothing private:** the private-context check runs on each comment, and an issue is never linked or mentioned where
@@ -142,8 +148,10 @@ The search runs at both depths. A short analysis records it in a few lines.
 An author who goes straight to a proposed agreement doesn't run `analysis`, so "Start from the issue" gets the same rule
 in short: before the owner is asked to agree, the analysis, or the proposed agreement where there is no separate
 analysis, includes every issue that has something in common with the item (open and recently closed, in every repo the
-item touches), and says what they have in common and what happens to each. Once the agreement is posted, the author
-comments on the issues a decision affects and links the related ones, as `verified-analysis` does.
+item touches), and says what they have in common and what happens to each. The question to the owner carries the same
+"comment on and link the related issues" line. Once the owner has agreed it, the author does it as `verified-analysis`
+does. The author who asked may have ended by then (an `analysis` or `spec` stop), so **whichever author starts from the
+owner's answer first makes the comments and links that are still missing.**
 
 ### Unchanged
 
@@ -159,9 +167,9 @@ rest of the not-valid path, every other step and lens, `independent-review`, and
 | 3 | WHEN a tracker can't be searched, or a list was narrowed, THEN the draft says so. | text test |
 | 4 | WHEN a draft misses a related issue that would change its scope, THEN the review reports it as a should-fix or worse. | text test on the lens; replay B |
 | 5 | WHEN a reviewed analysis is presented, THEN the related issues come before the recommendation and the decisions. | text test |
-| 6 | WHEN an author proposes an agreement without a separate analysis, THEN the proposal includes the related issues, and after the agreement the author comments on the affected ones and links them. | text test on `pr-author` |
+| 6 | WHEN an author proposes an agreement without a separate analysis, THEN the proposal includes the related issues and the "comment on and link" line. WHEN the owner agreed that line and the author who asked has ended, THEN the next author makes the missing comments and links before other work. | text test on `pr-author` |
 | 7 | WHEN a repo item's search covered a tracker its readers can't see, THEN the document names neither the tracker nor its issues. | text test |
-| 8 | WHEN the owner has agreed the "comment on and link" line, THEN each affected issue has a comment with the decision and what it means there, and the item and every included issue are linked on both sides. WHEN he hasn't, THEN nothing is posted. | text test; done by hand for this item, with the links in the PR description |
+| 8 | WHEN the owner has agreed the "comment on and link" line, THEN each affected issue has a comment with the decision, what it means there and a link that opens (or the decision in full), and the item and every included issue are linked on both sides. WHEN he hasn't, THEN nothing is posted. | text test; done by hand for this item, with the links in the PR description |
 | 9 | Unchanged: every existing `pr-workflow` test passes. In `analysis` only the Depth table's last row and steps 1, 4 and 5 change; in `verified-analysis` only steps 1 to 3 and 5, "Dependencies", and the sentences on what may be posted (the introduction and "Never"). | existing tests; reading the diff |
 
 **Replays** (manual) use frozen copies of the consigliere issues, as they were before the first #434 analysis: titles,
