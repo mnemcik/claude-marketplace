@@ -10,7 +10,7 @@ Turns one backlog item into a **reviewed, decision-ready analysis**: the draft f
 
 It holds only how the two parts work together: the order, the hand-off between them, the coverage record and the outcomes. How to analyse lives in `analysis`; how to review lives in `independent-review`.
 
-**It stops for the owner's decision and never starts implementing.** No code edits, no issue comments, no tickets, no commits or pushes, unless the owner asks for them (for a repo item's analysis and a not-valid item: the lines in the decision table, step 3). The one exception: once the owner has agreed the decisions, the related issues get their comments and links without a separate question (step 5).
+**It stops for the owner's decision and never starts implementing.** No code edits, no issue comments, no tickets, no commits or pushes, unless the owner asks for them (for a repo item's analysis and a not-valid item: the lines in the decision table, step 3). The one exception: once the owner has agreed the recommendation and the decisions, the related issues get their comments and links without a separate question (step 5).
 
 ## Arguments
 
@@ -117,7 +117,7 @@ A new decision found later, during implementation, goes back to the owner: stop 
 ## Never
 
 - Implement, edit code, or open a PR during the analysis.
-- Post to the source issue or ticket, close it, push or delete a branch without the owner's agreed line. The comments and links on related issues (step 5) need no line, but never go out before the owner has agreed the decisions.
+- Post to the source issue or ticket, close it, push or delete a branch without the owner's agreed line. The comments and links on related issues (step 5) need no line, but never go out before the owner has agreed the recommendation and the decisions.
 - Publish anything without a passed private-context check on its current content hash.
 - Present a recommendation without the review (or a stated reason it was skipped).
 - Turn an assumption into a decision stated as fact.
