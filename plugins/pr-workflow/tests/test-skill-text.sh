@@ -185,12 +185,12 @@ for t in '**When.** The full status block goes in the session'"'"'s first and la
   printf '%s' "$wref" | grep -qF -- "$t" && ok || no "status-words block lacks: $t"
 done
 rules() { awk '/^<!-- status-words -->/{exit} on{print} /^- \*\*(Owner to do|Questions for the owner):/{if(!on){on=1; print}}' "$1"; }
-same_sum() { # $1 what, $2 expected cksum, text on stdin: catches an edit made in every skill at once
-  s=$(cksum | cut -d' ' -f1); [ "$s" = "$2" ] && ok || no "$1 changed (cksum $s): if that is intended and agreed, update the number here"
+same_sum() { # $1 what, $2 expected cksum, $3 text (no pipe into it: a subshell would lose the count): catches an edit made in every skill at once
+  s=$(printf '%s\n' "$3" | cksum | cut -d' ' -f1); [ "$s" = "$2" ] && ok || no "$1 changed (cksum $s): if that is intended and agreed, update the number here"
 }
-printf '%s\n' "$wref" | same_sum "the status-words block" 720369799
-rules "$po" | same_sum "pr-orchestrator's status rules" 3828666460
-rules "$pi" | same_sum "pr-intake's status rules" 2171848974
+same_sum "the status-words block" 720369799 "$wref"
+same_sum "pr-orchestrator's status rules" 3828666460 "$(rules "$po")"
+same_sum "pr-intake's status rules" 2171848974 "$(rules "$pi")"
 tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^\*\*Status\*\* /){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
 same_tmpl() { # $1 skill file, expected template on stdin
   [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s status template differs from the agreed one"
