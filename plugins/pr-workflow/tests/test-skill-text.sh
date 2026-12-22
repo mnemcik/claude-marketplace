@@ -177,7 +177,7 @@ wblock() { awk '/<!-- status-words -->/{on=1} on{print} /<!-- \/status-words -->
 wref=$(wblock "$po")
 for f in "$pa" "$pi"; do [ -n "$wref" ] && [ "$(wblock "$f")" = "$wref" ] && ok || no "status-words block in $(basename "$(dirname "$f")") is missing or differs from pr-orchestrator's"; done
 for t in '**When.** The full status block goes in the session'"'"'s first and last message, and in every message where something it shows changed' \
-         '`Status unchanged since <HH:MM> UTC · 🔴 Owner to do: <count>`, or `… · ✅ Owner to do: none`' 'a rule about the last status block means the last full one' \
+         'once this wake'"'"'s reads show no change: `Status unchanged since <HH:MM> UTC · <the "Owner to do" heading of that block>`' 'only when every read behind it worked' '`**⚠️ Owner to do: unknown**`' 'the labelled ones too' 'a rule about the last status block means the last full one' \
          '`🔴 owner`' '`✅ done`' '`⚠️ problem`' '`🟢 working`' '`⏳ waiting`' \
          '`analysis`' '`spec`' '`implementing`' '`PR open`' '`head ready`' '`merged`' '`closed`' '`stop point reached`' \
          '`owner`, `author`, `intake`, `CI`' '`none` once the item state is' '`unknown` where it couldn'"'"'t be read' \
@@ -247,7 +247,10 @@ T
 for w in 'working' 'at prompt' 'dialog' 'ended' 'gone' 'unknown'; do
   section "$po" "## 12. Status block" | grep '^- \*\*\*Session\*\*\*' | grep -qF "\`$w\`" && ok || no "pr-orchestrator's Session words lack $w"
 done
-grep -A1 '^\*\*End\*\*$' "$pi" | grep -qx -- '- safe to restart; no watcher runs' && ok || no "pr-intake has no End section"
+[ "$(awk '/^\*\*End\*\*$/{on=1} /^```$/{on=0} on{print}' "$pi")" = '**End**
+- safe to restart; no watcher runs
+- hand-overs: <PRs that got an `Intake hand-over`>
+- start a fresh intake session now' ] && ok || no "pr-intake's End section differs from the agreed one"
 grep -qF 'the coordinating side to start a fresh intake session' "$pi" && ok || no "pr-intake: Rotating no longer asks for a fresh session"
 grep -qF "Your first status block names the \`pr-workflow\` version you loaded" "$po" && ok || no "pr-orchestrator: first block names the version"
 for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` version you loaded" "$f" && ok || no "$(basename "$(dirname "$f")"): first block names the version"; done

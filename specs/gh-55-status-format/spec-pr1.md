@@ -21,18 +21,18 @@ it unindented, also where it follows a list bullet; the templates too):
 
 ````markdown
 <!-- status-words -->
-**When.** The full status block goes in the session's first and last message, and in every message where something it shows changed since the last full block (a time or an age alone is no change). Any other message ends with one line instead: `Status unchanged since <HH:MM> UTC · 🔴 Owner to do: <count>`, or `… · ✅ Owner to do: none`. That line is not a status block: a rule about the last status block means the last full one. If you can't tell what the last full block showed (after a compaction), write the full block.
+**When.** The full status block goes in the session's first and last message, and in every message where something it shows changed since the last full block (a time, an age, or a hold check not repeated in this wake is no change; a read that newly fails is one). Any other message ends with one line instead, once this wake's reads show no change: `Status unchanged since <HH:MM> UTC · <the "Owner to do" heading of that block>`. That line is not a status block: a rule about the last status block means the last full one. If you can't tell what the last full block showed (after a compaction), write the full block.
 
 **Status words.** *Now*, *Item state* and *Waits on* take these words and no others:
-- *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, or the session is at a `dialog`), `✅ done` (*Waits on* is `none`), `⚠️ problem` (the session is `ended` or `gone` before the item is done, or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
+- *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, or the session is at a `dialog`), `✅ done` (*Waits on* is `none`), `⚠️ problem` (the session is `ended` or `gone` before its item is done, for an intake always; or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
 - *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, which has no author to hand it over), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them (the last merged one stays the PR shown), and `merged` only after the last; another entry's PRs don't count.
-- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`. A held release PR waits on whoever clears its first open hold, and on the `intake` while its holds weren't checked in this wake.
+- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`. A held release PR waits on whoever clears its first open hold, as the last hold report posted on it says when no check ran in this wake, and on the `intake` when there is no report yet.
 - `unknown` where it couldn't be read, `–` where a column doesn't apply.
 
 **Every block follows its template**: the same headings and fields in the same order, none added.
 - The session's first block ends its heading line with ` · pr-workflow <version>`.
 - The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
-- **Owner to do** comes first and names each thing only the owner can do, a question to answer included. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow.
+- **Owner to do** comes first and names each thing only the owner can do, every entry under "Questions for the owner" included, the labelled ones too. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow, but only when every read behind it worked. When one failed, the heading is `**🔴 Owner to do: <count> + unknown**`, or `**⚠️ Owner to do: unknown**` with nothing known.
 - Any other empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
 - An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
 - Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
@@ -67,7 +67,7 @@ gives:"*, the template, its rules, the shared block (section 1), and today's `DO
 - <what>: <why>
 ```
 
-- **Owner to do:** each open question to answer, each `dialog`, and anything else only the owner can do.
+- **Owner to do:** each entry of the next section, each `dialog`, and anything else only the owner can do.
 - **Questions for the owner:** every open marked question (section 2) of the batch, and every other open one the sweep found or a `QUESTION` named (on a draft advisory; a switch-over question whose issue is closed); then each `needs-owner` item without one.
 - **Windows:** one row per open author window of the batch, one per queue entry that isn't ticked and whose window is gone, in queue order, then one for the intake (`–` in its *Item*, *Stop*, *Item state* and *Waits on*). An entry not started has no row. `, PR <PR>` appears once this entry has a PR. In manual mode, one row per started entry that isn't ticked, and the intake.
 - ***Session***, from tmux: `working`, `at prompt`, `dialog` (a permission, trust or credential prompt), `ended` (its `DONE` is its last line, or its process is gone, with the window still open), `gone` (no window; for the intake, none runs), `unknown` (also in manual mode, and for an intake that runs outside this tmux session; in those two cases it doesn't make *Now* a `⚠️ problem`).
@@ -104,9 +104,10 @@ The bullet keeps its first words and its version sentence, and gives this templa
 - <what>: <why>
 ```
 
+- **Owner to do:** each entry of the next section, a release PR waiting for the owner's go, a merge that needs the owner's yes, and anything else only the owner can do.
 - **Questions for the owner:** every open question in the intake repos, whoever asked it: a marked one, or one this intake asked without the mark, by the URL of the comment that asks it, the switch-over question and those on draft advisories included; then each `needs-owner` item with no such question.
 - **PRs:** one row per open PR in the intake repos, and per PR merged or closed since the last full block.
-- **Release holds:** each open release PR, with `no holds recorded`, `no open holds`, or `held for` and the open holds as links (a checklist hold: `<count> checklist items` and the hold report's URL); `not checked this wake` instead of a result and time when no check ran in this wake.
+- **Release holds:** each open release PR, with `no holds recorded`, `no open holds`, or `held for` and the open holds as links (a checklist hold: `<count> checklist items` and the hold report's URL); `not checked this wake` and the last hold report's URL instead of a result and time when no check ran in this wake.
 - **Applied without the owner:** as "Issues" says without an orchestrator; under one, the single line `listed by the orchestrator`.
 - **The last block before the session ends** (a rotation included) adds this section at its end, without its last line when no fresh session should start:
 
@@ -141,11 +142,11 @@ the shared block:
 ## 5. Tests — `tests/test-skill-text.sh`
 
 1. The shared block exists in `pr-orchestrator` and is identical in the other two; it holds every *Now* mark with its
-   word, every word of decision 3's *Item state* and *Waits on* lists, the "When" rule and its one line, and the
-   version rule.
+   word, every word of decision 3's *Item state* and *Waits on* lists, the "When" rule and its one line, the
+   forms of the "Owner to do" heading, and the version rule.
 2. Each role's template is compared whole with the expected one, so a swapped, missing or added heading, column or
-   field fails (B6, B7, F1's shape). `pr-orchestrator` also holds every *Session* word, `pr-intake` the End section
-   with `safe to restart; no watcher runs`.
+   field fails (B6, B7, F1's shape). `pr-orchestrator` also holds every *Session* word, `pr-intake` the whole
+   End section.
 3. The version sentence stays in all three (F11 for PR 1).
 
 Each check is tried once against a broken copy before the PR opens. Nothing here can test that a session fills the
