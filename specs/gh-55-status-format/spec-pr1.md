@@ -17,16 +17,17 @@ it unindented, also where it follows a list bullet; the templates too), between 
 ```markdown
 <!-- status-words -->
 **Status words.** *Item state* and *Waits on* take these words and no others:
-- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, or an outside contributor's hand-back; for a bot PR, a head that carries the gate status or passed the bot-PR check in this wake), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs for one item, the state is that of the PR this session or queue entry is for.
-- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item is merged, closed or at its stop point. A held release PR waits on whoever clears its first open hold.
+- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, whose next step is always the intake's or the owner's), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them, and `merged` only after the last; another entry's PRs don't count.
+- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`. A held release PR waits on whoever clears its first open hold, and on the `intake` while its holds weren't checked in this wake.
 - `unknown` where it couldn't be read, `–` where a column doesn't apply.
 
 **Every block follows its template**: the same headings and fields in the same order, none added.
 - The session's first block ends its heading line with ` · pr-workflow <version>`.
 - The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
-- An empty section holds the line `none`. A section whose read failed holds `unknown`, never `none`, and says why under "Couldn't read" (an author, in the message above).
+- An empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
 - An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
 - Several actions in one field are separated by `; `. Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
+- A session its profile check stopped writes no block, only which values differ.
 <!-- /status-words -->
 ```
 
@@ -137,8 +138,6 @@ the shared words:
 - **Waits on:** <waits on>
 - **Owner to do:** <what> (<where: a URL or a window>)
 ```
-
-A session its profile check stopped writes no block (all three roles): it says only which values differ.
 
 ## 5. Tests — `tests/test-skill-text.sh`
 
