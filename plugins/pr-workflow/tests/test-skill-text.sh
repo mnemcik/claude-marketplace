@@ -268,7 +268,7 @@ ri=$(awk '/^- \*\*Related issues first\.\*\*/{on=1; print; next} on && /^- /{on=
 [ -n "$ri" ] && ok || no "pr-author has no 'Related issues first' bullet"
 for t in 'Before the owner is asked to agree' '**Once the owner has agreed**' "Never name a tracker or an issue the item's readers can't see" \
   'Check each comment for private content first' "never link or mention an issue where its readers can't see the other one" 'ask before posting there' \
-  'becomes a mention' 'before any other work' 'in every repo the item touches' 'without asking the owner' 'what happens to it' 'comment on each included issue a decision affects' 'the author who starts from the owner'; do
+  'becomes a mention' 'a closed one only if its outcome changes' 'which links you left out' 'before any other work' 'in every repo the item touches' 'without asking the owner' 'what happens to it' 'comment on each included issue a decision affects' 'the author who starts from the owner'; do
   grep -qF -- "$t" <<<"$ri" && ok || no "pr-author related issues lacks: $t"
 done
 echo "skill-text tests: $pass passed, $fail failed"

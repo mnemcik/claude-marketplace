@@ -34,7 +34,7 @@ s5=$(section "$sk" "## Step 5")
 for t in '**Then comment on and link the related issues** of a valid item' '**A comment on each included issue that a decision affects:**' \
   '**A link between the item and every included issue.**' '**A native link that is refused** becomes a mention' '**Nothing twice:**' \
   'run the private-context check on each comment' 'While a decision that affects an issue is unanswered, nothing is posted there' \
-  'once the owner has agreed the decisions' 'No line in the table and no question' \
+  'once the owner has agreed the recommendation and the decisions' 'An answer only to the publish line agrees neither' 'No line in the table and no question' \
   'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
   in_text "$s5" "$t" "step 5 lacks: $t"
 done
