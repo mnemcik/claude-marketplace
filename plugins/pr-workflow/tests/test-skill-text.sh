@@ -190,7 +190,7 @@ same_sum() { # $1 what, $2 expected cksum, $3 text (no pipe into it: a subshell 
 }
 same_sum "the status-words block" 3847007358 "$wref"
 same_sum "pr-orchestrator's status rules" 1168538358 "$(rules "$po")"
-same_sum "pr-intake's status rules" 3866890445 "$(rules "$pi")"
+same_sum "pr-intake's status rules" 3740343609 "$(rules "$pi")"
 tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^\*\*Status\*\* /){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
 same_tmpl() { # $1 skill file, expected template on stdin
   [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s status template differs from the agreed one"
