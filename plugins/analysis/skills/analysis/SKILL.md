@@ -135,7 +135,7 @@ Effort is proportional. A clear-cut case takes a few lines, but the verdict is a
 ## Step 4 — Options
 
 - **One recommendation.** Add **0–3 alternatives**, only credible ones. One recommendation is enough when it clearly dominates.
-- **Weigh each option against the included issues** (step 1), and say so when it works only for this item. A repo that only one option touches gets step 1's search before that option is recommended.
+- **Weigh each option against the included issues** (step 1), and say so when it works only for this item. A repo that only one option touches gets step 1's search before that option is presented, as the recommendation or as an alternative.
 - Consider **"smallest thing that works"** and **"do nothing"**, and include them when they are credible.
 - Each option gets its **trade-off**, **when it's the wrong choice**, and its **rabbit holes**.
 - An option that adopts a third-party tool also carries its **durability facts**, each with a source: who owns it, licence, hosted or self-hosted, cost on the owner's plan, and the exit path if the vendor changes terms.

@@ -101,7 +101,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 - **Added:** a **Related issues** review lens in every round. The reviewer gets the saved issue lists, and a missed issue that would change the scope or the design is at least a should-fix. A short review can't be skipped when related issues were found. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
 - **Added:** the related issues are presented before the recommendation and the decisions.
-- **Added:** once the owner has answered every row, each included issue a decision affects gets a comment, and the item and every included issue are linked. This needs no separate question in trackers the owner maintains; in any other, the owner sees the text and is asked first.
+- **Added:** once the owner has answered "Which option" and every other decision, each included issue a decision affects gets a comment, and the item and every included issue are linked. This needs no separate question in trackers the owner maintains; in any other, the owner sees the text and is asked first.
 - **Changed:** the decision table's first row is always "Which option", so it is clear which option the owner agreed.
 - **Requires:** `analysis` 0.6.0 or newer. Update `analysis` to 0.6.0 too (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`): updating a plugin doesn't upgrade a dependency that is already installed.
 

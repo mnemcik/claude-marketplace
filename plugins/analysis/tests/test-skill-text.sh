@@ -24,7 +24,7 @@ for t in 'at either depth' "the tracker of every repo the item touches" 'closed 
   'never names a tracker or an issue its readers' 'not searched' 'not-visible/'; do
   if grep -qF -- "$t" <<<"$rel"; then ok; else no "Related issues lacks: $t"; fi
 done
-grep -qF "A repo that only one option touches gets step 1's search" <<<"$(section "$sk" "## Step 4")" && ok || no "a repo only one option touches isn't searched"
+grep -qF "A repo that only one option touches gets step 1's search before that option is presented" <<<"$(section "$sk" "## Step 4")" && ok || no "a repo only one option touches isn't searched"
 grep -qF 'Weigh each option against the included issues' <<<"$(section "$sk" "## Step 4")" && ok || no "step 4 doesn't weigh options against the included issues"
 s5=$(section "$sk" "## Step 5")
 grep -qF 'the included issues and what happens to each' <<<"$s5" && ok || no "step 5 doesn't report the included issues"
