@@ -253,6 +253,7 @@ done
 - start a fresh intake session now' ] && ok || no "pr-intake's End section differs from the agreed one"
 grep -q '^- \*\*Owner to do:\*\* each entry of the next section, a release PR that waits on the `owner`' "$pi" && ok || no "pr-intake has no Owner to do rule"
 grep -q '^- \*\*Release holds:\*\*.*Before every full block that lists a release PR ready but for its holds and the owner.s go, run the hold check' "$pi" && ok || no "pr-intake: the block runs the hold check"
+grep -qF 'does it wait on the `intake`; its `needs-owner` still keeps it under "Owner to do"' "$pi" && ok || no "pr-intake: an unchecked release PR stays under Owner to do"
 grep -qF 'the coordinating side to start a fresh intake session' "$pi" && ok || no "pr-intake: Rotating no longer asks for a fresh session"
 grep -qF "Your first status block names the \`pr-workflow\` version you loaded" "$po" && ok || no "pr-orchestrator: first block names the version"
 for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` version you loaded" "$f" && ok || no "$(basename "$(dirname "$f")"): first block names the version"; done
