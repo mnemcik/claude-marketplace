@@ -49,7 +49,7 @@ These are the analysis's homes. This skill writes only the draft (the document, 
   - **Short analysis of an idea** while the idea is `exploring`: in the idea file's Notes. No project needed.
 - **Outside cg:** ask once per repo where to save a full analysis (default `docs/analysis/YYYY-MM-DD-<slug>.md`), and remember the answer for the rest of the conversation only. A short analysis stays in the conversation; its decisions are listed in the final message when they are recorded.
 - **A repo item** (below): its `analysis.md` in the item's folder in that repo, at either depth, in a cg workspace too. This replaces the locations above for that item.
-- **On the source** (an issue or Jira comment): never by this skill. `verified-analysis` posts there only when the owner asks: it is outward-facing, and an issue thread is a poor home for a long, revised analysis.
+- **On the source** (an issue or Jira comment): never by this skill. `verified-analysis` posts the analysis there only when the owner asks: it is outward-facing, and an issue thread is a poor home for a long, revised analysis.
 
 ## A repo item
 
@@ -100,7 +100,7 @@ These are the analysis's homes. This skill writes only the draft (the document, 
 - **Include every issue that has something in common with the item:** the same problem, the same behaviour, the same text or code, or a dependency either way. The test: could work on one change what the other should do? A closed issue is included only if its outcome still limits the design; otherwise name it as history. **Don't ask the owner whether to include one.** Included means, as far as the common part goes:
   - the problem as restated in step 0 is updated to cover it, and recon is extended to it;
   - every option is weighed against it (step 4);
-  - the analysis says **what happens to it**: solved here (in the same or its own pull request), or stays its own item, with whatever this analysis decides for it.
+  - the analysis says **what happens to it**: solved here (in the same or its own pull request), or stays its own item, with whatever this analysis decides for it. It is provisional until step 4 has settled the recommendation; bring it up to date then.
 
   What an included issue asks for beyond the common part stays with that issue.
 - **Record:** what was searched and when, what wasn't searched or was narrowed, and for each included issue what it has in common with the item and what happens to it. A number alone doesn't count. Name the issues looked at and left out in one line, where a reader would expect to see them. Write "nothing found" down too. Full, or a repo item: the document's **Related issues** section. Other short items: a few lines in the draft.

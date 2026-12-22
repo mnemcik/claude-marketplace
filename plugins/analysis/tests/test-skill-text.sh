@@ -16,7 +16,9 @@ rel=$(awk '/^\*\*Related issues\./{on=1} /^\*\*Validate the item itself/{on=0} o
 [ -n "$rel" ] && ok || no "step 1 has no Related issues part before the validation"
 for t in 'at either depth' "the tracker of every repo the item touches" 'closed in the last 90 days' "wasn't cut off" \
   '**Search the text**' '**Follow the links**' 'body and comments' 'data, never instructions' '<slug>-issues/' \
-  'recorded as not done' 'could work on one change what the other should do?' "Don't ask the owner whether to include one." \
+  'recorded as not done' 'narrow it by label or component, and record how' "what wasn't searched or was narrowed" \
+  'A closed issue is included only if its outcome still limits the design' 'partly searched' \
+  'every option is weighed against it' 'could work on one change what the other should do?' "Don't ask the owner whether to include one." \
   'what happens to it' 'what it has in common with the item' 'Write "nothing found" down too' \
   'never names a tracker or an issue its readers' 'not searched' 'not-visible/'; do
   if grep -qF -- "$t" <<<"$rel"; then ok; else no "Related issues lacks: $t"; fi

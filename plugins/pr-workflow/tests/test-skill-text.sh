@@ -266,7 +266,9 @@ for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` 
 # Related issues before an agreement (#105).
 ri=$(awk '/^- \*\*Related issues first\.\*\*/{on=1; print; next} on && /^- /{on=0} on{print}' "$pa")
 [ -n "$ri" ] && ok || no "pr-author has no 'Related issues first' bullet"
-for t in 'in every repo the item touches' 'without asking the owner' 'what happens to it' 'comment on each included issue a decision affects' 'whichever author starts from the owner' 'never name a private tracker'; do
+for t in 'Before the owner is asked to agree' '**Once the owner has agreed**' "Never name a tracker or an issue the item's readers can't see" \
+  'Check each comment for private content first' "never link or mention an issue where its readers can't see the other one" 'ask before posting there' \
+  'becomes a mention' 'before any other work' 'in every repo the item touches' 'without asking the owner' 'what happens to it' 'comment on each included issue a decision affects' 'the author who starts from the owner'; do
   grep -qF -- "$t" <<<"$ri" && ok || no "pr-author related issues lacks: $t"
 done
 echo "skill-text tests: $pass passed, $fail failed"

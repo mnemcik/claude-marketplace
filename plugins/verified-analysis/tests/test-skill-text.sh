@@ -29,8 +29,12 @@ s3=$(section "$sk" "## Step 3")
 n() { grep -nF -- "$1" <<<"$s3" | head -1 | cut -d: -f1; }
 a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**The recommendation and the alternatives.**'); d=$(n '**Every open decision**')
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
+in_text "$s3" 'where it is an open choice, it is a row in the decision table' "step 3: an open choice about another issue isn't a decision row"
 s5=$(section "$sk" "## Step 5")
-for t in '**Then comment on and link the related issues**' 'once the owner has agreed the decisions' 'No line in the table and no question' \
+for t in '**Then comment on and link the related issues** of a valid item' '**A comment on each included issue that a decision affects:**' \
+  '**A link between the item and every included issue.**' '**A native link that is refused** becomes a mention' '**Nothing twice:**' \
+  'run the private-context check on each comment' 'While a decision that affects an issue is unanswered, nothing is posted there' \
+  'once the owner has agreed the decisions' 'No line in the table and no question' \
   'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
   in_text "$s5" "$t" "step 5 lacks: $t"
 done
