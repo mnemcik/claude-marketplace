@@ -83,7 +83,8 @@ A new part, **Related issues**, after Recon and before "Validate the item itself
   included only if its outcome still limits the design; otherwise it is named as history. The owner isn't asked about it.
   Included means, as far as the common part goes:
   - the problem as restated in step 0 is updated to cover it, and recon is extended to it;
-  - every option is weighed against it: a design that only works for this item says so;
+  - every option is weighed against it: a design that only works for this item says so. A repo that only one option
+    touches is searched too, before that option is presented;
   - the analysis says **what happens to it**: solved here (in the same or its own pull request), or stays its own item,
     with whatever this analysis decides for it.
 
