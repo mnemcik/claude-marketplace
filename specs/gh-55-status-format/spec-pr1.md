@@ -17,7 +17,7 @@ between `<!-- status-words -->` and `<!-- /status-words -->`:
 ```markdown
 <!-- status-words -->
 **Status words.** A status block uses these words and no others:
-- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (no "head ready" line for its current head), `head ready` (that line is posted for its current head; for a bot PR, the bot-PR check passed at it), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted).
+- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over yet), `head ready` (it is: the head the PR was opened with, or one a "head ready" line names; for a bot PR, one the bot-PR check passed at), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted).
 - *Waits on*, whose step is next: `owner`, `intake`, `author`, `CI` (only running checks hold it), `none` (nothing is left to do). When several apply, the first of `owner`, `author`, `intake`, `CI`.
 - `unknown` where it couldn't be read, `–` where a column doesn't apply.
 
