@@ -4,6 +4,9 @@
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/105#issuecomment-7969637936, this spec at commit
   `8a9ed24` with one change, built in here: the comments and links are posted after an agreement without a line shown
   for them first.
+- **Amended:** https://github.com/mnemcik/claude-marketplace/issues/105#issuecomment-7970457221, built in here: comments
+  and links are posted without asking only in trackers the owner maintains, and the decision table's first row is always
+  "Which option".
 - **Earlier answer:** https://github.com/mnemcik/claude-marketplace/issues/105#issuecomment-7969179763: no question about
   the scope, every related issue is included in the analysis; the other issues get a comment where a decision affects
   them; related issues are linked to each other.
@@ -127,8 +130,11 @@ The search runs at both depths. A short analysis records it in a few lines.
 - **Present** (step 3): the related issues come right after the validity verdict, so before the recommendation and the
   decisions: which are included, what they have in common, and what happens to each. "None found", and any search not done
   or only partly done, are said too.
-- **Comments and links** need no line in the decision table and no question. Once the owner has agreed the decisions of a
-  valid item, step 5 (Hand-off) makes them, after the decisions are recorded and the analysis is published, and reports
+- **"Which option"** is always the first row of a valid item's decision table, with the recommended one as its answer.
+- **Comments and links** need no line in the decision table and no question, in trackers the owner maintains (their account
+  has admin or maintain rights). For any other tracker, or where that can't be determined, the owner sees the text and is
+  asked first. Once the owner has answered "Which option" and every other decision of a valid item, also with an
+  alternative, step 5 (Hand-off) makes them, after the decisions are recorded and the analysis is published, and reports
   each one. A comment says what the owner actually decided, and only what he decided: if his answers leave open what
   applies to an issue, he is asked before it is posted:
   - **a comment on each included issue that a decision affects:** what was decided, what it means for that issue, and a
@@ -146,7 +152,7 @@ The search runs at both depths. A short analysis records it in a few lines.
   - **nothing private:** the private-context check runs on each comment, and an issue is never linked or mentioned where
     its readers can't see the other one. The report then says which links are missing.
 
-  Never before the owner has agreed the decisions, and never anything else on those issues (no closing, no fields).
+  While a row is unanswered, nothing is posted and the session says which row it waits for. Never before that, and never anything else on those issues (no closing, no fields).
 
 ### 4. `pr-author`
 
@@ -154,7 +160,7 @@ An author who goes straight to a proposed agreement doesn't run `analysis`, so "
 in short: before the owner is asked to agree, the analysis, or the proposed agreement where there is no separate
 analysis, includes every issue that has something in common with the item (section 1's test, closed issues included, in every
 repo the item touches), and says what they have in common and what happens to each. Once the owner has agreed, the author comments and links
-as `verified-analysis` does, without asking for it. The author who asked may have ended by then (an `analysis` or `spec` stop), so **whichever author starts from the
+as `verified-analysis` does, without asking for it in repositories the owner maintains. The author who asked may have ended by then (an `analysis` or `spec` stop), so **whichever author starts from the
 owner's answer first makes the comments and links that are still missing.**
 
 ### Unchanged
@@ -173,7 +179,7 @@ rest of the not-valid path, every other step and lens, `independent-review`, and
 | 5 | WHEN a reviewed analysis is presented, THEN the related issues come before the recommendation and the decisions. | text test |
 | 6 | WHEN an author proposes an agreement without a separate analysis, THEN the proposal includes the related issues. WHEN the owner has agreed and the author who asked has ended, THEN the next author makes the missing comments and links before other work. | text test on `pr-author` |
 | 7 | WHEN a repo item's search covered a tracker its readers can't see, THEN the document names neither the tracker nor its issues. | text test |
-| 8 | WHEN the owner has agreed the decisions, THEN, without a separate question, each affected issue has a comment with the decision, what it means there and a link that opens (or the decision in full), and the item and every included issue are linked on both sides. WHEN he hasn't agreed, THEN nothing is posted. | text test; done by hand for this item, with the links in the PR description |
+| 8 | WHEN the owner has answered "Which option" and every other decision, THEN, without a separate question in trackers the owner maintains and after asking in any other, each affected issue has a comment with the decision, what it means there and a link that opens (or the decision in full), and the item and every included issue are linked on both sides. WHEN a row is unanswered, THEN nothing is posted and the session says what it waits for. | text test; done by hand for this item, with the links in the PR description |
 | 9 | Unchanged: every existing `pr-workflow` test passes. In `analysis` only the Depth table's last row and steps 1, 4 and 5 change; in `verified-analysis` only steps 1 to 3 and 5, "Dependencies", and the sentences on what may be posted (the introduction and "Never"). | existing tests; reading the diff |
 
 **Replays** (manual) use frozen copies of the consigliere issues, as they were before the first #434 analysis: titles,

@@ -101,7 +101,8 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 - **Added:** a **Related issues** review lens in every round. The reviewer gets the saved issue lists, and a missed issue that would change the scope or the design is at least a should-fix. A short review can't be skipped when related issues were found. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
 - **Added:** the related issues are presented before the recommendation and the decisions.
-- **Added:** once the owner has agreed the decisions, each included issue they affect gets a comment, and the item and every included issue are linked, without a separate question.
+- **Added:** once the owner has answered every row, each included issue a decision affects gets a comment, and the item and every included issue are linked. This needs no separate question in trackers the owner maintains; in any other, the owner sees the text and is asked first.
+- **Changed:** the decision table's first row is always "Which option", so it is clear which option the owner agreed.
 - **Requires:** `analysis` 0.6.0 or newer. Update `analysis` to 0.6.0 too (in a shell: `claude plugin update analysis@mnemcik`, then `/reload-plugins`): updating a plugin doesn't upgrade a dependency that is already installed.
 
 ### 0.2.0 — 2026-12-01 — criteria lens, publishing, the not-valid path
@@ -258,7 +259,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.20.0 — 2026-12-22 — an author finds the related issues first
 
-- **Added in `pr-author`:** before the owner is asked to agree, the analysis or the proposed agreement includes every related issue, open and closed, in every repo the item touches, and says what happens to each. After the agreement, the affected issues get a comment and the related ones are linked, by the next author if the one who asked has ended. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
+- **Added in `pr-author`:** before the owner is asked to agree, the analysis or the proposed agreement includes every related issue, open and closed, in every repo the item touches, and says what happens to each. After the agreement, the affected issues get a comment and the related ones are linked, by the next author if the one who asked has ended; in repos the owner doesn't maintain, only after asking. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
 
 ### 0.19.0 — 2026-12-22 — the status blocks have a fixed template
 

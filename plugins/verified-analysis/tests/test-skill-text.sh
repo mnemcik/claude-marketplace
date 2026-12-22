@@ -32,15 +32,17 @@ n() { grep -nF -- "$1" <<<"$s3" | head -1 | cut -d: -f1; }
 a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**The recommendation and the alternatives.**'); d=$(n '**Every open decision**')
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
 in_text "$s3" 'where it is an open choice, it is a row in the decision table' "step 3: an open choice about another issue isn't a decision row"
+in_text "$s3" '**The first row is always "Which option"**' "step 3: the table doesn't start with the choice of option"
 s5=$(section "$sk" "## Step 5")
 for t in '**Then comment on and link the related issues** of a valid item' '**A comment on each included issue that a decision affects:**' \
   '**A link between the item and every included issue.**' '**A native link that is refused or not supported**' "only if the owner's account posted it" 'treat unknown as not visible' '**Nothing twice:**' \
   'run the private-context check on each comment' 'While any decision is unanswered, nothing is posted on any issue' \
-  'once the owner has agreed the recommendation and the decisions' 'An answer only to the publish line agrees neither' 'No line in the table and no question' \
+  'once the owner has answered "Which option" and every other decision' "The publish line isn't one of these" 'need no question' 'which row they wait for' \
+  '**Without asking only in trackers the owner maintains:**' '--json viewerPermission' "or where that can't be determined, show the owner the text and ask first" 'That includes naming the issue in the comment on the item' \
   'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
   in_text "$s5" "$t" "step 5 lacks: $t"
 done
-in_text "$(section "$sk" "## Never")" 'never go out before the owner has agreed the recommendation and the decisions' "Never doesn't bar comments before the agreement"
+in_text "$(section "$sk" "## Never")" 'never go out before the owner has answered "Which option" and every other decision, nor to a tracker' "Never doesn't bar comments before the agreement"
 in_text "$(section "$sk" "## Never")" 'and the one comment on the item that links them' "Never forbids the linking comment on the item"
 echo "text tests of verified-analysis: $pass passed, $fail failed"
 [ "$fail" = 0 ]
