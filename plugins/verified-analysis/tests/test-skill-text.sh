@@ -42,7 +42,7 @@ for t in '**Then comment on and link the related issues** of a valid item' '**A 
   '**A link between the item and every included issue.**' '**A native link that is refused or not supported**' "only if the owner's account posted it" 'treat unknown as not visible' '**Nothing twice:**' \
   'run the private-context check on each comment' 'While any decision is unanswered, nothing is posted on any issue' \
   'once the owner has answered "Which option" and every other decision' "The publish line isn't one of these" 'leaves "Which option" unanswered' 'need no question' 'which row they wait for' \
-  '**Without asking only in trackers the owner maintains:**' '--json viewerPermission' "or where that can't be determined, show the owner the text and ask first" '**This holds for any posted text that names or links such an issue, wherever it is posted**' 'write the issue as inline code' "The owner's own idea and project files need no asking" 'also when they picked an alternative' \
+  '**Without asking only in trackers the owner maintains:**' '--json viewerPermission' "or where that can't be determined, show the owner the text and ask first" '**This holds for any posted text that names or links such an issue or pull request, wherever it is posted**' 'write the issue as inline code' "The owner's own idea and project files need no asking" 'also when they picked an alternative' \
   'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
   in_text "$s5" "$t" "step 5 lacks: $t"
 done
