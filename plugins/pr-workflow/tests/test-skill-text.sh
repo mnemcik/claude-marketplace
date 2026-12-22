@@ -177,13 +177,20 @@ wblock() { awk '/<!-- status-words -->/{on=1} on{print} /<!-- \/status-words -->
 wref=$(wblock "$po")
 for f in "$pa" "$pi"; do [ -n "$wref" ] && [ "$(wblock "$f")" = "$wref" ] && ok || no "status-words block in $(basename "$(dirname "$f")") is missing or differs from pr-orchestrator's"; done
 for t in '**When.** The full status block goes in the session'"'"'s first and last message, and in every message where something it shows changed' \
-         'once this wake'"'"'s reads show no change: `Status unchanged since <HH:MM> UTC · <the "Owner to do" heading of that block>`' 'only when every read behind it worked' '`**⚠️ Owner to do: unknown**`' '`**🔴 Owner to do: <count> + unknown**`' '`**✅ Owner to do: none**`' 'the labelled ones too, one line per item' 'a rule about the last status block means the last full one' \
+         'once this wake'"'"'s reads show no change: `Status unchanged since <YYYY-MM-DD HH:MM> UTC · <the "Owner to do" heading of that block>`' 'only when every read behind it worked' '`**⚠️ Owner to do: unknown**`' '`**🔴 Owner to do: <count> + unknown**`' '`**✅ Owner to do: none**`' 'the labelled ones too, one line per item' 'a rule about the last status block means the last full one' \
          '`🔴 owner`' '`✅ done`' '`⚠️ problem`' '`🟢 working`' '`⏳ waiting`' \
          '`analysis`' '`spec`' '`implementing`' '`PR open`' '`head ready`' '`merged`' '`closed`' '`stop point reached`' \
          '`owner`, `author`, `intake`, `CI`' '`none` once the item state is' '`unknown` where it couldn'"'"'t be read' \
          'first block ends its heading line with ` · pr-workflow <version>`'; do
   printf '%s' "$wref" | grep -qF -- "$t" && ok || no "status-words block lacks: $t"
 done
+rules() { awk '/^<!-- status-words -->/{exit} on{print} /^- \*\*(Owner to do|Questions for the owner):/{if(!on){on=1; print}}' "$1"; }
+same_sum() { # $1 what, $2 expected cksum, text on stdin: catches an edit made in every skill at once
+  s=$(cksum | cut -d' ' -f1); [ "$s" = "$2" ] && ok || no "$1 changed (cksum $s): if that is intended and agreed, update the number here"
+}
+printf '%s\n' "$wref" | same_sum "the status-words block" 720369799
+rules "$po" | same_sum "pr-orchestrator's status rules" 3828666460
+rules "$pi" | same_sum "pr-intake's status rules" 2171848974
 tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^\*\*Status\*\* /){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
 same_tmpl() { # $1 skill file, expected template on stdin
   [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s status template differs from the agreed one"
@@ -252,8 +259,7 @@ done
 - hand-overs: <PRs that got an `Intake hand-over`>
 - start a fresh intake session now' ] && ok || no "pr-intake's End section differs from the agreed one"
 grep -q '^- \*\*Owner to do:\*\* each entry of the next section, a release PR that waits on the `owner`' "$pi" && ok || no "pr-intake has no Owner to do rule"
-grep -q '^- \*\*Release holds:\*\*.*Before every full block that lists a release PR ready but for its holds and the owner.s go, run the hold check' "$pi" && ok || no "pr-intake: the block runs the hold check"
-grep -qF 'does it wait on the `intake`; its `needs-owner` still keeps it under "Owner to do"' "$pi" && ok || no "pr-intake: an unchecked release PR stays under Owner to do"
+grep -q '^- \*\*Release holds:\*\*.*A release PR that carries `needs-owner` waits on the `owner`\..*run the hold check (.When the intake checks.) before every full block that lists such a PR' "$pi" && ok || no "pr-intake: the block runs the hold check"
 grep -qF 'the coordinating side to start a fresh intake session' "$pi" && ok || no "pr-intake: Rotating no longer asks for a fresh session"
 grep -qF "Your first status block names the \`pr-workflow\` version you loaded" "$po" && ok || no "pr-orchestrator: first block names the version"
 for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` version you loaded" "$f" && ok || no "$(basename "$(dirname "$f")"): first block names the version"; done
