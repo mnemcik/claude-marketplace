@@ -74,7 +74,8 @@ A new part, **Related issues**, after Recon and before "Validate the item itself
 - **A refused or failed search** is retried, or recorded as not done. It never counts as "nothing found".
 - **Include every issue that has something in common** with the item: the same problem, the same behaviour, the same text
   or code, or a dependency either way. The test: could work on one change what the other should do? A closed issue is
-  included only if its outcome still limits the design; otherwise it is named as history. The owner isn't asked about it. Included means, as far as the common part goes:
+  included only if its outcome still limits the design; otherwise it is named as history. The owner isn't asked about it.
+  Included means, as far as the common part goes:
   - the problem as restated in step 0 is updated to cover it, and recon is extended to it;
   - every option is weighed against it: a design that only works for this item says so;
   - the analysis says **what happens to it**: solved here (in the same or its own pull request), or stays its own item,
@@ -127,16 +128,20 @@ The search runs at both depths. A short analysis records it in a few lines.
 - **Comments and links.** The decision table gets **one line** for all of it, "comment on and link the related issues",
   naming each one and, in a few words, what is decided for it, because approval covers only what is listed. It isn't a
   separate question: the owner answers it with the other decisions. Once agreed, step 5 (Hand-off) does it for a valid
-  item, after the decisions are recorded and the analysis is published:
+  item, after the decisions are recorded and the analysis is published. A comment says what the owner actually decided:
+  if his other answers change what the line said about an issue, the comment follows his answers, and if they leave it
+  unclear, he is asked before it is posted:
   - **a comment on each included issue that a decision affects:** what was decided, what it means for that issue, and a
     link to where it is recorded (a published analysis by its commit, not its branch). Where nothing its readers can open
     was published, the comment says it in full instead. An issue no decision affects gets none;
   - **a link between the item and every included issue.** A dependency (one can't be done before the other) uses the
-    tracker's own link (GitHub: "blocked by"; Jira: its issue links). For the rest, on GitHub, a mention is enough, because GitHub then shows it on both issues: a
-    comment on the item names every included issue that has no link yet. Other trackers use their own "relates to"
+    tracker's own link (GitHub: "blocked by"; Jira: its issue links). For the rest, on GitHub, a mention is
+    enough, because GitHub then shows it on both issues: a comment on the item names every included issue that has no link yet. Other trackers use their own "relates to"
     link, or a comment on both sides where they have none. For an idea or project file, the link is a line in both. A
-    native link that is refused becomes a mention, and the report says so;
-  - a link or comment that is already there isn't made again, and closed issues get a comment only if a decision changes
+    native link that is refused becomes a mention on GitHub, or a comment on both sides elsewhere, and the report says
+    so;
+  - a link that is already there isn't made again. A comment is only "already there" if it states the current decision;
+    otherwise a new one says what changed. Closed issues get a comment only if a decision changes
     their outcome;
   - **nothing private:** the private-context check runs on each comment, and an issue is never linked or mentioned where
     its readers can't see the other one. The report then says which links are missing.
@@ -147,8 +152,8 @@ The search runs at both depths. A short analysis records it in a few lines.
 
 An author who goes straight to a proposed agreement doesn't run `analysis`, so "Start from the issue" gets the same rule
 in short: before the owner is asked to agree, the analysis, or the proposed agreement where there is no separate
-analysis, includes every issue that has something in common with the item (open and recently closed, in every repo the
-item touches), and says what they have in common and what happens to each. The question to the owner carries the same
+analysis, includes every issue that has something in common with the item (section 1's test, closed issues included, in every
+repo the item touches), and says what they have in common and what happens to each. The question to the owner carries the same
 "comment on and link the related issues" line. Once the owner has agreed it, the author does it as `verified-analysis`
 does. The author who asked may have ended by then (an `analysis` or `spec` stop), so **whichever author starts from the
 owner's answer first makes the comments and links that are still missing.**
@@ -163,7 +168,7 @@ rest of the not-valid path, every other step and lens, `independent-review`, and
 | # | Criterion | Check |
 |---|---|---|
 | 1 | WHEN `analysis` runs on an item, at either depth, THEN the draft says which trackers were searched (criterion 7 for those its readers can't see), how and when, and for each included issue what it has in common with the item and what happens to it, or says none was found. | text test on the skill and the template; replay A |
-| 2 | WHEN an issue has something in common with the item, THEN it is included without asking the owner, and the options are weighed against it. | text test; replay A |
+| 2 | WHEN an issue has something in common with the item (section 1's test), THEN it is included without asking the owner, and the options are weighed against it. | text test; replay A |
 | 3 | WHEN a tracker can't be searched, or a list was narrowed, THEN the draft says so. | text test |
 | 4 | WHEN a draft misses a related issue that would change its scope, THEN the review reports it as a should-fix or worse. | text test on the lens; replay B |
 | 5 | WHEN a reviewed analysis is presented, THEN the related issues come before the recommendation and the decisions. | text test |
