@@ -33,12 +33,16 @@ a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**Th
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
 in_text "$s3" 'where it is an open choice, it is a row in the decision table' "step 3: an open choice about another issue isn't a decision row"
 in_text "$s3" '**The first row is always "Which option"**' "step 3: the table doesn't start with the choice of option"
+in_text "$s3" 'with the recommended one as its answer' "step 3: the option row has no recommended answer"
+in_text "$s3" "it doesn't count as an open decision for the depth" "step 3: the option row would force full depth"
+in_text "$s3" "issues in trackers the owner doesn't maintain as inline code" "step 3: the not-valid comment could mention issues elsewhere"
+in_text "$(sed -n '1,/^## /p' "$sk")" 'the item its one linking comment' "the introduction forbids the linking comment on the item"
 s5=$(section "$sk" "## Step 5")
 for t in '**Then comment on and link the related issues** of a valid item' '**A comment on each included issue that a decision affects:**' \
   '**A link between the item and every included issue.**' '**A native link that is refused or not supported**' "only if the owner's account posted it" 'treat unknown as not visible' '**Nothing twice:**' \
   'run the private-context check on each comment' 'While any decision is unanswered, nothing is posted on any issue' \
   'once the owner has answered "Which option" and every other decision' "The publish line isn't one of these" 'leaves "Which option" unanswered' 'need no question' 'which row they wait for' \
-  '**Without asking only in trackers the owner maintains:**' '--json viewerPermission' "or where that can't be determined, show the owner the text and ask first" 'That includes naming the issue in the comment on the item' \
+  '**Without asking only in trackers the owner maintains:**' '--json viewerPermission' "or where that can't be determined, show the owner the text and ask first" '**This holds for any posted text that names or links such an issue, wherever it is posted**' 'write the issue as inline code' "The owner's own idea and project files need no asking" 'also when they picked an alternative' \
   'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
   in_text "$s5" "$t" "step 5 lacks: $t"
 done

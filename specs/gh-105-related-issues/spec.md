@@ -135,7 +135,9 @@ The search runs at both depths. A short analysis records it in a few lines.
 - **"Which option"** is always the first row of a valid item's decision table, with the recommended one as its answer.
 - **Comments and links** need no line in the decision table and no question, in trackers the owner maintains (their account
   has admin or maintain rights). For any other tracker, or where that can't be determined, the owner sees the text and is
-  asked first. Once the owner has answered "Which option" and every other decision of a valid item, also with an
+  asked first. This holds for any posted text that names such an issue, because GitHub shows the mention there: until the
+  owner has agreed, the issue is written as inline code, also in the not-valid comment. The owner's own idea and project
+  files need no asking. Once the owner has answered "Which option" and every other decision of a valid item, also with an
   alternative, step 5 (Hand-off) makes them, after the decisions are recorded and the analysis is published, and reports
   each one. A comment says what the owner actually decided, and only what he decided: if his answers leave open what
   applies to an issue, he is asked before it is posted:
@@ -163,7 +165,7 @@ An author who goes straight to a proposed agreement doesn't run `analysis`, so "
 in short: before the owner is asked to agree, the analysis, or the proposed agreement where there is no separate
 analysis, includes every issue that has something in common with the item (section 1's test, closed issues included, in every
 repo the item touches), and says what they have in common and what happens to each. Once the owner has agreed, the author comments and links
-as `verified-analysis` does, without asking for it in repositories the owner maintains. The author who asked may have ended by then (an `analysis` or `spec` stop), so **whichever author starts from the
+as `verified-analysis` does, without asking for it in repositories the owner maintains, once every open decision is answered. What the author posts before that names an issue elsewhere only as inline code. The author who asked may have ended by then (an `analysis` or `spec` stop), so **whichever author starts from the
 owner's answer first makes the comments and links that are still missing.**
 
 ### Unchanged

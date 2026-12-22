@@ -27,7 +27,7 @@
     {
       "name": "verified-analysis",
       "source": "./plugins/verified-analysis",
-      "description": "Pick up one backlog item with a reviewed, decision-ready analysis: a draft by `analysis`, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner, and a repo item's analysis published or a not-valid item closed only on the owner's go; once the owner has agreed, related issues get comments and links. Never implements.",
+      "description": "Pick up one backlog item with a reviewed, decision-ready analysis: a draft by `analysis`, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner, and a repo item's analysis published or a not-valid item closed only on the owner's go; once the owner has decided, related issues get comments and links (after asking, in trackers the owner doesn't maintain). Never implements.",
       "version": "0.3.0"
     },
     {

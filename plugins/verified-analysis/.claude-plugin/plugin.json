@@ -1,7 +1,7 @@
 {
   "name": "verified-analysis",
   "version": "0.3.0",
-  "description": "Pick up one backlog item with a reviewed, decision-ready analysis: a draft by `analysis`, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner and the owner's answers recorded; a repo item's analysis is published, or a not-valid item closed, only on the owner's go; once the owner has agreed, related issues get comments and links. Never implements.",
+  "description": "Pick up one backlog item with a reviewed, decision-ready analysis: a draft by `analysis`, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner and the owner's answers recorded; a repo item's analysis is published, or a not-valid item closed, only on the owner's go; once the owner has decided, related issues get comments and links (after asking, in trackers the owner doesn't maintain). Never implements.",
   "author": {
     "name": "Matus Nemcik"
   },
