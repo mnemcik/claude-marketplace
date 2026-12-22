@@ -117,4 +117,53 @@ Your first status block names the `pr-workflow` version you loaded (the version 
 
 ## 12. Status block
 
-End every message to the owner with a status block: each window, its item and its state; what waits on whom; the `needs-owner` items of the batch with their open marked questions; the open `triage-applied` issues (section 2); what the owner must do. In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
+End every message to the owner with this status block, or with the one line "When" (below) gives:
+
+```markdown
+**Status** <YYYY-MM-DD HH:MM> UTC · batch <tracker URL, or "none yet">
+
+**🔴 Owner to do: <count>**
+1. <what> (<where: a URL or a window>)
+
+**Questions for the owner**
+- <item> <question URL> (asked <age>)
+- <item> labelled, no marked question
+
+**Windows**
+| Now | Window | Item | Stop | Session | Item state | Waits on |
+|---|---|---|---|---|---|---|
+| <now> | <window> | <item>, PR <PR> | <stop> | <session> | <item state> | <waits on> |
+
+**Applied without the owner**
+- <item>: <type>, <priority>, <size>
+
+**Couldn't read**
+- <what>: <why>
+```
+
+- **Owner to do:** each entry of the next section, each `dialog`, and anything else only the owner can do.
+- **Questions for the owner:** every open marked question (section 2) of the batch, and every other open one the sweep found or a `QUESTION` named (on a draft advisory; a switch-over question whose issue is closed); then each `needs-owner` item without one.
+- **Windows:** one row per open author window of the batch, one per queue entry that isn't ticked and whose window is gone, in queue order, then one for the intake (`–` in its *Item*, *Stop*, *Item state* and *Waits on*). An entry not started has no row. `, PR <PR>` appears once this entry has a PR. In manual mode, one row per started entry that isn't ticked, and the intake.
+- ***Session***, from tmux: `working`, `at prompt`, `dialog` (a permission, trust or credential prompt), `ended` (its `DONE` is its last line, or its process is gone, with the window still open), `gone` (no window; for the intake, none runs), `unknown` (also in manual mode, and for an intake that runs outside this tmux session; in those two cases it doesn't make *Now* a `⚠️ problem`).
+- **Applied without the owner:** the open `triage-applied` issues (section 2).
+
+<!-- status-words -->
+**When.** The full status block goes in the session's first and last message, and in every message where something it shows changed since the last full block (a time or an age alone is no change; a read that newly fails is one). Any other message ends with one line instead, once this wake's reads show no change: `Status unchanged since <YYYY-MM-DD HH:MM> UTC · <the "Owner to do" heading of that block>`. That line is not a status block: a rule about the last status block means the last full one. If you can't tell what the last full block showed (after a compaction), write the full block.
+
+**Status words.** *Now*, *Item state* and *Waits on* take these words and no others:
+- *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, the item is listed under "Owner to do", or the session is at a `dialog`), `✅ done` (*Waits on* is `none`; a queue entry or an author's block at `closed` only when its issue is closed too, or the owner dropped it), `⚠️ problem` (`closed` otherwise; the session is `ended` or `gone`, or sent its `DONE`, before its item is done, for an intake always; or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
+- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, which has no author to hand it over), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them (the last merged one stays the PR shown), and `merged` only after the last; another entry's PRs don't count.
+- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`.
+- `unknown` where it couldn't be read, `–` where a column doesn't apply.
+
+**Every block follows its template**: the same headings and fields in the same order, none added.
+- The session's first block ends its heading line with ` · pr-workflow <version>`.
+- The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
+- **Owner to do** comes first and names each thing only the owner can do, every entry under "Questions for the owner" included, the labelled ones too, one line per item even when several of these apply. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow, but only when every read behind it worked. When one failed, the heading is `**🔴 Owner to do: <count> + unknown**`, or `**⚠️ Owner to do: unknown**` with nothing known.
+- Any other empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
+- An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
+- Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
+- A session its profile check stopped writes no block, only which values differ.
+<!-- /status-words -->
+
+In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
