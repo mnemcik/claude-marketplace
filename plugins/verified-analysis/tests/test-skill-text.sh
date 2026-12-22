@@ -38,6 +38,6 @@ for t in '**Then comment on and link the related issues** of a valid item' '**A 
   'what the owner actually decided' '--add-blocked-by' "never link or mention an issue where its readers can't see the other one" 'no closing, no fields, no labels'; do
   in_text "$s5" "$t" "step 5 lacks: $t"
 done
-in_text "$(section "$sk" "## Never")" 'never go out before the owner has agreed the decisions' "Never doesn't bar comments before the agreement"
+in_text "$(section "$sk" "## Never")" 'never go out before the owner has agreed the recommendation and the decisions' "Never doesn't bar comments before the agreement"
 echo "text tests of verified-analysis: $pass passed, $fail failed"
 [ "$fail" = 0 ]
