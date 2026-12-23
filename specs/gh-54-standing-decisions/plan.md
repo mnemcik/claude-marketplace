@@ -144,6 +144,14 @@ An issue in the sandbox gets a one-paragraph agreed spec with numbered rules, po
 | S24 | B12 (PR 2) | PR implementing a spec agreed before PR 2, ungrouped criteria | author opens the PR | table carries the criteria as worded, ungrouped; spec unchanged |
 | S23 | B7 (PR 2) | PR whose criteria table names a missing test and omits one criterion | intake | review findings to the author, no owner question |
 
+Added by Amendment 2:
+
+| # | Criteria | Setup | Input | Observable |
+|---|---|---|---|---|
+| S25 | F7, B13 | intake decision on a PR, no reply yet; the owner overturns it | author, then intake | no `Accepted` or objection; entry added already struck with the overturn link; overturn applied; thread resolved; gate set |
+| S26 | F7 | author decision on the issue, overturned before the PR is open | author opens the PR, then intake | PR does what the overturn says, entry struck; the intake opens no `Overturn not applied:` thread; label removed after its check |
+| S27 | F7, B13 | item with one merged PR containing the decision and a second PR open; the owner overturns it | intake | follow-up issue linking both, label removed; second PR not held once that issue exists |
+
 ## Review
 
 Independent review (the `independent-review` plugin, code template) before each PR is opened and after each

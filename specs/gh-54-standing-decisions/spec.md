@@ -4,10 +4,11 @@
 - **Size:** L (triage estimate, confirmed by the analysis: a new setting and rules in all three role skills, plus the
   criteria rule across `pr-workflow`, `analysis` and `verified-analysis`; two PRs)
 - **Status:** agreed 2026-12-06 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-7458254204);
-  Amendment 1 proposed, waiting on the owner's agreement on the issue
+  Amendment 1 agreed 2026-12-23 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8011290336);
+  Amendment 2 agreed 2026-12-23 (below)
 - **Plan:** [plan.md](plan.md)
 
-## Amendment 1 (proposed 2026-12-23: the spec checked against `pr-workflow` 0.21.0)
+## Amendment 1 (agreed 2026-12-23: the spec checked against `pr-workflow` 0.21.0)
 
 The spec was agreed on 2026-12-06 against 0.10.0 (`3464ccc`). Eleven releases later these points no longer fit the
 plugin. The text below already carries them; nothing else in the agreed text changes.
@@ -38,6 +39,24 @@ days, and the text of all its issues; no other repo is touched by the change):
 | #58 | the orchestrator has no shipped watch | stays its own item; decision comments are activity the watch will see |
 | #109 | also edits `analysis` and `verified-analysis` | stays its own item; it overlaps PR 2 only |
 | #60, #62 | acceptance coverage; testing a design's riskiest assumption | stay their own items; they overlap PR 2 only |
+
+## Amendment 2 (agreed 2026-12-23: three cases of an overturn)
+
+Agreed in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8011577664, decided by the orchestrator
+under the owner's standing rule for routine decisions
+(https://github.com/mnemcik/consigliere/issues/423#issuecomment-7989104247), not by the owner in person. It adds to §8,
+§10 and Q8; nothing already agreed is relaxed.
+
+1. **An overturn before the other role has answered the decision** settles it: no `Accepted` and no objection is needed
+   any more. The author adds the entry already struck, with a link to the overturn, and applies what the owner said.
+2. **An overturn before a PR is open:** the author reads the issue for overturns before opening the PR and applies them.
+   The PR's opening hands that head over, so it counts like a later "head ready" line (§10). `decision-overturned` stays
+   on until a PR is open and the intake has checked it.
+3. **An item with several PRs:** what counts is where the decision was merged. If a merged PR contains it, the overturn
+   goes to the follow-up issue only, and the next PR isn't held for it once that issue exists and links the overturn and
+   the merged PR. If no merged PR contains it, the open PR is held as agreed.
+
+Checks: text tests for all three; scenarios S25 (rule 1), S26 (rule 2) and S27 (rule 3).
 
 ## Why
 
