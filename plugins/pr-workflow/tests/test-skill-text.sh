@@ -189,8 +189,8 @@ same_sum() { # $1 what, $2 expected cksum, $3 text (no pipe into it: a subshell 
   s=$(printf '%s\n' "$3" | cksum | cut -d' ' -f1); [ "$s" = "$2" ] && ok || no "$1 changed (cksum $s): if that is intended and agreed, update the number here"
 }
 same_sum "the status-words block" 3847007358 "$wref"
-same_sum "pr-orchestrator's status rules" 1168538358 "$(rules "$po")"
-same_sum "pr-intake's status rules" 3740343609 "$(rules "$pi")"
+same_sum "pr-orchestrator's status rules" 46480041 "$(rules "$po")"
+same_sum "pr-intake's status rules" 1491304272 "$(rules "$pi")"
 tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^\*\*Status\*\* /){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
 same_tmpl() { # $1 skill file, expected template on stdin
   [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s status template differs from the agreed one"
@@ -212,6 +212,7 @@ same_tmpl "$po" <<'T'
 
 **Applied without the owner**
 - <item>: <type>, <priority>, <size>
+- <item>: decision <URL>
 
 **Couldn't read**
 - <what>: <why>
@@ -236,6 +237,7 @@ same_tmpl "$pi" <<'T'
 
 **Applied without the owner**
 - <item>: <type>, <priority>, <size>
+- <item>: decision <URL>
 
 **Couldn't read**
 - <what>: <why>
@@ -289,5 +291,52 @@ done
 grep -q '^### pr-gate$' "$here/README.md" && ok || no "README has no pr-gate section"
 grep -qx 'bash plugins/pr-workflow/tests/test-pr-gate.sh' "$here/README.md" && ok || no "README Tests lacks test-pr-gate.sh"
 [ -x "$here/bin/pr-gate" ] && ok || no "bin/pr-gate is not executable"
+# Standing decisions (#54).
+[ "$(jq -r '.userConfig.standing_decisions | "\(.type) \(.default) \(.title)"' "$pj")" = "boolean false Standing decisions" ] && ok || no "standing_decisions is not a boolean titled 'Standing decisions' with default false"
+[ "$(jq -r '.userConfig | keys_unsorted | (index("standing_decisions") - index("standing_triage"))' "$pj")" = 1 ] && ok || no "standing_decisions must follow standing_triage"
+sdblock() { awk '/<!-- standing-decisions -->/{on=1} on{print} /<!-- \/standing-decisions -->/{on=0}' "$1"; }
+sd=$(sdblock "$pa")
+[ -n "$sd" ] && [ "$(sdblock "$pi")" = "$sd" ] && ok || no "standing-decisions block is missing or differs between pr-author and pr-intake"
+for t in '`standing_decisions` is `${user_config.standing_decisions}`' 'If `false`, every gap in an agreed spec or plan goes to the owner' 'only when **all** of these hold' 'never the orchestrator' \
+         'an item agreed on a draft security advisory never qualifies' 'the line `Standing decisions: none for this item.` on a line of its own' 'the question names the exception' \
+         '**K1, ' '**K2, ' '**K3, ' '**K4, ' '**K5, ' '**E1, ' '**E2, ' '**E3, ' '**E4, ' '**E5, ' '**E6, ' '**E7, ' '**E8, ' '**E9, ' 'a print-only form included' \
+         '`Decision within the agreement (author, standing decisions):`' '`Decision within the agreement (intake, standing decisions):`' 'never edited after posting' \
+         'Only after the comment is posted, add the `decision-applied` label' 'gh label create decision-applied -R <repo> --description "Decision taken under the standing decisions; not yet shown to the owner"' \
+         "is **never the owner's word**" 'Set no `needs-owner`, send no `QUESTION`' 'the first line is `Decision overturned: <decision comment URL>`' 'it is an agreement amendment' \
+         'gh label create decision-overturned -R <repo> --description "Decision overturned by the owner; not yet applied"' 'It counts as **applied** once the intake has checked the PR at a head handed over after the overturn'; do
+  grep -qF -- "$t" <<<"$sd" && ok || no "standing-decisions block lacks: $t"
+done
+asd=$(section "$pa" "## 2. Author rules (only in \`\${user_config.author_repos}\`)" | awk '/^### Standing decisions$/{on=1} on{print}')
+isd=$(section "$pi" "## Order of work for each PR" | awk '/^### Standing decisions$/{on=1} on{print}')
+for t in 'in a section `## Decisions within the agreement` at the very end of the spec file' 'reply `Accepted` or your objection' 'strike the overturned entry with a link to the overturn' 'fold the entries into the text'; do
+  grep -qF -- "$t" <<<"$asd" && ok || no "pr-author Standing decisions lacks: $t"
+done
+for t in '**with its trailing `## Decisions within the agreement` section removed**' "its \`created_at\` is earlier than the PR's opening" '`lastEditedAt` null' 'never as a plain PR comment' 'once the author replied `Accepted`' \
+         'at every wake for a PR, and again before you set its gate, before the approval and before every merge' 'first line `Overturn not applied: <overturn URL>`' 'set no gate, post no approval and don'"'"'t merge, whatever the gate on the head says' \
+         'open a follow-up issue linking the overturn and the merged PR' '--state open --label decision-applied --limit 1000' 'Nothing waits on the listing'; do
+  grep -qF -- "$t" <<<"$isd" && ok || no "pr-intake Standing decisions lacks: $t"
+done
+grep '^- \*\*Gaps in the agreed spec or plan go to the owner\*\*' "$pa" | grep -qF 'except those "Standing decisions" (below) lets you settle' && ok || no "pr-author's gaps bullet does not point to Standing decisions"
+grep '^- \*\*Hand each head back\*\*' "$pa" | grep -F 'pushed where a fix was needed' | grep -qF '`Accepted`' && ok || no "pr-author's hand-back does not cover an unchanged head"
+grep '^- \*\*Open the PR only when the work is done\*\*' "$pa" | grep -qF 'every recorded decision on the item' && ok || no "pr-author's PR description does not list the decisions"
+section "$pi" "## What counts as the owner's word" | grep -qF 'first line starts `Decision within the agreement`** is a session'"'"'s record' && ok || no "pr-intake: a decision comment is not carved out of the owner's word"
+grep '^`pr-watch` watches PRs only\.' "$pi" | grep -qF -- '--state all --label decision-overturned --limit 1000' && ok || no "pr-intake: the every-wake paragraph does not list decision-overturned"
+s4=$(awk '/^4\. \*\*The gate status\*\*/{on=1} /^5\. /{on=0} on{print}' "$pi")
+for t in 'including its recorded decisions' 'lacks the author'"'"'s `Accepted`' 'Overturn not applied:' 'Decision overturned:'; do grep -qF -- "$t" <<<"$s4" && ok || no "pr-intake step 4 lacks: $t"; done
+grep "^- \*\*The approval is the intake's alone\*\*" "$pi" | grep -qF 'Overturn not applied:' && ok || no "pr-intake: an overturn does not hold the approval"
+grep '^- \*\*Before every merge\*\*' "$pi" | grep -qF 'Decision overturned:' && ok || no "pr-intake: no overturn read before a merge"
+grep '^- `standing_merge` is' "$pi" | grep -qF 'decision-applied' && ok || no "pr-intake: standing_merge line does not name decision-applied"
+grep '^2\. \*\*When it exits 0' "$pi" | grep -qF 'Decision overturned:' && ok || no "pr-intake: a wake for a PR does not read its issue for an overturn"
+for f in "$pi" "$po"; do grep '^- \*\*Applied without the owner:\*\*' "$f" | grep -qF 'decision-applied' && ok || no "$(basename "$(dirname "$f")"): Applied without the owner does not name decision-applied"; done
+section "$po" "## 1. Role and limits" | grep -qF 'never authors, reviews, gates, approves, merges, or decides for the owner' && ok || no "pr-orchestrator section 1 lost its limits"
+grep -qE 'Decision within the agreement \((author|intake),' "$po" && no "pr-orchestrator carries a decision record's first line" || ok
+s2=$(section "$po" "## 2. The owner's decisions")
+for t in 'first line starts `Decision within the agreement`' 'never the owner'"'"'s word or an answer; you neither judge nor post one' '--label decision-applied --limit 1000' '`Decision overturned: <decision comment URL>`' '--agreed <file>`, on the **issue**' 'Only after that post lands, add the `decision-overturned` label' 'gh label create decision-overturned'; do
+  grep -qF -- "$t" <<<"$s2" && ok || no "pr-orchestrator section 2 lacks: $t"
+done
+section "$pi" "## Settings" | grep -q '`standing_decisions`' && ok || no "pr-intake Settings does not name standing_decisions"
+grep -q "^- \*\*Don't change these settings yourself.\*\*.*\`standing_decisions\`" "$pa" && ok || no "pr-author settings bullet does not name standing_decisions"
+section "$here/README.md" "## Settings" | grep -q '^| `standing_decisions` |.*| `false` |$' && ok || no "README Settings table has no standing_decisions row"
+section "$here/README.md" "## The orchestrator" | grep -q '^- \*\*Adding `standing_decisions` to a profile:\*\* only after updating the plugin.*restarting every orchestrator' && ok || no "README lacks the profile warning"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
