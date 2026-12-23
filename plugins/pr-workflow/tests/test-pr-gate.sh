@@ -66,7 +66,20 @@ case "$code" in fail*) echo "gh: no network" >&2; exit "${code#fail }" ;; esac
 printf '%s\n' "$body"
 [ "$code" -lt 300 ]
 EOS
-chmod +x "$tmp/bin/curl" "$tmp/bin/gh"
+# cut and jq: the real ones, except that cut signals pr-gate once the status is posted when $FIX/late.kill exists, and
+# jq fails on the token request when $FIX/jq.fail exists.
+realcut=$(command -v cut) realjq=$(command -v jq)
+cat > "$tmp/bin/cut" <<EOS
+#!/bin/bash
+[ -f "\$FIX/late.kill" ] && grep -q 'POST repos/' "\$FIX/calls" && { kill -"\$(cat "\$FIX/late.kill")" "\$(cat "\$FIX/pid")"; rm "\$FIX/late.kill"; sleep 0.3; }
+exec "$realcut" "\$@"
+EOS
+cat > "$tmp/bin/jq" <<EOS
+#!/bin/bash
+[ -f "\$FIX/jq.fail" ] && case "\$*" in *'repositories: ['*) exit 5 ;; esac
+exec "$realjq" "\$@"
+EOS
+chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
 
 openssl genrsa -out "$tmp/key.pem" 2048 2>/dev/null; chmod 600 "$tmp/key.pem"
@@ -78,6 +91,8 @@ H=abcdef1234567890abcdef1234567890abcdef12
 S="repos/o/r/statuses/$H"; L="repos_o_r_commits_${H}_statuses_per_page_100"
 APPO=(--client-id Iv1.abc --key-file "$tmp/key.pem")
 
+names=$(grep -oE '\b[a-z_]+=' "$pg" | tr -d = | sort -u)
+case " $(echo $names) " in *" token "*" out "*|*" out "*" token "*) ;; *) echo "FAIL: can't list pr-gate's variables"; exit 1 ;; esac
 pass=0; fail=0
 ok() { pass=$((pass+1)); }
 no() { fail=$((fail+1)); echo "FAIL: $1"; }
@@ -99,8 +114,8 @@ reset() {
 run() {
   mkdir -p "$tmp/t"
   # perl: a background job starts with SIGINT ignored, which a shell can't undo.
-  # The variables pr-gate keeps secrets in, exported by the caller: they must not reach its children.
-  out=$(token=x jwt=x resp=x auth=x TMPDIR="$tmp/t" perl -e '$SIG{INT} = "DEFAULT"; open(F, ">", "$ENV{FIX}/pid"); print F $$; close F; exec @ARGV' "$BASH" "$pg" "$@" 2>&1 </dev/null); rc=$?
+  # The caller exports every variable name pr-gate uses: none may carry a secret to its children.
+  out=$(for v in $names; do export "$v=x"; done; TMPDIR="$tmp/t" perl -e '$SIG{INT} = "DEFAULT"; open(F, ">", "$ENV{FIX}/pid"); print F $$; close F; exec @ARGV' "$BASH" "$pg" "$@" 2>&1 </dev/null); rc=$?
   local j s
   j=$(sed -n 's/^Authorization: Bearer \(eyJ.*\)/\1/p' "$FIX/auth" 2>/dev/null | head -n 1)
   for s in "$TOK" "${j:-none-signed}" "$(sed -n 2p "$tmp/key.pem")"; do
@@ -173,6 +188,9 @@ run "${P[@]}" --client-id Iv1.abc --key-file "$tmp/enc.pem"; refused "an encrypt
 }
 test_calls() {
 # Each call before the post: failing, unexpected status, unexpected shape.
+reset; : > "$FIX/jq.fail"; run "${P[@]}" "${APPO[@]}"; refused "the token's limits can't be built" "can't build the App's token request"
+grep -q access_tokens "$FIX/calls" && no "asked for a token without limits" || ok
+for a in 'fail 1' $'500\n{}' $'200\n[]' $'200\n{"state":"open","head":{}}'; do reset; fx "gh-GET-repos/o/r/pulls/5" "$a"; run "${P[@]}"; refused "account, the PR read: ${a%%$'\n'*}" "pr-gate: "; done
 for f in curl-GET-app curl-GET-repos_o_r_installation curl-POST-app_installations_77_access_tokens gh-GET-repos_o_r_pulls_5; do
   for a in 'fail 6' $'500\n{}' $'401\n{"message":"Bad credentials '"$TOK"'"}' $'200\n[]' $'201\nnot json' $'200\n{"id":null,"token":7}'; do
     reset; fx "$f" "$a"; run "${P[@]}" "${APPO[@]}"; refused "$f: ${a%%$'\n'*}" "pr-gate: "
@@ -193,6 +211,17 @@ done
 for u in me 'other-app[bot]' ''; do reset; fx "curl-POST-$S" $'201\n'"$(status success gate "$u")"; run "${P[@]}" "${APPO[@]}"; t "created by '$u'" 3 "not gate-app[bot]"; done
 }
 test_revocation() {
+# Once the status is posted nothing exits 1: a late signal, or a result that can't be printed.
+for o in account app; do
+  reset; echo TERM > "$FIX/late.kill"
+  if [ $o = app ]; then run "${P[@]}" "${APPO[@]}"; else run "${P[@]}"; fi
+  t "TERM after the post, $o" 3 "interrupted while posting"
+  reset
+  if [ $o = app ]; then "$BASH" "$pg" "${P[@]}" "${APPO[@]}" >&- 2>"$tmp/err"; else "$BASH" "$pg" "${P[@]}" >&- 2>"$tmp/err"; fi
+  rc=$? out=$(cat "$tmp/err"); t "closed output, $o" 3 "couldn't be printed"
+done
+grep -q '^curl DELETE' "$FIX/calls" && ok || no "closed output: not revoked"
+reset; { "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>"$tmp/err"; echo $? > "$tmp/prc"; } | true; rc=$(cat "$tmp/prc") out=$(cat "$tmp/err"); t "the reader is gone" 3 "couldn't be printed"
 # The revocation: a failed one is a warning; an interrupted run still revokes.
 for a in 'fail 6' $'500\n{}'; do reset; fx "curl-DELETE-installation/token" "$a"; run "${P[@]}" "${APPO[@]}"; t "revocation ${a%%$'\n'*}" 0 "warning: the App's token couldn't be revoked"; done
 reset; fx "curl-DELETE-installation/token" 'fail 6'; fx "curl-POST-$S" 'fail 6'; run "${P[@]}" "${APPO[@]}"; t "revocation and post fail" 3 "couldn't be revoked"
@@ -251,6 +280,11 @@ reset; inst "[$I1]"; run app "${APPO[@]}"; t "app, repositories unreadable" 1 "c
 
 }
 test_usage() {
+# Without the App options only gh and jq are needed.
+mkdir "$tmp/few"; for b in bash tr cut cat head tail env grep sed dirname rm sleep; do ln -s "$(command -v $b)" "$tmp/few/$b"; done
+rm "$tmp/few/cut"; ln -s "$tmp/bin/gh" "$tmp/few/gh"; ln -s "$tmp/bin/jq" "$tmp/few/jq"; ln -s "$tmp/bin/cut" "$tmp/few/cut"; ln -s "$tmp/bin/answer" "$tmp/few/answer"
+reset; out=$(PATH="$tmp/few" "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "account post without openssl and curl" 0 "posted"
+reset; out=$(PATH="$tmp/few" "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>&1); rc=$?; t "app post without openssl" 1 "needs openssl"
 # Usage.
 u() { reset; run "$@"; t "usage: $*" 1 ""; [ -s "$FIX/calls" ] && no "usage: called GitHub: $*" || ok; }
 u; u nope; u post; u post o/r; u post o 5 --head $H --context g; u post ../r 5 --head $H --context g; u post o/r x --head $H --context g

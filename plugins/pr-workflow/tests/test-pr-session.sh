@@ -410,6 +410,7 @@ mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = 7')"; bad "repo list not a
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = "o/z1, not a repo"')"; bad "bad repo entry" "bad repo not a repo"
 mkprof z "$(printf '%s' "$A" | jq -c '.tracker_repo = "x"')"; bad "bad tracker" "bad tracker_repo x"
 mkprof z "$(printf '%s' "$A" | jq -c '.gate_status = "a\nb"')"; bad "control character" "gate_status has a control character"
+mkprof z "$(printf '%s' "$A" | jq -c '.gate_status = "owner\u0027s"')"; bad "single quote in the gate" "gate_status has a single quote"
 mkprof z '{"author_repos":"","intake_repos":"","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":""}'; bad "empty tracker" "no tracker"
 for n in a-b a.b; do
   out=$(pa --profile "$n" "${pid[@]}" --window "$n-x" --orchestrator "$n-o"); check "[3] profile name $n refused" 1 $? "$out" "--profile must match"

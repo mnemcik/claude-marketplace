@@ -138,7 +138,7 @@ The only way the intake sets or reads the gate status. Anything that can post a 
 
 **Rotating the key:** generate a second key on the App's page, replace both copies, run `pr-gate app`, then delete the old key on GitHub; both work meanwhile. If the key leaked, stop merging and rotate at once. Its holder can set any commit status in the installed repos, but can't merge. Tokens already made may work for up to an hour, so after that hour review and gate every open PR again, whatever its status says, and check the PRs merged since the leak. A PR that fails that review needs a new head, since `pr-gate` can't take a `success` back.
 
-**Limits:** a session running as your user can read the key file, and one with your admin rights can merge past the gate or change branch protection. The gate proves who set it, not that the review was any good. The key check reads the owner and mode bits, not ACLs.
+**Limits:** a session running as your user can read the key file, and one with your admin rights can merge past the gate or change branch protection. The gate proves who set it, not that the review was any good. The key check reads the owner and mode bits of the file itself, not ACLs and not the folders above it: keep it in a folder only you can write to.
 
 ### pr-pane-close
 
@@ -160,7 +160,7 @@ Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Cla
 /plugin install pr-workflow@mnemcik
 ```
 
-Requires `jq` 1.6 or newer, `openssl` and `curl` 7.55 or newer (for `pr-gate`), `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.334 or newer.
+Requires `jq` 1.6 or newer, `openssl` and `curl` 7.55 or newer (only for `pr-gate` with a GitHub App), `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.334 or newer.
 
 ## Settings
 
@@ -180,6 +180,8 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `end_check` | command the `DONE` gate runs (`bash -c`, in the session's start folder, 60 s) to check the workspace's end step ran ("Ending a session"); it must not depend on that folder's contents (absolute paths, no folder config); empty: no author or orchestrator `DONE` passes | empty |
 | `context_budget_tokens` | context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it ("Long sessions"); a whole number from 100,000 to below 10^12, anything else counts as 400,000 | `400000` |
 | `profile` | set by `pr-session --profile` for one run; leave it empty ("Separate domains") | empty |
+
+`gate_status` and the two gate App settings must not contain a `'` (the intake passes them in single quotes; `pr-session` refuses one in a profile).
 
 The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, and the gate App's client ID and key path), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
 

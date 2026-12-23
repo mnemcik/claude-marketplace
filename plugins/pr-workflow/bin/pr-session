@@ -248,7 +248,8 @@ check_values='
           (select(((.gate_app_client_id // "") == "") != ((.gate_app_key_file // "") == "")) | "gate_app_client_id and gate_app_key_file go together: only one has a value"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
-          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character")
+          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character"),
+          (select((.gate_status | type) == "string" and (.gate_status | test("\u0027"))) | "gate_status has a single quote")
         end ),
       (["author_repos","intake_repos"][] as $k | select((.[$k] | type) == "string") | entries($k)[] | select(repo_ok | not) | "bad repo \(.)"),
       (select((.tracker_repo | type) == "string" and (.tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "")) != "") | .tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "") | select(repo_ok | not) | "bad tracker_repo \(.)")
