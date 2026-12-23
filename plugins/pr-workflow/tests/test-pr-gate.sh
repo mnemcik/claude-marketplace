@@ -22,7 +22,7 @@ EOS
 cat > "$tmp/bin/curl" <<'EOS'
 #!/bin/bash
 printf 'curl %s\n' "$*" >> "$FIX/args"
-env > "$FIX/env-curl"
+env >> "$FIX/env-curl"
 who=curl method=GET url="" data=""
 [ "$1" = -q ] || echo "curlrc not disabled" >> "$FIX/bad"
 while [ $# -gt 0 ]; do
@@ -46,7 +46,7 @@ EOS
 cat > "$tmp/bin/gh" <<'EOS'
 #!/bin/bash
 printf 'gh %s\n' "$*" >> "$FIX/args"
-env > "$FIX/env-gh"
+env >> "$FIX/env-gh"
 [ "$1" = api ] || exit 1; shift
 who=gh method=GET path="" inc=0 input=0
 while [ $# -gt 0 ]; do
@@ -71,16 +71,22 @@ EOS
 realcut=$(command -v cut) realjq=$(command -v jq)
 cat > "$tmp/bin/cut" <<EOS
 #!/bin/bash
+env >> "\$FIX/env-cut"; printf 'cut %s\n' "\$*" >> "\$FIX/args"
 [ -f "\$FIX/late.kill" ] && grep -q 'POST repos/' "\$FIX/calls" && { kill -"\$(cat "\$FIX/late.kill")" "\$(cat "\$FIX/pid")"; rm "\$FIX/late.kill"; sleep 0.3; }
 exec "$realcut" "\$@"
 EOS
 cat > "$tmp/bin/jq" <<EOS
 #!/bin/bash
+env >> "\$FIX/env-jq"; printf 'jq %s\n' "\$*" >> "\$FIX/args"
 [ -f "\$FIX/jq.fail" ] && case "\$*" in *'repositories: ['*) exit 5 ;; esac
 exec "$realjq" "\$@"
 EOS
+# The other children only log their arguments and environment, for the search for secrets.
+for c in tr openssl; do
+  printf '#!/bin/bash\nenv >> "$FIX/env-%s"; printf "%s %%s\\n" "$*" >> "$FIX/args"\nexec "%s" "$@"\n' $c $c "$(command -v $c)" > "$tmp/bin/$c"
+done
 chmod +x "$tmp"/bin/*
-export PATH="$tmp/bin:$PATH"
+mkdir -p "$tmp/fix"; export PATH="$tmp/bin:$PATH" FIX="$tmp/fix"   # each section below has its own FIX
 
 openssl genrsa -out "$tmp/key.pem" 2048 2>/dev/null; chmod 600 "$tmp/key.pem"
 openssl rsa -in "$tmp/key.pem" -pubout -out "$tmp/pub.pem" 2>/dev/null
@@ -295,7 +301,7 @@ reset; run --help; t "help" 0 "Usage:"
 }
 parts="post refusals calls unclear revocation check app usage"
 for p in $parts; do
-  ( trap - EXIT; w="$tmp/w-$p"; mkdir -p "$w/bin"; cp -p "$tmp"/bin/* "$w/bin/"; cp -p "$tmp"/*.pem "$w/"
+  ( trap - EXIT; w="$tmp/w-$p"; mkdir -p "$w/bin" "$w/fix"; cp -p "$tmp"/bin/* "$w/bin/"; cp -p "$tmp"/*.pem "$w/"
     tmp=$w FIX="$w/fix"; export FIX PATH="$w/bin:$PATH"; APPO=(--client-id Iv1.abc --key-file "$tmp/key.pem")
     "test_$p"; echo "$pass $fail" > "$w/count" ) > "$tmp/out-$p" 2>&1 &
 done
