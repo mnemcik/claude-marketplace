@@ -244,6 +244,7 @@ check_values='
           (select(has("end_check")) | .end_check | select(type != "string" or test("[[:cntrl:]\u2028\u2029]")) | "end_check must be a string without control characters"),
           (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number from 100000 to below 1e12"),
           (gate_app[] as $k | select(has($k)) | .[$k] | select(type != "string" or test("[[:cntrl:]\u2028\u2029\u0027]")) | "\($k) must be a string without control characters or a single quote"),
+          (select((.gate_app_client_id | type) == "string" and (.gate_app_client_id | test("^[A-Za-z0-9._-]*$") | not)) | "gate_app_client_id may hold only letters, digits and . _ -"),
           (select((.gate_app_key_file | type) == "string" and .gate_app_key_file != "" and (.gate_app_key_file | startswith("/") | not)) | "gate_app_key_file must be an absolute path"),
           (select(((.gate_app_client_id // "") == "") != ((.gate_app_key_file // "") == "")) | "gate_app_client_id and gate_app_key_file go together: only one has a value"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),

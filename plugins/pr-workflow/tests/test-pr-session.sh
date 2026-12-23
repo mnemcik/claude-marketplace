@@ -405,6 +405,7 @@ done
 for v in '"/a\nb"' '"/a'"'"'b"' false; do
   mkprof z "$(printf '%s' "$A" | jq -c --argjson v "$v" '. + {gate_app_client_id:"x", gate_app_key_file:$v}')"; bad "gate App key file $v" "gate_app_key_file must be a string without control characters or a single quote"
 done
+mkprof z "$(printf '%s' "$A" | jq -c '. + {gate_app_client_id:"Iv1.a ", gate_app_key_file:"/k"}')"; bad "gate App client ID pr-gate refuses" "gate_app_client_id may hold only"
 mkprof z "$(printf '%s' "$A" | jq -c '. + {gate_app_client_id:"x", gate_app_key_file:"k.pem"}')"; bad "gate App relative key path" "gate_app_key_file must be an absolute path"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = 7')"; bad "repo list not a string" "intake_repos must be a string"
 mkprof z "$(printf '%s' "$A" | jq -c '.intake_repos = "o/z1, not a repo"')"; bad "bad repo entry" "bad repo not a repo"

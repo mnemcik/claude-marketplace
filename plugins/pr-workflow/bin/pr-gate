@@ -29,13 +29,13 @@
 
 # Tracing would print the secrets. A variable (a local too) keeps the export attribute of one the caller exported
 # under the same name, which would put a secret in every child's environment: so every name that ever holds one is
-# unset here.
-set +x +v +a
+# unset here. errexit, inherited through SHELLOPTS, would end the script before it can tell an unclear outcome.
+set +x +v +a +e
 unset token jwt resp auth out sig t m
 set -u -o pipefail
 export LC_ALL=C
 API=https://api.github.com
-token="" jwt="" posting=0 slug="" app_id="" inst=""
+token="" jwt="" posting=0 shield=0 caught=0 slug="" app_id="" inst=""
 
 warn() { printf 'pr-gate: %s\n' "$*" >&2; }
 die() { warn "$*"; exit 1; }
@@ -52,13 +52,13 @@ safe() {
 
 # call AUTH METHOD PATH [BODY]: one request to GitHub's API as the App or its installation. Sets code (the HTTP
 # status, 000 without an answer) and resp (the body); returns curl's exit code. -q: a ~/.curlrc could trace the
-# request. No redirect is followed.
+# request. No redirect is followed. With shield=1 a signal doesn't reach curl.
 call() {
   local auth=$1 method=$2 path=$3 out rc a
   a=(-q -s --proto "=https" --connect-timeout 10 --max-time 30 -X "$method" -H @-
      -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -w '\n%{http_code}')
   [ $# -ge 4 ] && a+=(-H "Content-Type: application/json" --data "$4")
-  out=$(printf 'Authorization: Bearer %s\n' "$auth" 2>/dev/null | curl "${a[@]}" "$API/$path" 2>/dev/null); rc=$?
+  out=$([ "$shield" = 1 ] && trap '' INT TERM HUP; printf 'Authorization: Bearer %s\n' "$auth" 2>/dev/null | curl "${a[@]}" "$API/$path" 2>/dev/null); rc=$?
   code=${out##*$'\n'}; resp=${out%$'\n'*}
   [[ $code =~ ^[0-9]{3}$ ]] || { code=000; resp=""; }
   return $rc
@@ -133,18 +133,19 @@ find_installation() {
   inst=$(field '.id | numbers') || die "unexpected answer about the App's installation on $repo"
 }
 # mint INSTALLATION BODY: sets token. BODY limits it; without one GitHub gives the App's full rights, so an empty
-# one is refused. Signals are ignored meanwhile, so that a token GitHub made is never lost
-# before it can be revoked.
+# one is refused. A signal meanwhile is noted, and stops the script once the token is stored: a token GitHub made is
+# never lost before it can be revoked, and nothing is posted after an interrupt.
 mint() {
   local rc t=""
   [ -n "$2" ] || die "can't build the App's token request"
-  trap '' INT TERM HUP
-  call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?
-  [ "$code" = 201 ] && { t=$(field '.token | strings') || t=""; }
+  trap 'caught=1' INT TERM HUP
+  shield=1; call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?; shield=0
+  [ "$code" = 201 ] && { t=$(trap '' INT TERM HUP; field '.token | strings') || t=""; }
   # A value that can't stand in a header can't be used, nor revoked.
   case "$t" in *[!\!-~]*) t="" ;; esac
   token=$t; t=""
   trap on_signal INT TERM HUP
+  [ "$caught" = 0 ] || die "interrupted"
   if [ "$code" = 201 ]; then [ -n "$token" ] || die "unexpected answer to the App's token request"
   else die "can't get a token for the App ($(why $rc))"; fi
   resp=""

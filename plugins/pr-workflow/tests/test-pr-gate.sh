@@ -11,11 +11,11 @@ mkdir -p "$tmp/bin"
 # Stubs. Both log their arguments to $FIX/args and the call as "<who> METHOD path" to $FIX/calls, and read the answer
 # from $FIX/<who>-<METHOD>-<path with /?=& as _>: line 1 the HTTP code (or `fail N`: no answer, exit N), then the
 # body. curl's standard input (the authorization header) goes to $FIX/auth. No fixture: curl answers 404, gh fails.
-# A file $FIX/<fixture>.kill makes the stub signal pr-gate first, with the signal it holds.
+# A file $FIX/<fixture>.kill makes the stub signal pr-gate and itself first, as Ctrl-C would, with the signal it holds.
 cat > "$tmp/bin/answer" <<'EOS'
 f="$FIX/$who-$method-$(printf '%s' "$path" | tr '/?=&' '____')"
 echo "$who $method $path" >> "$FIX/calls"
-[ -f "$f.kill" ] && { kill -"$(cat "$f.kill")" "$(cat "$FIX/pid")"; sleep 0.3; }
+[ -f "$f.kill" ] && { kill -"$(cat "$f.kill")" "$(cat "$FIX/pid")"; kill -"$(cat "$f.kill")" $$; sleep 0.3; }
 code=404 body='{"message":"Not Found"}'
 [ -f "$f" ] && { code=$(head -n 1 "$f"); body=$(tail -n +2 "$f"); }
 EOS
@@ -228,6 +228,9 @@ for o in account app; do
 done
 grep -q '^curl DELETE' "$FIX/calls" && ok || no "closed output: not revoked"
 reset; { "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>"$tmp/err"; echo $? > "$tmp/prc"; } | true; rc=$(cat "$tmp/prc") out=$(cat "$tmp/err"); t "the reader is gone" 3 "couldn't be printed"
+reset; fx "curl-POST-$S" $'500\n{}'; fx "gh-POST-$S" $'500\n{}'
+out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>&1); rc=$?; t "errexit inherited, app" 3 "run pr-gate check"
+out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "errexit inherited, account" 3 "run pr-gate check"
 # The revocation: a failed one is a warning; an interrupted run still revokes.
 for a in 'fail 6' $'500\n{}'; do reset; fx "curl-DELETE-installation/token" "$a"; run "${P[@]}" "${APPO[@]}"; t "revocation ${a%%$'\n'*}" 0 "warning: the App's token couldn't be revoked"; done
 reset; fx "curl-DELETE-installation/token" 'fail 6'; fx "curl-POST-$S" 'fail 6'; run "${P[@]}" "${APPO[@]}"; t "revocation and post fail" 3 "couldn't be revoked"
@@ -235,7 +238,7 @@ for s in TERM HUP INT; do
   reset; echo $s > "$FIX/curl-POST-$(printf '%s' "$S" | tr / _).kill"; run "${P[@]}" "${APPO[@]}"; t "$s while posting" 3 "interrupted while posting"
   grep -q '^curl DELETE' "$FIX/calls" && ok || no "$s while posting: not revoked"
   reset; echo $s > "$FIX/curl-GET-app.kill"; run "${P[@]}" "${APPO[@]}"; refused "$s before the post" "interrupted"
-  reset; echo $s > "$FIX/curl-POST-app_installations_77_access_tokens.kill"; run "${P[@]}" "${APPO[@]}"
+  reset; echo $s > "$FIX/curl-POST-app_installations_77_access_tokens.kill"; run "${P[@]}" "${APPO[@]}"; refused "$s while minting" "interrupted"
   grep -q '^curl DELETE' "$FIX/calls" && ok || no "$s while minting: the token is lost"
 done
 
