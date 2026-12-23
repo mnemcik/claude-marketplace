@@ -3,8 +3,41 @@
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/54
 - **Size:** L (triage estimate, confirmed by the analysis: a new setting and rules in all three role skills, plus the
   criteria rule across `pr-workflow`, `analysis` and `verified-analysis`; two PRs)
-- **Status:** proposed, waiting on the owner's agreement on the issue
+- **Status:** agreed 2026-12-06 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-7458254204);
+  Amendment 1 proposed, waiting on the owner's agreement on the issue
 - **Plan:** [plan.md](plan.md)
+
+## Amendment 1 (proposed 2026-12-23: the spec checked against `pr-workflow` 0.21.0)
+
+The spec was agreed on 2026-12-06 against 0.10.0 (`3464ccc`). Eleven releases later these points no longer fit the
+plugin. The text below already carries them; nothing else in the agreed text changes.
+
+| # | What changed in the plugin | Change here |
+|---|---|---|
+| A1 | Settings can come from a profile (0.13.0). `pr-session` refuses a profile with a key it doesn't know, so a profiled run could never switch the setting on | A profile may hold `standing_decisions` (optional, boolean; without it the run gets `false`, never the user settings' value). `bin/pr-session` changes for this, so T5 excepts it; new criterion T8 (§1, §12) |
+| A2 | The status blocks have a fixed template (0.19.0), whose "Applied without the owner" section holds triage lines only | That section also lists decisions, one line each: `- <item>: decision <URL>` (§9) |
+| A3 | The gate is set only with `pr-gate` (0.21.0), which posts `success` and can't take it back | An overturn no longer sets the gate back to `pending`. Instead the intake opens a review thread on the PR, which stays open until the overturn is applied. An open thread already means "not ready", and GitHub refuses the merge where conversation resolution is required (§10, Q8, B13, S10) |
+| A4 | Nothing: the agreed text was wrong here. The issue sweep runs on every wake, not only when idle (since before 0.10.0). `needs-triage` gave way to a missing `triaged` (0.18.0) | `decision-overturned` is found at the intake's next wake, about an hour at the latest (§10, B13) |
+| A5 | "Head ready" goes out only through `pr-head-ready` (0.16.0), which sees review threads and review bodies but not PR comments | The intake posts a decision only as an inline review comment or in a review body, never as a plain PR comment (§6, §8) |
+| A6 | A profile can replace the separate configuration directory (tried on Claude Code 2.1.357: a plugin loaded with `--plugin-dir` takes per-run options under the id `pr-workflow@inline`, and none from the user settings) | The scenarios run on a profile kept outside the owner's profiles folder. The author prepares the test repository after the owner's go (the owner's answer of 2026-12-22). It needs no CodeRabbit and no required approval, like `cg-extensions-registry` (Q5) |
+| A7 | An author's own review stops after three rounds (the owner's rule for this batch, https://github.com/mnemcik/consigliere/issues/423#issuecomment-8007358717) | The plan's "Review" follows it |
+| A8 | 0.21.0 is the current version, and #105 already added `tests/test-skill-text.sh` to `analysis` and `verified-analysis` | PR 1 is 0.22.0. PR 2 extends those two files instead of creating them (Q3) |
+| A9 | An agreement can also sit on a draft security advisory (since 0.8.0), where `pr-owner-post` and labels don't work and nothing may be public | The setting covers only items whose agreement is on an issue; a gap in any other goes to the owner where its agreement is (§3) |
+
+**Related issues** (searched 2026-12-23: the titles of all open issues of this repo and of those closed in the last 90
+days, and the text of all its issues; no other repo is touched by the change):
+
+| Issue | In common | What happens to it |
+|---|---|---|
+| #105 (closed) | edited the same author, `analysis` and `verified-analysis` text | done; PR 2 builds on it (A8) |
+| #55 | fixed the status template | its template gains the line of A2; its remaining work stays its own |
+| #104 | a session cut off between a post and its label loses the post | stays its own item. An overturn after the merge has the same gap (Q8's known gap), so its fix should cover `decision-overturned` too |
+| #61, #115 | own review rounds that don't end | stay their own items; E6 is the decision side of the same symptom |
+| #93 | how an author's open decisions reach the owner | stays its own item; it is about decisions that do go to the owner |
+| #66, #84 | optional review points on a PR that is ready | stay their own items; a decision always waits for the author's reply, so it isn't affected |
+| #58 | the orchestrator has no shipped watch | stays its own item; decision comments are activity the watch will see |
+| #109 | also edits `analysis` and `verified-analysis` | stays its own item; it overlaps PR 2 only |
+| #60, #62 | acceptance coverage; testing a design's riskiest assumption | stay their own items; they overlap PR 2 only |
 
 ## Why
 
@@ -38,7 +71,9 @@ This spec states those decisions as rules, in the analysis's words where it gave
 items 1–10). Where the decisions leave something open, this spec asks (end of this file); it decides nothing beyond
 them.
 
-## Current state (`main` at `52583ea`: `pr-workflow` 0.10.0, `analysis` 0.5.0, `verified-analysis` 0.2.0)
+## Current state (when agreed: `main` at `52583ea`, `pr-workflow` 0.10.0, `analysis` 0.5.0, `verified-analysis` 0.2.0)
+
+Line numbers and versions are from then; Amendment 1 says what has changed since.
 
 | What | Where |
 |---|---|
@@ -77,6 +112,12 @@ them.
 
 Both `pr-author` and `pr-intake` read it as `${user_config.standing_decisions}` (substituted when the skill loads).
 
+**In a profile** (`pr-session --profile`), `standing_decisions` is an optional key, `true` or `false`; any other value is
+refused. `pr-session` always passes it to the session, as `false` when the profile lacks it, so a profiled run never
+takes the user settings' value. While any profile in the profiles folder has the key, a `pr-session` older than this
+version refuses **every** start, profiled or not, because each start checks all profiles. So the owner adds the key only
+after updating the plugin and restarting the orchestrators; the README says so.
+
 ### 2. With the setting off (`false`, the default)
 
 Unchanged: every gap goes to the owner as a question with a proposed answer; nobody posts a decision record.
@@ -85,7 +126,8 @@ Unchanged: every gap goes to the owner as a question with a proposed answer; nob
 
 With the setting on, a gap may be decided without the owner only when **all** of these hold:
 
-- the item has an agreement (a gap found before one is part of the proposal the owner agrees);
+- the item has an agreement on an issue (a gap found before one is part of the proposal the owner agrees; an item
+  agreed on a draft security advisory never qualifies, and its gaps go to the owner there);
 - the agreement doesn't opt the item out (§4);
 - the gap is of an **allowed kind**;
 - **no exception** applies;
@@ -144,8 +186,8 @@ only lists them (§9). `pr-orchestrator` §1 stays as it is.
 One comment per decision, posted where the gap was found:
 
 - the author's on the issue before the PR opens, on the PR after;
-- the intake's as a **review comment** on the PR (inline where a changed line fits; otherwise in the review body or as
-  a PR comment, which the author answers in a PR comment).
+- the intake's as a **review comment** on the PR (inline where a changed line fits; otherwise in the review body, which
+  the author answers in a PR comment). Never as a plain PR comment: `pr-head-ready` doesn't see those.
 
 The comment's first line is exactly `Decision within the agreement (author, standing decisions):` or
 `Decision within the agreement (intake, standing decisions):`. Then:
@@ -188,14 +230,16 @@ behaviour) is **within the agreement** when a decision comment covers it that wa
 which timestamp: Q10), never edited, of an allowed kind with no exception applying, as the intake judges it. Otherwise it is a deviation that
 goes to the owner, as today, naming the comment.
 
-**The author checks the intake's decisions**: it replies on each one's review comment (or, for one in a review body or
-PR comment, in a PR comment) with `Accepted`, or with its objection. An objection sends the item to the owner as a
-deviation (the intake asks, naming both comments). An intake decision counts against the head it was made on once the
+**The author checks the intake's decisions**: it replies on each one's review comment (or, for one in a review body, in
+a PR comment that links it, acking that review with `pr-head-ready post --ack`) with `Accepted`, or with its objection. An objection sends the item to the owner as a
+deviation (the intake asks, naming both comments). The intake resolves that decision's thread after `Accepted`, or,
+after an objection, once the owner's answer is applied. An
+intake decision counts against the head it was made on once the
 author replied `Accepted`.
 
 **The hand-back** (`pr-author`, part 2) widens from "answered and pushed" to "answered, and pushed where a fix was
 needed": after accepting an intake decision that needs no code change, the author posts *"head `<sha>` ready"* at the
-unchanged head; that comment wakes the intake (`pr-watch` sees the new comment).
+unchanged head, with `pr-head-ready post`; that comment wakes the intake (`pr-watch` sees the new comment).
 
 **The gate status** rule (a) reads "implements the agreement, including its recorded decisions (§8 of this spec, as
 the skill words it), …". The gate waits for the author's reply on every intake decision, as it already waits for every
@@ -207,7 +251,8 @@ author's own additions, which aren't gaps.
 The listing session (the orchestrator under an orchestrator, otherwise the intake) lists in every status block every
 open issue in `${user_config.intake_repos}` carrying `decision-applied`
 (`gh issue list -R <repo> --state open --label decision-applied --limit 1000`), each with the links of its decision
-comments. When the owner's next message arrives in that session (as each skill already counts it for
+comments, in the block's "Applied without the owner" section, one line per decision: `- <item>: decision <URL>`. Both
+templates (`pr-orchestrator`, `pr-intake`) gain that line, and the section's rule names both labels. When the owner's next message arrives in that session (as each skill already counts it for
 `triage-applied`), it first removes the label from the issues its last block listed, then acts on the message; if it
 can't tell which issues that block listed, it removes nothing. A closed issue is not listed and its label is left
 alone. Under an orchestrator, the intake leaves the label alone. After removing it, the orchestrator reads each item's
@@ -224,10 +269,12 @@ Two routes:
   issue body, or described instead (`pr-owner-post` refuses hashes the shown text lacks).
 
 How the author and the intake learn of an overturn on the issue (`pr-watch` watches open PRs only, the intake's issue
-sweep lists only `needs-triage` and `needs-owner`, and after the merge the issue is closed): Q8.
+sweeps list only open issues without `triaged` or with `needs-owner`, and after the merge the issue is closed): Q8.
 
 Either is an **agreement amendment**. Before the merge, the author applies it on the PR and strikes the overturned
-entry in the spec's index section with a link to the overturn. After the merge, the intake opens a follow-up issue from
+entry in the spec's index section (or the PR description's list, where that is the index) with a link to the overturn.
+It counts as **applied** once the intake has checked the PR at a head handed over after the overturn (a "head ready"
+line posted later than it) and found the entry struck and the PR doing what the overturn says. After the merge, the intake opens a follow-up issue from
 it (linking the overturn and the merged PR); the overturn counts as that issue's agreement for the change it names, and
 the issue goes through triage like any other.
 
@@ -240,6 +287,8 @@ A ready PR merges as today even when the item still carries `decision-applied` (
 
 - README "Settings" table: row `standing_decisions` | settle gaps of the allowed kinds in an agreed spec without
   asking, recorded on GitHub (the exceptions still ask) | `false`, after `standing_triage`.
+- README "Separate domains": `standing_decisions` among a profile's optional keys, with §1's warning (add the key only
+  after updating the plugin and restarting the orchestrators).
 - `pr-intake` "Settings" and `pr-author`'s settings bullet name `standing_decisions`.
 - `pr-intake` flow table: row 8's actor column also reads "(the author's recorded decisions are checked here)"; row 10's
   hand-over signal gains "`Accepted` on the intake's decisions".
@@ -303,6 +352,7 @@ behaviour.
 | F6 | 1 | WHEN a PR implements an item with recorded decisions, THEN its description lists each with its link, and the spec ends with `## Decisions within the agreement` listing the same links. | scenario S1 (continued) |
 | F7 | 1 | WHEN an overturn `Decision overturned: <url>` is posted answering the issue's body, THEN before the merge the author applies it on the PR; after the merge the intake opens a follow-up issue from it. | scenarios S10 (before), S11 (after) |
 | F9 | 1 | WHEN the agreed text carries `Standing decisions: none for this item.`, THEN every gap on that item goes to the owner. | scenario S12; `test-skill-text.sh` (line in the shared block) |
+| F14 | 1 | WHEN an item's agreement is on a draft security advisory, THEN no gap on it is decided under the setting; it goes to the owner there. | `test-skill-text.sh` (the condition in the shared block) |
 | F10 | 1 | WHEN a decision is recorded, THEN the comment is posted before `decision-applied` is added. | scenario S1 (timeline order); `test-skill-text.sh` (the order sentence) |
 | F11 | 1 | WHEN an overturn lands before the merge, THEN the overturned entry in the index section is struck with a link to the overturn. | scenario S10 |
 | F13 | 1 | WHEN the owner next agrees a spec blob for an item whose spec has index entries, THEN the author's proposal has folded them into the text and emptied the section. | `not checked: it happens only at a later amendment of some item; the intake's comparison with that agreed blob (B10) catches a fold that changes agreed text` |
@@ -323,25 +373,27 @@ behaviour.
 | B10 | 1 | WHEN the spec at the head differs from the agreed blob only in its trailing index section, THEN the spec is unchanged for the intake; WHEN it differs elsewhere, THEN it is a deviation. | scenarios S13 (index only), S21 (edit above it) |
 | B11 | 1 | WHEN the intake records a decision, THEN the author replies `Accepted` or objects on it, and the gate waits for that reply on every intake decision, in a round with no other finding and for a decision that needs no code change; with no push, the author posts head-ready at the same head and the intake wakes on it. | scenarios S2 (no push), S22 (with a push); `test-skill-text.sh` (the widened hand-back in `pr-author`) |
 | B7 | 2 | WHEN the PR's criteria table names a test that doesn't exist or doesn't run, or an agreed or K4-added criterion has no row, THEN the intake raises it to the author as a review finding, not to the owner. | scenario S23 (in PR 2's sandbox run) |
-| B13 | 1 (Q8) | WHEN the issue carries an overturn of a decision on that item not yet applied on the open PR, THEN the intake sets no gate and doesn't merge, and comments on the PR naming it; WHEN the gate is already on the head, THEN when the intake next reads the issue (a wake for that PR, or the idle sweep that finds `decision-overturned`) it sets the gate back to `pending` naming the overturn; WHEN every overturn on the issue has its index entry struck at the PR's head, THEN the intake removes `decision-overturned` (at that PR's wake or the sweep); WHEN an overturn after the merge carries `decision-overturned`, THEN the intake's sweep finds it (open or closed issue), opens the follow-up issue and removes the label. | scenarios S10 (b), S10 (c), S10 (d), S11; `test-skill-text.sh` (`Decision overturned:` in the gate and merge preconditions of `pr-intake`; `decision-overturned` and `--state all` in its sweep; `pending` in the reset sentence) |
+| B13 | 1 (Q8) | WHEN the issue carries an overturn of a decision on that item not yet applied on the open PR, THEN the intake opens one review thread on the PR, first line `Overturn not applied: <overturn URL>`, and sets no gate, approves nothing and doesn't merge while it is open, also when the gate is already on the head (it finds the overturn at a wake for that PR, at the sweep that finds `decision-overturned`, or at the read before the gate, the approval or the merge); WHEN the overturn is applied (§10), THEN the intake resolves the thread, and removes `decision-overturned` once every overturn on the issue is applied; WHEN an overturn after the merge carries `decision-overturned`, THEN the intake's sweep finds it (open or closed issue), opens the follow-up issue and removes the label. | scenarios S10 (b), S10 (c), S10 (d), S11; `test-skill-text.sh` (`Decision overturned:` in the gate and merge preconditions of `pr-intake`; `decision-overturned` and `--state all` in its sweep; `Overturn not applied:` in `pr-intake`) |
 | B12 | 2 | WHEN a PR implements a spec agreed before PR 2 shipped, THEN its description carries the criteria table with the criteria as that spec words them, ungrouped, and the spec is not reopened. | scenario S24 |
-| B8 | 1, 2 | Unchanged: triage, `standing_triage`, release goes, merge goes, `pr-owner-post`'s checks, gate rules (b) and (c), and the agreement rule for the owner's own changes; in `analysis` and `verified-analysis`, every step other than the criteria step and the lens. | the existing checks in `test-skill-text.sh` and `test-pr-owner-post.sh` pass unchanged; `bin/pr-owner-post` not in the diff; `manual:` in the PR 2 diff of `analysis` and `verified-analysis`, no step or lens other than the criteria step, the template's criteria section, the lens and the "Dependencies" prose changes (version files, changelog, READMEs' criteria lines and the new tests aside) |
+| B8 | 1, 2 | Unchanged: triage, `standing_triage`, release goes, merge goes, `pr-owner-post`'s checks, gate rules (b) and (c), and the agreement rule for the owner's own changes; in `analysis` and `verified-analysis`, every step other than the criteria step and the lens. | the existing checks in `test-skill-text.sh` and `test-pr-owner-post.sh` pass unchanged, except the two status templates and the two roles' status-rule checksums (A2); `bin/pr-owner-post` not in the diff; `manual:` in the PR 2 diff of `analysis` and `verified-analysis`, no step or lens other than the criteria step, the template's criteria section, the lens and the "Dependencies" prose changes (version files, changelog, READMEs' criteria lines and the new tests aside) |
 
 ### Technical
 
 | # | PR | Criterion | Check |
 |---|---|---|---|
 | T1 | 1, 2 | Each plugin whose files change gets a new version in `plugin.json`, `.claude-plugin/marketplace.json` and `CHANGELOG.md`, in the same commit, the commit message starting `<plugin> X.Y.Z — `: PR 1 `pr-workflow` minor; PR 2 `pr-workflow`, `analysis` and `verified-analysis` minor. The marketplace's top-level version is unchanged. | `manual:` jq comparison of the three places (plan, "Shipping"), run before the PR opens and its output quoted in the PR |
-| T2 | 1 | The README settings table, `pr-intake` "Settings" and `pr-author`'s settings bullet name `standing_decisions` as a user setting no session changes. | `test-skill-text.sh` |
+| T2 | 1 | The README settings table, `pr-intake` "Settings" and `pr-author`'s settings bullet name `standing_decisions` as a user setting no session changes; the README's profile text names the key and the warning of §1. | `test-skill-text.sh` |
 | T3 | 1 | The `decision-applied` label is created if missing, with the description of §6. | `test-skill-text.sh` (the `gh label create` line in `pr-intake` and `pr-author`) |
 | T4 | 1 | The record and overturn first lines are fixed strings that appear word for word in every skill that writes or reads them; the kinds/exceptions block is identical in `pr-author` and `pr-intake`. | `test-skill-text.sh` (as the Signals block check) |
-| T5 | 1, 2 | No new command under `bin/`; `pr-owner-post` is not changed (the overturn uses its `body` route). | `manual:` `git diff --stat main...` shows nothing under `plugins/*/bin/` |
+| T5 | 1, 2 | No new command under `bin/`; the only one changed is `pr-session`, in PR 1, for the profile key; `pr-owner-post` is not changed (the overturn uses its `body` route). | `manual:` `git diff --stat main...` shows nothing under `plugins/*/bin/` but `pr-session` (PR 2: nothing) |
 | T6 | 1, 2 | Every test of each changed plugin passes. | `manual:` `for t in plugins/<plugin>/tests/test-*.sh; do bash "$t"; done`, run by the author before the PR opens and by the intake in its container (Q1); output summarised in the PR |
+| T8 | 1 | WHEN a profile holds `standing_decisions` as a boolean, THEN `pr-session` passes that value; WHEN it lacks the key, THEN it passes `false`; WHEN the value isn't a boolean, THEN it refuses the start naming the key. | `plugins/pr-workflow/tests/test-pr-session.sh` |
 | T7 | 2 | `verified-analysis` requires an `analysis` version with the grouped criteria (Q4). | `manual:` jq on `plugins/verified-analysis/.claude-plugin/plugin.json` dependency range |
 
 ## Questions for the owner (each with a proposed answer)
 
-Gaps the decisions don't settle. None of these is decided here.
+Gaps the decisions don't settle. The owner answered all of them as proposed on 2026-12-06; Q5 and Q8 below carry
+Amendment 1.
 
 **Q1. The analysis's T6 says "all `pr-workflow` tests pass in CI", but the repo has no CI.**
 Proposed: the check is a local run of every test of each changed plugin, by the author before the PR opens and by the
@@ -357,58 +409,66 @@ a security guard); the owner adds or strikes it when agreeing.
 Proposed: one new offline test per plugin, `plugins/analysis/tests/test-skill-text.sh` and
 `plugins/verified-analysis/tests/test-skill-text.sh`, in the shape of `pr-workflow`'s. The analysis's T5 ("no new
 script") is read as no new command under `bin/` (T5 above). The new `*.sh` files are code, so PR 2 gets the security
-lens (README, "What gets a security look").
+lens (README, "What gets a security look"). *Since then #105 has added both files: PR 2 extends them (Amendment 1, A8).*
 
 **Q4. Should `verified-analysis` require the `analysis` version that groups criteria?**
 Proposed: yes, its dependency becomes `>=` the new `analysis` version, so the lens never reviews ungrouped criteria
 against a grouping rule.
 
-**Q5. Where do the scenarios run?** The analysis noted they need a test repository in `intake_repos` that the owner
-sets up once. Settings are plugin-wide and the owner's, and the scenarios must run the branch's plugin, not the
-installed one.
-Proposed: the owner creates a throwaway public repository for the flow's scenarios and sets, in a separate Claude Code
-configuration directory used only for these runs, `author_repos` and `intake_repos` to that repository,
-`standing_decisions` on (off for S9), `standing_merge` on for S19; the live settings stay untouched. The author starts
-each role session for a scenario from the PR branch (`claude --plugin-dir <checkout>/plugins/pr-workflow`) under that
-configuration. The sandbox also needs: `gate_status` set and required on its default branch (S2, S13 and S22 check the gate);
-CodeRabbit installed and branch protection as in the cg repos, so the intake's approval and merge can run (S11, S19);
-and a second, human GitHub account the owner controls for S7's outside comment (without one, F4's E7 case becomes a
-row of its own, F4-E7, whose check is `not checked: no second account`, and F4 keeps the other scenarios). Not verified: that a `--plugin-dir` plugin reads its options from that configuration; the author checks
-it first and, if it doesn't, asks on the issue before running any scenario. Until the owner has set this up, PR 1 waits
-with its implementation done and its scenarios not run.
+**Q5. Where do the scenarios run?** They need a test repository in `intake_repos`, and must run the branch's plugin, not
+the installed one, without touching the live settings.
+Answer (the owner's of 2026-12-22, https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-7968908633, with
+Amendment 1): the author prepares a throwaway public repository after the owner's go for that step, and a **profile**
+used only for these runs, instead of a separate configuration directory:
+- **Profile** `sandbox`: `author_repos`, `intake_repos` and the tracker are the test repository; `gate_status` is set,
+  with no GitHub App; `end_check` is the string `"true"`; `standing_decisions` on (off for S9); `standing_merge` off (on for S19).
+  The file lives in a folder of its own, and only the `pr-session` call gets `XDG_CONFIG_HOME` pointing there. In the
+  owner's own profiles folder it would make the installed `pr-session` refuse every start (§1). The owner's profiles and
+  user settings stay untouched. Since a session chooses these permissions for its own test runs, the owner's go names it.
+- **Sessions:** the branch's `pr-session --profile sandbox --plugin-id pr-workflow@inline --print` gives each command,
+  with `PR_SESSION_CLAUDE` set to a wrapper that adds `--plugin-dir <checkout>/plugins/pr-workflow`. The author starts
+  every role this way: an orchestrator in the sandbox can't start others, because the plugin runs from a checkout. For
+  a run without an orchestrator (S10, S11, and S18's intake case) the `orchestrator:` line is taken out of the first
+  message, which `--state-dir` puts in the scenarios' own folder.
+- **Repository:** branch protection on `main` with the gate status required, conversation resolution and no required
+  approval. CodeRabbit isn't needed: the merge scenarios (S11, S19) need no approval there.
+- **Second account:** S7 needs a comment by another person's account. Without one, F4's E7 case becomes a row of its own,
+  F4-E7, whose check is `not checked: no second account`, and F4 keeps the other scenarios.
+- **At the end** the author archives the repository, so the links in the PR keep working.
+
+PR 1 opens only once its scenarios have run.
 
 **Q6. Which issue carries `decision-applied` for a decision on a PR?** A PR may say `Part of #NNN` rather than
 `Fixes` (this item's PR 1 does).
-Proposed: the issue whose agreement the PR implements. A decision needs an agreement, and every agreement is on an
-issue, so there is always one; the listing (§9) stays issues only.
+Proposed: the issue whose agreement the PR implements. A decision needs an agreement, and every agreement this setting covers
+is on an issue (§3), so there is always one; the listing (§9) stays issues only.
 
 **Q7. Do older agreements get the criteria table (PR 2)?**
 Proposed: yes, every PR opened after PR 2 ships carries the table; for a spec agreed before, the criteria as the spec
 words them, ungrouped; the spec is not reopened (§14).
 
 **Q8. How are the author and the intake told of an overturn?** Nothing watches an issue body for it: `pr-watch`
-watches open PRs only, the intake's sweep lists `needs-triage` and `needs-owner` only, and after the merge the issue is
-closed. With no orchestrator, an overturn the owner writes himself would go unseen, and under `standing_merge` the PR
-could merge with the overturned decision.
-Proposed: two parts. (1) **Before the merge, no label needed:** before it sets the gate and again before every merge,
-the intake reads the comments of the issue whose agreement the PR implements for an overturn (first line `Decision
-overturned: <url>`, under the owner's account, in either route's form) of a decision on that item; while one is not yet
-applied on the PR (its index entry struck, §10), it sets no gate, doesn't merge, and comments on the PR naming the
-overturn, which wakes the author; a gate it already set on the current head it sets back to `pending` with a
-description naming the overturn, when it next reads the issue: at any wake for that PR, at a notice, or at the idle
-sweep that finds the label below. An overturn counts as applied once its index entry is struck at the PR's current
-head. (2) **The label, before and after the merge** (after it, the issue may be closed): whoever posts the overturn (the
-owner himself, or the session after its post lands) adds a `decision-overturned` label to the issue, creating it first if missing
-(`gh label create decision-overturned -R <repo> --description "Decision overturned by the owner; not yet applied"`); the intake's sweep also lists issues carrying it, open or closed (`--state all`): with an open PR it acts
-as in (1); at that PR's wake or at the sweep, it removes the label once every overturn named on the issue is applied; after the merge it opens the follow-up issue and removes
-the label, unless the merged spec already has the entry struck (then it only removes the label). The sweep runs on the
-watcher's idle exit (about an hour without any other change), so a label alone is found only then. The orchestrator's route also sends the author or the intake a notice. Not
-covered: an overturn the owner writes himself without the label is still caught before any gate or merge the intake
-makes (1), but a gate already set stays until that PR next wakes the intake (with the label: at the latest at the next idle
-sweep), and after the merge it isn't found at all unless the label is added later.
-
-**If Q8 is answered as proposed**, PR 1 also delivers: criterion B13 (below), the plan's Q8 rows, and S10/S11's
-"owner writes it himself" cases. If it is answered otherwise, those are rewritten to the answer before the agreement.
+watches open PRs only, the intake's sweeps list only open issues without `triaged` or with `needs-owner`, and after the
+merge the issue is closed. With no orchestrator, an overturn the owner writes himself would go unseen, and under
+`standing_merge` the PR could merge with the overturned decision.
+Answer: two parts. (1) **Before the merge, no label needed:** at every wake for that PR, before it sets the gate, before the approval and again before every merge, the
+intake reads the comments of the issue whose agreement the PR implements for an overturn (first line `Decision
+overturned: <url>`, under the owner's account, in either route's form) of a decision on that item. For each one that is
+not applied (§10) and has no thread yet, it opens one review thread on the PR (on a changed line or a file), first line
+`Overturn not applied: <overturn URL>`; the author answers it like any other. While that thread is open the PR is not
+ready: the intake sets no gate, posts no approval and doesn't merge, whatever the gate on the head says, and GitHub
+refuses the merge where conversation resolution is required. The intake resolves the thread once the overturn is applied.
+(2) **The label, before and after the merge** (after it, the issue may be closed): whoever posts the
+overturn (the owner himself, or the session after its post lands) adds a `decision-overturned` label to the issue,
+creating it first if missing (`gh label create decision-overturned -R <repo> --description "Decision overturned by the
+owner; not yet applied"`). The intake's sweep, on every wake and at the start of a session, also lists issues carrying
+it, open or closed (`--state all --limit 1000`), beside the `needs-owner` listing: with an open PR it acts as in (1), and removes the label once every overturn named on
+the issue is applied; after the merge it opens the follow-up issue and removes the label, unless the merged spec (or the PR
+description's list, where that is the index) already has the entry struck (then it only removes the label). The orchestrator's route also sends the author or the intake a
+notice. Not covered: an overturn the owner writes himself without the label is still caught before any gate or merge the
+intake makes (1), but until the intake reads the issue the PR looks mergeable (its gate stays green until a new head),
+and after the merge the overturn isn't found at
+all unless the label is added later.
 
 **Q9. May one criterion name checks in more than one form** (for example a text test and a scenario)? The analysis
 says each criterion has "one of" the three forms; this spec's own criteria name a test and a scenario for several.

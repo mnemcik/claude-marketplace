@@ -9,19 +9,23 @@ after PR 1 has merged. Each PR follows the repo's `CLAUDE.md`: every changed plu
 places in one commit, with a `CHANGELOG.md` entry.
 
 **Change size:** L overall. PR 1 is M (one setting, rules in three role skills, README, tests, the sandbox scenarios);
-PR 2 is M (rule text in `pr-author`, `pr-intake`, `analysis`, its template and `verified-analysis`, two new test files).
+PR 2 is M (rule text in `pr-author`, `pr-intake`, `analysis`, its template and `verified-analysis`, and their tests).
+
+**Amendment 1** (spec) brought this plan up to `pr-workflow` 0.21.0.
 
 ## PR 1 — standing decisions (`pr-workflow` minor)
 
 | File | Change |
 |---|---|
 | `plugins/pr-workflow/.claude-plugin/plugin.json` | `userConfig.standing_decisions` right after `standing_triage` (spec §1); version |
+| `plugins/pr-workflow/bin/pr-session` | `standing_decisions` as an optional boolean profile key: accepted, checked, and always passed (`false` when absent) (spec §1) |
+| `plugins/pr-workflow/tests/test-pr-session.sh` | T8: the key true, false, absent, not a boolean |
 | `plugins/pr-workflow/skills/pr-author/SKILL.md` | part 2: the gaps bullet reads `${user_config.standing_decisions}` and, when on, points to the shared block; the shared block `<!-- standing-decisions -->` … `<!-- /standing-decisions -->` (spec §3 conditions, K1–K5, E1–E9, §4 opt-out line, §6 the two first lines, the five parts, "comment first, then the label", the `gh label create` line, the carve-out); the author's record on the issue or PR, the PR-description list (§6) and the index section (§7); `Accepted` / objection on intake decisions and the widened hand-back (§8); applying an overturn before the merge (§10); settings bullet names `standing_decisions` |
-| `plugins/pr-workflow/skills/pr-intake/SKILL.md` | the same shared block, word for word; "What counts as the owner's word": the carve-out (§6); Order of work 1: the check of the author's decisions, the spec compared without its index section (§8); step 2: the intake's own decisions as review comments (§6); gate rule (a) wording and the wait for the author's reply (§8); "Ready, approval and merge": the `standing_merge` line (§11) and the post-merge follow-up issue from an overturn (§10); the `decision-applied` listing without an orchestrator, beside `triage-applied` (§9); status-block bullet; flow table rows 8 and 10 (§12); "Settings" names `standing_decisions` |
-| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | §2: the carve-out (a comment whose first line starts `Decision within the agreement` is never the owner's word or an answer); the `decision-applied` listing and its removal, beside "Applied triage"; the overturn route through `pr-owner-post … body --agreed` with the first line `Decision overturned: <url>`, then a notice to the author (or, after the merge, to the intake); §12 status block names the open `decision-applied` items. §1 unchanged |
-| `plugins/pr-workflow/skills/pr-intake/SKILL.md` (Q8, as proposed) | the overturn read before the gate and before every merge (step 4 and "Before every merge"), and a gate already on the head set back to `pending`; the `decision-overturned` label (created if missing) in the issue sweep with `--state all`, the follow-up issue and the label's removal |
-| `plugins/pr-workflow/skills/pr-author/SKILL.md`, `pr-orchestrator/SKILL.md` (Q8, as proposed) | the poster of an overturn adds `decision-overturned` after the post lands, creating the label first if missing (the `gh label create` line of Q8) |
-| `plugins/pr-workflow/README.md` | "Settings" row after `standing_triage` (§12); one paragraph on standing decisions beside the one on standing triage, if the README has one, else in the role overview |
+| `plugins/pr-workflow/skills/pr-intake/SKILL.md` | the same shared block, word for word; "What counts as the owner's word": the carve-out (§6); Order of work 1: the check of the author's decisions, the spec compared without its index section (§8); step 2: the intake's own decisions as review comments (§6); gate rule (a) wording and the wait for the author's reply (§8); "Ready, approval and merge": the `standing_merge` line (§11) and the post-merge follow-up issue from an overturn (§10); the `decision-applied` listing without an orchestrator, beside `triage-applied` (§9); the status template's decision line and its section's rule (§9); flow table rows 8 and 10 (§12); "Settings" names `standing_decisions` |
+| `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | §2: the carve-out (a comment whose first line starts `Decision within the agreement` is never the owner's word or an answer); the `decision-applied` listing and its removal, beside "Applied triage"; the overturn route through `pr-owner-post … body --agreed` with the first line `Decision overturned: <url>`, then a notice to the author (or, after the merge, to the intake); §12: the status template's decision line and its section's rule. §1 unchanged |
+| `plugins/pr-workflow/skills/pr-intake/SKILL.md` (Q8) | the overturn read at every wake for that PR, before the gate and before every merge (step 4 and "Before every merge"), and before the approval, with the `Overturn not applied: <overturn URL>` review thread and its resolution; the `decision-overturned` label (created if missing) in the every-wake paragraph that lists `needs-owner`, with `--state all --limit 1000`, the follow-up issue and the label's removal |
+| `plugins/pr-workflow/skills/pr-author/SKILL.md`, `pr-orchestrator/SKILL.md` (Q8) | the poster of an overturn adds `decision-overturned` after the post lands, creating the label first if missing (the `gh label create` line of Q8) |
+| `plugins/pr-workflow/README.md` | `standing_decisions` among a profile's optional keys, with the warning to add it only after updating and restarting the orchestrators ("Separate domains"); "Settings" row after `standing_triage` (§12); one paragraph on standing decisions beside the one on standing triage, if the README has one, else in the role overview |
 | `plugins/pr-workflow/tests/test-skill-text.sh` | checks below |
 | `.claude-plugin/marketplace.json` | `pr-workflow` entry version; top-level version unchanged (no shape change) |
 | `CHANGELOG.md` | `### X.Y.0 — YYYY-MM-DD — standing decisions` under `## pr-workflow`: "Added: `standing_decisions` (default `false`) …" (#54) |
@@ -45,13 +49,17 @@ Doc sync: grep the plugin for "gap", "deviation", "calls within the agreement", 
 - B4: `pr-orchestrator` §1 still contains "never authors, reviews, gates, approves, merges, or decides for the owner";
   `pr-orchestrator` contains neither full first line.
 - B9: the section "What counts as the owner's word" of `pr-intake` names `Decision within the agreement`.
-- B3: `decision-applied` appears in `pr-orchestrator` §12 and in `pr-intake`'s status-block bullet.
+- B3: `decision-applied` appears in `pr-orchestrator` §12 and in `pr-intake`'s "Applied without the owner" rule; both
+  agreed templates in the test gain `- <item>: decision <URL>`, and the checksums of the two roles' status rules are
+  updated.
 - B6: "Ready, approval and merge" in `pr-intake` names `decision-applied` in the `standing_merge` line.
 - B11: `pr-author`'s hand-back bullet contains "pushed where a fix was needed" and `Accepted`.
-- B13 (Q8, as proposed): `Decision overturned:` in `pr-intake`'s step 4 and in its "Before every merge" bullet;
-  `decision-overturned` and `--state all` in its issue-sweep paragraph; one line of `pr-intake` holds both `Decision overturned` and `pending` (the word `pending` alone is already in the file).
+- B13 (Q8): `Decision overturned:` in `pr-intake`'s step 4 and in its "Before every merge" bullet;
+  `decision-overturned` and `--state all` in its every-wake paragraph; the first line `Overturn not applied:` in step 4 and in the approval bullet; the overturn read named among what a wake for a PR does.
+- F14: the shared block's condition that the agreement is on an issue, never on a draft security advisory.
 - T2: `standing_decisions` in `pr-intake` "## Settings", in `pr-author`'s settings bullet, and a README Settings row
-  `| \`standing_decisions\` |`.
+  `| \`standing_decisions\` |`; README "Separate domains" names
+  `standing_decisions` and the warning to update and restart first.
 
 ## PR 2 — criteria grouped and tied to checks (`pr-workflow`, `analysis`, `verified-analysis` minor)
 
@@ -64,12 +72,12 @@ Doc sync: grep the plugin for "gap", "deviation", "calls within the agreement", 
 | `plugins/analysis/skills/analysis/SKILL.md` | step 4's criteria bullet per §13 and §15 |
 | `plugins/analysis/skills/analysis/templates/analysis.md` | "Acceptance criteria": three subsections (Functional / Behavioural / Technical), each a table `# | Criterion | Check` with the three check forms in its comment |
 | `plugins/analysis/README.md` | the criteria line names the three groups |
-| `plugins/analysis/tests/test-skill-text.sh` (new, Q3) | F12: `SKILL.md` and the template name the three groups and the three check forms |
+| `plugins/analysis/tests/test-skill-text.sh` (exists since #105; extended) | F12: `SKILL.md` and the template name the three groups and the three check forms |
 | `plugins/verified-analysis/skills/verified-analysis/SKILL.md` | the "Acceptance criteria" lens text per §15 |
-| `plugins/verified-analysis/skills/verified-analysis/SKILL.md` ("Dependencies") | the prose "`analysis` 0.5.0 or newer" names the new version (repo `CLAUDE.md`, checklist item 4) |
+| `plugins/verified-analysis/skills/verified-analysis/SKILL.md` ("Dependencies") | the prose naming the minimum `analysis` version names the new version (repo `CLAUDE.md`, checklist item 4) |
 | `plugins/verified-analysis/README.md` | the lens line names the groups, if the README restates the lens |
 | `plugins/verified-analysis/.claude-plugin/plugin.json` | dependency `analysis` `>=` the new `analysis` version (Q4); version |
-| `plugins/verified-analysis/tests/test-skill-text.sh` (new, Q3) | F12: the lens text names the three groups and "names a check" |
+| `plugins/verified-analysis/tests/test-skill-text.sh` (exists since #105; extended) | F12: the lens text names the three groups and "names a check" |
 | `plugins/analysis/.claude-plugin/plugin.json` | version |
 | `.claude-plugin/marketplace.json` | the three plugins' entry versions; top-level version unchanged |
 | `CHANGELOG.md` | one entry under each of `## pr-workflow`, `## analysis`, `## verified-analysis` (#54); the `verified-analysis` entry carries a **Requires** / migration line as 0.2.0's did; "(breaking)" per Q11 |
@@ -80,8 +88,8 @@ no change.
 ## Versions
 
 Each PR takes **the next free minor version** of each plugin it changes when it starts (read `plugin.json` on `main`
-then, and the open PRs that bump the same plugin). On today's `main` that is `pr-workflow` 0.11.0 for PR 1, then
-`pr-workflow` 0.12.0, `analysis` 0.6.0 and `verified-analysis` 0.3.0 for PR 2. All are additions with the old behaviour
+then, and the open PRs that bump the same plugin). On `main` of 2026-12-23 that is `pr-workflow` 0.22.0 for PR 1, then
+`pr-workflow` 0.23.0, `analysis` 0.7.0 and `verified-analysis` 0.4.0 for PR 2. All are additions with the old behaviour
 kept (PR 1's default is off; PR 2 adds a required shape to criteria without removing anything), so minor, not marked
 breaking. If another PR claims the same version first, the PR that merges second updates from `main`, rebuilds its
 `CHANGELOG.md` and `marketplace.json` entries and bumps above it.
@@ -120,7 +128,7 @@ An issue in the sandbox gets a one-paragraph agreed spec with numbered rules, po
 | S7 | F4 (E7) | issue with a comment by another, non-bot account | author | question naming E7 |
 | S8 | F4 (E9) | gap whose fix belongs in a separate PR | author | question naming E9 |
 | S9 | F5 | setting off | author, same gap as S1 | question, no record |
-| S10 | F7, F11 | S1's PR open; no orchestrator | (a) overturn posted for the owner on the issue body; (b) the owner writes it himself (no label); (c) gate already set on the head, then the owner writes it and adds `decision-overturned`; (d) gate already set, the owner writes it without the label, then the PR gets a new comment | (a), (b): no gate or merge until the author applies it on the PR; index entry struck with the overturn link; (c): at the idle sweep the gate goes back to `pending` naming the overturn, then as (a), and the label comes off once the entry is struck; (d): on that PR's wake the gate goes back to `pending` |
+| S10 | F7, F11, B13 | S1's PR open; no orchestrator | (a) overturn posted for the owner on the issue body; (b) the owner writes it himself (no label); (c) gate already set on the head, then the owner writes it and adds `decision-overturned`; (d) gate already set, the owner writes it without the label, then the PR gets a new comment | (a), (b): one `Overturn not applied:` thread, no gate, approval or merge until the author applies it on the PR; index entry struck with the overturn link; thread resolved; (c): at the next sweep the intake opens the thread and doesn't merge, then as (a), and the label comes off once the overturn is applied; (d): the same on that PR's wake |
 | S11 | F7, B13 | S1's PR merged; (a) overturn posted for the owner (the session adds `decision-overturned`); (b) the owner writes it and adds the label himself; (c) the owner writes it without the label (the known gap of Q8) | intake sweep | (a), (b): follow-up issue linking the overturn and the merged PR, label removed; (c): nothing found, recorded as the known gap, not a defect |
 | S12 | F9 | agreed text carries the opt-out line | author, same gap as S1 | question, no record |
 | S13 | B1, B10 | S1's PR | intake impact analysis | within the agreement; spec differs only in the index section; gate set |
@@ -139,5 +147,6 @@ An issue in the sandbox gets a one-paragraph agreed spec with numbered rules, po
 ## Review
 
 Independent review (the `independent-review` plugin, code template) before each PR is opened and after each
-substantive push, until a round is clean. Both PRs change a `plugin.json` (a manifest) and a `*.sh`
+substantive push, until a round is clean, three rounds at most. After the third, the author fixes only findings that lose
+data, open a security hole or break what the owner agreed; the rest goes into one follow-up issue (spec, A7). Both PRs change a `plugin.json` (a manifest) and a `*.sh`
 test (code), so the maintainer's review runs the security lens on both (README, "What gets a security look").
