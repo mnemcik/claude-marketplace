@@ -91,7 +91,8 @@ on_exit() {
   exit $rc
 }
 # shellcheck disable=SC2329
-on_signal() { [ "$posting" = 1 ] && unclear "interrupted while posting"; die "interrupted"; }
+# It revokes by itself: after an exit in the middle of on_exit, Bash doesn't run that one again.
+on_signal() { trap '' INT TERM HUP QUIT; revoke; [ "$posting" = 1 ] && unclear "interrupted while posting"; die "interrupted"; }
 trap on_exit EXIT
 # A reader that is gone makes a write fail, which is handled, instead of ending the script.
 trap '' PIPE
