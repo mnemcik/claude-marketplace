@@ -308,12 +308,12 @@ for t in '`standing_decisions` is `${user_config.standing_decisions}`' 'If `fals
 done
 asd=$(section "$pa" "## 2. Author rules (only in \`\${user_config.author_repos}\`)" | awk '/^### Standing decisions$/{on=1} on{print}')
 isd=$(section "$pi" "## Order of work for each PR" | awk '/^### Standing decisions$/{on=1} on{print}')
-for t in 'in a section `## Decisions within the agreement` at the very end of the spec file' 'reply `Accepted` or your objection' 'strike the overturned entry with a link to the overturn' 'fold the entries into the text'; do
+for t in 'in a section `## Decisions within the agreement` at the very end of the spec file' 'reply `Accepted` or your objection' 'strike the overturned entry with a link to the overturn' 'fold the entries into the text' '**Post it before you hand over the head that relies on it**' 'an objection goes to the owner through the intake'; do
   grep -qF -- "$t" <<<"$asd" && ok || no "pr-author Standing decisions lacks: $t"
 done
 for t in '**with its trailing `## Decisions within the agreement` section removed**' "its \`created_at\` is earlier than the PR's opening" '`lastEditedAt` null' 'never as a plain PR comment' 'once the author replied `Accepted`' \
          'at every wake for a PR, and again before you set its gate, before the approval and before every merge' 'first line `Overturn not applied: <overturn URL>`' 'set no gate, post no approval and don'"'"'t merge, whatever the gate on the head says' \
-         'open a follow-up issue linking the overturn and the merged PR' '--state open --label decision-applied --limit 1000' 'Nothing waits on the listing'; do
+         'open a follow-up issue linking the overturn and the merged PR' '--state open --label decision-applied --limit 1000' 'Nothing waits on the listing' 'An objection goes to the owner as a deviation, in a question naming both comments' 'Resolve its thread after `Accepted`' 'Resolve it once the overturn is applied, and take `decision-overturned` off' 'then remove `decision-overturned`' 'remove the label from the issues the last status block listed, before acting on the message' 'the agreed text has no opt-out line'; do
   grep -qF -- "$t" <<<"$isd" && ok || no "pr-intake Standing decisions lacks: $t"
 done
 grep '^- \*\*Gaps in the agreed spec or plan go to the owner\*\*' "$pa" | grep -qF 'except those "Standing decisions" (below) lets you settle' && ok || no "pr-author's gaps bullet does not point to Standing decisions"
@@ -331,9 +331,15 @@ for f in "$pi" "$po"; do grep '^- \*\*Applied without the owner:\*\*' "$f" | gre
 section "$po" "## 1. Role and limits" | grep -qF 'never authors, reviews, gates, approves, merges, or decides for the owner' && ok || no "pr-orchestrator section 1 lost its limits"
 grep -qE 'Decision within the agreement \((author|intake),' "$po" && no "pr-orchestrator carries a decision record's first line" || ok
 s2=$(section "$po" "## 2. The owner's decisions")
-for t in 'first line starts `Decision within the agreement`' 'never the owner'"'"'s word or an answer; you neither judge nor post one' '--label decision-applied --limit 1000' '`Decision overturned: <decision comment URL>`' '--agreed <file>`, on the **issue**' 'Only after that post lands, add the `decision-overturned` label' 'gh label create decision-overturned'; do
+for t in 'first line starts `Decision within the agreement`' 'never the owner'"'"'s word or an answer; you neither judge nor post one' '--label decision-applied --limit 1000' '`Decision overturned: <decision comment URL>`' '--agreed <file>`, on the **issue**' 'Only after that post lands, add the `decision-overturned` label' 'gh label create decision-overturned' 'from none if you can'"'"'t tell which those were' 'then send the author a notice (after the merge: the intake)'; do
   grep -qF -- "$t" <<<"$s2" && ok || no "pr-orchestrator section 2 lacks: $t"
 done
+grep -qF "(the author's recorded decisions are checked here)" "$pi" && ok || no "pr-intake flow table: the impact analysis row does not name the recorded decisions"
+grep -qF 'replies, `Accepted` on the intake'"'"'s decisions, fix commits' "$pi" && ok || no "pr-intake flow table: the hand-over row does not name Accepted"
+grep '^1\. ' "$pi" | grep -qF 'So are differences a recorded decision covers ("Standing decisions", below' && ok || no "pr-intake step 1 does not point to Standing decisions"
+grep '^- \*\*Before every merge\*\*' "$pi" | grep -qF "if an overturn isn't applied, open its thread and don't merge" && ok || no "pr-intake: an unapplied overturn does not stop the merge"
+rsd=$(section "$here/README.md" "## Standing decisions")
+for t in 'Decision overturned: <the decision' '`decision-overturned`' 'Standing decisions: none for this item.' '--state all --label decision-applied'; do grep -qF -- "$t" <<<"$rsd" && ok || no "README Standing decisions lacks: $t"; done
 section "$pi" "## Settings" | grep -q '`standing_decisions`' && ok || no "pr-intake Settings does not name standing_decisions"
 grep -q "^- \*\*Don't change these settings yourself.\*\*.*\`standing_decisions\`" "$pa" && ok || no "pr-author settings bullet does not name standing_decisions"
 section "$here/README.md" "## Settings" | grep -q '^| `standing_decisions` |.*| `false` |$' && ok || no "README Settings table has no standing_decisions row"
