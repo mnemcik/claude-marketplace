@@ -236,6 +236,11 @@ out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "errexit inh
 # The exit handler turns an exit 1 while posting into 3: a copy that errexit can end shows it.
 sed 's/^set +x +v +a +e$/set +x +v +a/' "$pg" > "$tmp/no-e"; cmp -s "$pg" "$tmp/no-e" && no "no +e to take out"
 out=$(env SHELLOPTS=errexit "$BASH" "$tmp/no-e" "${P[@]}" 2>&1); rc=$?; t "an exit 1 while posting" 3 "the outcome of the post is unclear, run pr-gate check"
+case "$out" in *"posting failed"*) no "errexit didn't end the copy" ;; *) ok ;; esac
+# A signal while on_exit starts, before it ignores signals: a copy that sends itself one there still revokes once.
+sed 's/^  local rc=$?$/&; kill -TERM $$/' "$pg" > "$tmp/late"; [ "$(grep -c 'kill -TERM' "$tmp/late")" = 1 ] && ok || no "not one place for the signal in on_exit"
+reset; keep=$pg; pg="$tmp/late"; run "${P[@]}" "${APPO[@]}"; pg=$keep; t "a signal while exiting" 3 "interrupted while posting"
+[ "$(grep -c '^curl DELETE' "$FIX/calls")" = 1 ] && ok || no "a signal while exiting: not revoked once"
 # The revocation: a failed one is a warning; an interrupted run still revokes.
 for a in 'fail 6' $'500\n{}'; do reset; fx "curl-DELETE-installation/token" "$a"; run "${P[@]}" "${APPO[@]}"; t "revocation ${a%%$'\n'*}" 0 "warning: the App's token couldn't be revoked"; done
 reset; fx "curl-DELETE-installation/token" 'fail 6'; fx "curl-POST-$S" 'fail 6'; run "${P[@]}" "${APPO[@]}"; t "revocation and post fail" 3 "couldn't be revoked"
