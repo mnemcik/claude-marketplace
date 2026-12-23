@@ -26,7 +26,7 @@
 #
 # --profile NAME runs the session on the profile ${XDG_CONFIG_HOME:-$HOME/.config}/
 # pr-workflow/profiles/NAME.json (the seven option values, optionally
-# context_budget_tokens and end_check) instead of the user-scope
+# context_budget_tokens, end_check and the gate App's two options) instead of the user-scope
 # options: they go into the settings as pluginConfigs for the plugin (its id derived
 # from this script's cache path, or --plugin-id), the session's environment gets
 # PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
@@ -170,7 +170,7 @@ if [ -n "$branch" ]; then
 fi
 
 # Profiles (#74). A profile is the owner's file of the seven option values (and, optionally,
-# context_budget_tokens, #81, and end_check, #65); it reaches
+# context_budget_tokens, #81, end_check, #65, and gate_app_client_id with gate_app_key_file); it reaches
 # the session only through the settings JSON below, never through a workspace file.
 profiles_dir="${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles"
 user_settings="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json"
@@ -228,6 +228,7 @@ derive_plugin_id() {
 check_values='
   def keys7: ["author_repos","intake_repos","gate_status","standing_merge","standing_triage","bot_logins","tracker_repo"];
   def strs: ["author_repos","intake_repos","gate_status","bot_logins","tracker_repo"];
+  def gate_app: ["gate_app_client_id","gate_app_key_file"];
   def bools: ["standing_merge","standing_triage"];
   def entries($k): (.[$k] // "") | split(",") | map(gsub("^[[:space:]]+|[[:space:]]+$"; "")) | map(select(. != ""));
   def repo_ok: test("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$");
@@ -239,12 +240,17 @@ check_values='
           (["author_repos","intake_repos","tracker_repo"][] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string")
         else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
-          (keys[] as $k | select((keys7 + ["context_budget_tokens","end_check"] | index($k)) == null) | "unknown key \($k)"),
+          (keys[] as $k | select((keys7 + ["context_budget_tokens","end_check"] + gate_app | index($k)) == null) | "unknown key \($k)"),
           (select(has("end_check")) | .end_check | select(type != "string" or test("[[:cntrl:]\u2028\u2029]")) | "end_check must be a string without control characters"),
           (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number from 100000 to below 1e12"),
+          (gate_app[] as $k | select(has($k)) | .[$k] | select(type != "string" or test("[[:cntrl:]\u2028\u2029\u0027]")) | "\($k) must be a string without control characters or a single quote"),
+          (select((.gate_app_client_id | type) == "string" and (.gate_app_client_id | test("^[A-Za-z0-9._-]*$") | not)) | "gate_app_client_id may hold only letters, digits and . _ -"),
+          (select((.gate_app_key_file | type) == "string" and .gate_app_key_file != "" and (.gate_app_key_file | startswith("/") | not)) | "gate_app_key_file must be an absolute path"),
+          (select(((.gate_app_client_id // "") == "") != ((.gate_app_key_file // "") == "")) | "gate_app_client_id and gate_app_key_file go together: only one has a value"),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
-          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character")
+          (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character"),
+          (select((.gate_status | type) == "string" and (.gate_status | test("\u0027"))) | "gate_status has a single quote")
         end ),
       (["author_repos","intake_repos"][] as $k | select((.[$k] | type) == "string") | entries($k)[] | select(repo_ok | not) | "bad repo \(.)"),
       (select((.tracker_repo | type) == "string" and (.tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "")) != "") | .tracker_repo | gsub("^[[:space:]]+|[[:space:]]+$"; "") | select(repo_ok | not) | "bad tracker_repo \(.)")
@@ -382,7 +388,7 @@ if [ "$profiled" = 1 ]; then
     done
   done
   if [ -n "$profile" ]; then
-    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // "")} + {profile: $p}') \
+    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // ""), gate_app_client_id: (.gate_app_client_id // ""), gate_app_key_file: (.gate_app_key_file // "")} + {profile: $p}') \
       || die "can't read profile $profile"
   fi
 fi

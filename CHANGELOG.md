@@ -257,6 +257,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.21.0 — 2026-12-23 — the gate status is set and read with `pr-gate`, through a GitHub App when one is configured
+
+- **Added:** `pr-gate`. `post` sets the gate status on the head the intake reviewed, `check` says whether it is set on the current head, `app` shows what the App may do and where. With the new settings `gate_app_client_id` and `gate_app_key_file` it works as a dedicated GitHub App, so branch protection can accept the gate from that App alone; before, anything that could post a status or run a job of that name could turn it green. Without them the gate is set by the account `gh` is signed in as, as before. The README has the App's setup, key rotation and limits. ([consigliere#255](https://github.com/mnemcik/consigliere/issues/255))
+- **Changed in `pr-intake`:** the gate is set only with `pr-gate post`, and counts as set only when `pr-gate check` passes, which now runs before every ready report, approval and merge. A problem is tried once more on the next wake, then goes to the owner.
+- **Changed in `pr-session`:** a profile may hold the two settings, both or neither. A `'` in a profile's `gate_status` is refused too, because the intake now passes it in single quotes. **Update and restart every orchestrator before adding them to a profile:** an older `pr-session` refuses a profile with keys it doesn't know, and with it every start.
+
 ### 0.20.0 — 2026-12-22 — an author finds the related issues first
 
 - **Added in `pr-author`:** before the owner is asked to agree, the analysis or the proposed agreement includes every related issue, open and closed, in every repo the item touches, and says what happens to each. After the agreement, the affected issues get a comment and the related ones are linked, by the next author if the one who asked has ended; in repos the owner doesn't maintain, only after asking. Until then, no posted or pushed text names an issue there in a form GitHub links. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
