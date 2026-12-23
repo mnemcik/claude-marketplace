@@ -58,7 +58,7 @@ call() {
   a=(-q -s --proto "=https" --connect-timeout 10 --max-time 30 -X "$method" -H @-
      -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -w '\n%{http_code}')
   [ $# -ge 4 ] && a+=(-H "Content-Type: application/json" --data "$4")
-  out=$([ "$shield" = 1 ] && trap '' INT TERM HUP; printf 'Authorization: Bearer %s\n' "$auth" 2>/dev/null | curl "${a[@]}" "$API/$path" 2>/dev/null); rc=$?
+  out=$([ "$shield" = 1 ] && trap '' INT TERM HUP QUIT; printf 'Authorization: Bearer %s\n' "$auth" 2>/dev/null | curl "${a[@]}" "$API/$path" 2>/dev/null); rc=$?
   code=${out##*$'\n'}; resp=${out%$'\n'*}
   [[ $code =~ ^[0-9]{3}$ ]] || { code=000; resp=""; }
   return $rc
@@ -80,14 +80,22 @@ revoke() {
   [ $rc = 0 ] && [ "$code" = 204 ] || warn "warning: the App's token couldn't be revoked ($(why $rc)); it ends by itself within an hour"
   token=""
 }
+# Once posting has started nothing exits 1, and this is where that is made sure of: seen with Bash 5.2, on_signal
+# sometimes went on to its exit 1 while posting was 1, when the signal had ended a child too.
 # shellcheck disable=SC2329
-on_exit() { local rc=$?; trap '' INT TERM HUP; revoke; exit $rc; }
+on_exit() {
+  local rc=$?
+  trap '' INT TERM HUP QUIT
+  [ "$posting" = 1 ] && [ $rc = 1 ] && { warn "the outcome of the post is unclear, run pr-gate check"; rc=3; }
+  revoke
+  exit $rc
+}
 # shellcheck disable=SC2329
 on_signal() { [ "$posting" = 1 ] && unclear "interrupted while posting"; die "interrupted"; }
 trap on_exit EXIT
 # A reader that is gone makes a write fail, which is handled, instead of ending the script.
 trap '' PIPE
-trap on_signal INT TERM HUP
+trap on_signal INT TERM HUP QUIT
 
 check_key() {
   local uid; uid=$(id -u) || die "can't read the user id"
@@ -140,10 +148,10 @@ find_installation() {
 mint() {
   local rc re='"token"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._~+/=-]+)"'
   [ -n "$2" ] || die "can't build the App's token request"
-  trap 'caught=1' INT TERM HUP
+  trap 'caught=1' INT TERM HUP QUIT
   shield=1; call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?; shield=0
   [ "$code" = 201 ] && [[ $resp =~ $re ]] && token=${BASH_REMATCH[1]}
-  trap on_signal INT TERM HUP
+  trap on_signal INT TERM HUP QUIT
   [ "$caught" = 0 ] || die "interrupted"
   if [ "$code" = 201 ]; then [ -n "$token" ] || die "unexpected answer to the App's token request"
   else die "can't get a token for the App ($(why $rc))"; fi

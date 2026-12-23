@@ -119,9 +119,9 @@ reset() {
 # in an argument, in a child's environment or in a file pr-gate left; and a minted token was revoked last.
 run() {
   mkdir -p "$tmp/t"
-  # perl: a background job starts with SIGINT ignored, which a shell can't undo.
+  # perl: a background job starts with SIGINT and SIGQUIT ignored, which a shell can't undo.
   # The caller exports every variable name pr-gate uses: none may carry a secret to its children.
-  out=$(for v in $names; do export "$v=x"; done; TMPDIR="$tmp/t" perl -e '$SIG{INT} = "DEFAULT"; open(F, ">", "$ENV{FIX}/pid"); print F $$; close F; exec @ARGV' "$BASH" "$pg" "$@" 2>&1 </dev/null); rc=$?
+  out=$(for v in $names; do export "$v=x"; done; TMPDIR="$tmp/t" perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; open(F, ">", "$ENV{FIX}/pid"); print F $$; close F; exec @ARGV' "$BASH" "$pg" "$@" 2>&1 </dev/null); rc=$?
   local j s
   j=$(sed -n 's/^Authorization: Bearer \(eyJ.*\)/\1/p' "$FIX/auth" 2>/dev/null | head -n 1)
   for s in "$TOK" "${j:-none-signed}" "$(sed -n 2p "$tmp/key.pem")"; do
@@ -236,7 +236,7 @@ out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "errexit inh
 # The revocation: a failed one is a warning; an interrupted run still revokes.
 for a in 'fail 6' $'500\n{}'; do reset; fx "curl-DELETE-installation/token" "$a"; run "${P[@]}" "${APPO[@]}"; t "revocation ${a%%$'\n'*}" 0 "warning: the App's token couldn't be revoked"; done
 reset; fx "curl-DELETE-installation/token" 'fail 6'; fx "curl-POST-$S" 'fail 6'; run "${P[@]}" "${APPO[@]}"; t "revocation and post fail" 3 "couldn't be revoked"
-for s in TERM HUP INT; do
+for s in TERM HUP INT QUIT; do
   reset; echo $s > "$FIX/curl-POST-$(printf '%s' "$S" | tr / _).kill"; run "${P[@]}" "${APPO[@]}"; t "$s while posting" 3 "interrupted while posting"
   grep -q '^curl DELETE' "$FIX/calls" && ok || no "$s while posting: not revoked"
   reset; echo $s > "$FIX/curl-GET-app.kill"; run "${P[@]}" "${APPO[@]}"; refused "$s before the post" "interrupted"
