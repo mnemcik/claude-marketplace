@@ -134,16 +134,15 @@ find_installation() {
 }
 # mint INSTALLATION BODY: sets token. BODY limits it; without one GitHub gives the App's full rights, so an empty
 # one is refused. A signal meanwhile is noted, and stops the script once the token is stored: a token GitHub made is
-# never lost before it can be revoked, and nothing is posted after an interrupt.
+# never lost before it can be revoked, and nothing is posted after an interrupt. The token is read without a child
+# process, which a signal to the whole group (Ctrl-C) could end. Only characters a bearer token may have: another
+# value can't stand in a header, so it can't be used, nor revoked.
 mint() {
-  local rc t=""
+  local rc re='"token"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._~+/=-]+)"'
   [ -n "$2" ] || die "can't build the App's token request"
   trap 'caught=1' INT TERM HUP
   shield=1; call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?; shield=0
-  [ "$code" = 201 ] && { t=$(trap '' INT TERM HUP; field '.token | strings') || t=""; }
-  # A value that can't stand in a header can't be used, nor revoked.
-  case "$t" in *[!\!-~]*) t="" ;; esac
-  token=$t; t=""
+  [ "$code" = 201 ] && [[ $resp =~ $re ]] && token=${BASH_REMATCH[1]}
   trap on_signal INT TERM HUP
   [ "$caught" = 0 ] || die "interrupted"
   if [ "$code" = 201 ]; then [ -n "$token" ] || die "unexpected answer to the App's token request"

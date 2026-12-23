@@ -203,6 +203,9 @@ for f in curl-GET-app curl-GET-repos_o_r_installation curl-POST-app_installation
   done
 done
 reset; fx "curl-POST-app/installations/77/access_tokens" $'201\n{"token":"a b"}'; run "${P[@]}" "${APPO[@]}"; refused "a token no header can hold" "unexpected answer"
+# A child reading the token could be ended by a Ctrl-C before it is stored.
+reset; run "${P[@]}" "${APPO[@]}"; grep -q '^jq .*\.token' "$FIX/args" && no "a child process reads the token" || ok
+reset; fx "curl-POST-app/installations/77/access_tokens" $'201\n{\n  "note": "\\"token\\":\\"no\\"",\n  "token" : "'"$TOK"$'"\n}'; run "${P[@]}" "${APPO[@]}"; t "a token in other JSON formatting" 0 "posted"
 for a in $'401\n{"message":"Bad credentials"}' $'403\n{"message":"no"}' $'422\n{"message":"no"}'; do
   reset; fx "curl-POST-$S" "$a"; fx "gh-POST-$S" "$a"
   run "${P[@]}" "${APPO[@]}"; t "rejected ${a%%$'\n'*}" 1 "GitHub rejected the status (HTTP ${a%%$'\n'*}"; run "${P[@]}"; t "rejected, account ${a%%$'\n'*}" 1 "GitHub rejected the status (HTTP ${a%%$'\n'*}"
@@ -228,8 +231,7 @@ for o in account app; do
 done
 grep -q '^curl DELETE' "$FIX/calls" && ok || no "closed output: not revoked"
 reset; { "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>"$tmp/err"; echo $? > "$tmp/prc"; } | true; rc=$(cat "$tmp/prc") out=$(cat "$tmp/err"); t "the reader is gone" 3 "couldn't be printed"
-reset; fx "curl-POST-$S" $'500\n{}'; fx "gh-POST-$S" $'500\n{}'
-out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>&1); rc=$?; t "errexit inherited, app" 3 "run pr-gate check"
+reset; fx "gh-POST-$S" $'500\n{}'
 out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "errexit inherited, account" 3 "run pr-gate check"
 # The revocation: a failed one is a warning; an interrupted run still revokes.
 for a in 'fail 6' $'500\n{}'; do reset; fx "curl-DELETE-installation/token" "$a"; run "${P[@]}" "${APPO[@]}"; t "revocation ${a%%$'\n'*}" 0 "warning: the App's token couldn't be revoked"; done

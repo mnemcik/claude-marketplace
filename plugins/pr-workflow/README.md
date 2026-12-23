@@ -190,7 +190,7 @@ In a permission mode that checks each action (auto mode), three of the intake's 
 - an entry in `autoMode.allow` in your user settings, scoped to the intake repos and to CodeRabbit's reviews and threads (see Claude Code's auto-mode docs);
 - a `permissions.allow` rule for the dismissal endpoint (it matches any reviewer's review, so it is the widest).
 
-For the gate, add one `permissions.allow` rule per intake repo, `Bash(pr-gate post <owner>/<repo> *)`, in the settings of the workspace the intake runs in, not in your user settings: those apply to author sessions as well, which must never set the gate. If authors run in that same workspace, the rule reaches them too. Even this rule leaves the status name and the App options open: it also lets through a post under any other status name, and one without the App options, which posts as the account `gh` is signed in as. `Bash(pr-gate post *)` would allow the same on every repo that account can write to.
+For the gate, add one `permissions.allow` rule per intake repo, `Bash(pr-gate post <owner>/<repo> *)`, in the settings of the workspace the intake runs in, not in your user settings: those apply to author sessions as well, which must never set the gate. If authors run in that same workspace, the rule reaches them too. Even this rule leaves the status name and the App options open: it also lets through a post under any other status name, and one without the App options, which posts as the account `gh` is signed in as. `Bash(pr-gate post *)` would allow the same on every repo the App is installed on or that account can write to.
 
 If the environment refuses one of them, the intake doesn't try another way: it asks you on the PR with `needs-owner` (for `pr-gate`, after one more try on its next wake).
 
