@@ -75,7 +75,7 @@ While an item fails, the `SendMessage` is denied and the stop blocked once with 
 
 ### Separate domains
 
-To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link and owned by you; the name exactly as the folder lists it; the folder, checked where it points if it is a link, owned by you; neither writable by group or others; every folder above them owned by you or root and not writable by group or others unless sticky (with umask 002: `chmod go-w "${XDG_CONFIG_HOME:-$HOME/.config}"` and `chmod -RH go-w "${XDG_CONFIG_HOME:-$HOME/.config}/pr-workflow"`; each permission refusal on a path you own names the fix); one JSON object, read once) holding exactly the seven option values below, and optionally `context_budget_tokens` (a whole number from 100,000 to below 10^12; without it the run gets 400,000, not your user-scope value), and optionally `end_check` (a string without control characters; without it the run gets an empty one, so no `DONE` passes):
+To run the PR flow for unrelated groups of repos as separate batches on one machine, give each domain a **profile**: a file `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/<name>.json` (name: letters, digits and `_`, no `-` or `.`; the file not a link and owned by you; the name exactly as the folder lists it; the folder, checked where it points if it is a link, owned by you; neither writable by group or others; every folder above them owned by you or root and not writable by group or others unless sticky (with umask 002: `chmod go-w "${XDG_CONFIG_HOME:-$HOME/.config}"` and `chmod -RH go-w "${XDG_CONFIG_HOME:-$HOME/.config}/pr-workflow"`; each permission refusal on a path you own names the fix); one JSON object, read once) holding exactly the seven option values below, and optionally `context_budget_tokens` (a whole number from 100,000 to below 10^12; without it the run gets 400,000, not your user-scope value), and optionally `end_check` (a string without control characters; without it the run gets an empty one, so no `DONE` passes), and optionally `gate_app_client_id` with `gate_app_key_file` (both or neither, two empty strings count as neither; no control character or `'`, the path absolute; without them the run gets both empty, so it never uses the App of your user settings):
 
 ```json
 {"author_repos": "me/app", "intake_repos": "me/app, me/lib", "gate_status": "", "standing_merge": false,
@@ -116,6 +116,30 @@ pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--head SHA] [--dry-ru
 
 The only way an author posts its *"head `<sha>` ready"* line, and the intake's check before a review round on one (`check --line <that comment's id>`, which counts only reviews submitted, threads opened and acks posted up to that line; later ones stay under the intake's other rules, such as its handling of late CodeRabbit findings). Open items: a review thread that isn't resolved and has no comment after its first one from an account that isn't a bot (a deleted account counts as not a bot; a bot's later reply doesn't reopen an answered thread), and a submitted review (any state, dismissed included, any reviewer) whose body isn't blank and that no earlier line acked. `post` refuses (exit 2) while any is open that no `--ack` names; `--ack <id>` (the number in the review's `#pullrequestreview-<id>` URL) is the author's statement that it read that review and answered its findings on the PR. Otherwise it posts ``head `<sha7>` ready: <BODY_FILE>`` for the PR's current head and, as the last line, `<!-- pr-head-ready acked: <ids> -->`. Only that marker, on a comment by the authenticated account whose first line is a "head ready" line, acks anything, so a line written by hand, or by another account, hides no review. An `--ack` naming no submitted review with text is refused; one already acked is accepted with a note (to re-ack a review whose body was edited). A BODY_FILE containing the marker is refused (exit 1); `--head <sha>` refuses (exit 1) when the PR's head isn't the commit you pushed. Thread data that isn't the expected shape (a null comment, an author without a type, a response with errors) fails with exit 1 rather than counting as an answer. Exit codes: 0 clean or posted, 1 usage or a failed GitHub call (nothing posted), 2 open items. **Limits:** the `--ack` is the author's word; a bot's reply disputing a fix still counts its thread as answered, and so does a reply by any account that isn't a bot (on a public PR, anyone's); a review body edited after its ack stays acked; a marker written by hand by the same account is trusted, and so is one in a comment another account with write access edited (the check keys on the comment's author, not its editor).
 
+### pr-gate
+
+```sh
+pr-gate post  OWNER/REPO NUMBER --head SHA --context NAME [--client-id ID --key-file PATH]   # set the gate on the PR's head
+pr-gate check OWNER/REPO NUMBER --context NAME [--client-id ID --key-file PATH]              # is it set on the current head?
+pr-gate app   --client-id ID --key-file PATH                                                 # what the App may do, and where
+```
+
+The only way the intake sets or reads the gate status. Anything that can post a commit status, or run a workflow job of the gate's name, can turn a required check green. With a dedicated GitHub App as the check's only accepted source, only the App's key can.
+
+`post` sets `NAME` to `success` on the PR's head, which must be the full SHA the caller reviewed. With the App options it posts as the App, with a token limited to that repo and to commit statuses, and revokes the token on every way out (a failed revocation is a warning; the token ends by itself after an hour). Without them, or with both empty, it posts as the account `gh` is signed in as. It never falls back from the App to that account. `check` passes when the newest status of that name on the current head is `success` and, with the App options, was created by the App's bot account; without them, by anyone but `github-actions[bot]`. Both refuse a PR that isn't open, one App option without the other, an App that isn't installed on the repo, and a key file that is missing, isn't yours, or can be read or written by group or others. Exit codes: 0 posted, passed or printed; 1 usage, a refusal or a failed call (nothing was posted); 2 (`check`) not set on the head, or not from the App; 3 (`post`) the outcome is unclear: run `check`. The key, the signed JWT and the token never appear in an argument, the output or a file.
+
+**Setting up the App**, once:
+
+1. Register it at `https://github.com/settings/apps/new`, under the account that owns the repos: any free name, any homepage URL, no callback URL, no user authorisation, webhook off, repository permission **Commit statuses: Read and write** and nothing else (GitHub may add Metadata: Read-only by itself), installable only on this account.
+2. Generate a private key on the App's page. Keep the master copy in your password manager, and a working copy outside every repository, on the machine the intake runs on, in a file only you can read (`chmod 600`). Delete the download. Never put the key in an Actions secret, an environment or a repository: what a workflow can reach, a pull request may reach too.
+3. Install the App on the intake repos, all of them: with the App configured, `pr-gate` refuses a repo it isn't installed on. Check with `pr-gate app`; besides Metadata, `statuses: write` must be the only permission.
+4. Between runs, update the plugin and restart every orchestrator; only then set `gate_app_client_id` and `gate_app_key_file` (in the profile if the intake runs with one: an older `pr-session` refuses a profile with keys it doesn't know), and restart the intake.
+5. Once the App has set the gate on a PR, make it the required check's only source: set the check's `app_id` in branch protection to the App ID. Open PRs gated before need their gate again, from the App. Until this step, any source still satisfies the check.
+
+**Rotating the key:** generate a second key on the App's page, replace both copies, run `pr-gate app`, then delete the old key on GitHub; both work meanwhile. If the key leaked, stop merging and rotate at once. Its holder can set any commit status in the installed repos, but can't merge. Tokens already made may work for up to an hour, so after that hour review and gate every open PR again, whatever its status says, and check the PRs merged since the leak. A PR that fails that review needs a new head, since `pr-gate` can't take a `success` back.
+
+**Limits:** a session running as your user can read the key file, and one with your admin rights can merge past the gate or change branch protection. The gate proves who set it, not that the review was any good. The key check reads the owner and mode bits, not ACLs.
+
 ### pr-pane-close
 
 ```sh
@@ -136,7 +160,7 @@ Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Cla
 /plugin install pr-workflow@mnemcik
 ```
 
-Requires `jq` 1.6 or newer, `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.334 or newer.
+Requires `jq` 1.6 or newer, `openssl` and `curl` 7.55 or newer (for `pr-gate`), `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.334 or newer.
 
 ## Settings
 
@@ -146,7 +170,9 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 |---|---|---|
 | `author_repos` | where the author rules apply | empty |
 | `intake_repos` | where you are the maintainer | empty |
-| `gate_status` | commit status the intake sets on an agreed head, or on a bot PR's head after the bot-PR check | empty |
+| `gate_status` | commit status the intake sets, with `pr-gate`, on an agreed head, or on a bot PR's head after the bot-PR check; through the GitHub App below when one is configured | empty |
+| `gate_app_client_id` | client ID of the GitHub App that sets the gate status ("pr-gate"); set it together with the next one | empty (the account `gh` is signed in as sets it) |
+| `gate_app_key_file` | absolute path of that App's private key on the machine the intake runs on | empty |
 | `standing_merge` | merge ready PRs without asking (release PRs never) | `false` |
 | `standing_triage` | apply the intake's triage proposal without asking (the exceptions still ask) | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
@@ -155,14 +181,14 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `context_budget_tokens` | context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it ("Long sessions"); a whole number from 100,000 to below 10^12, anything else counts as 400,000 | `400000` |
 | `profile` | set by `pr-session --profile` for one run; leave it empty ("Separate domains") | empty |
 
-The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
+The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, and the gate App's client ID and key path), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
 
-In a permission mode that checks each action (auto mode), two of the intake's steps need your own authorisation, which the plugin never adds: resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. The choices, from narrowest:
+In a permission mode that checks each action (auto mode), three of the intake's steps can need your own authorisation, which the plugin never adds: setting the gate (`pr-gate post`; an allow rule for it is `Bash(pr-gate post *)` in `permissions.allow`, in the user settings of the machine the intake runs on; it covers every repo the App is installed on), resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. For the two CodeRabbit steps the choices are, from narrowest:
 - a line in the intake workspace's `CLAUDE.md` stating the standing rule (project-scoped; whether the auto-mode check accepts it as enough for these actions isn't documented, so check it);
 - an entry in `autoMode.allow` in your user settings, scoped to the intake repos and to CodeRabbit's reviews and threads (see Claude Code's auto-mode docs);
 - a `permissions.allow` rule for the dismissal endpoint (it matches any reviewer's review, so it is the widest).
 
-If the environment refuses one of them, the intake doesn't try another way: it asks you on the PR with `needs-owner`.
+If the environment refuses one of them, the intake doesn't try another way: it asks you on the PR with `needs-owner` (for `pr-gate`, after one more try on its next wake).
 
 ## Tests
 
@@ -172,6 +198,7 @@ bash plugins/pr-workflow/tests/test-pr-watch.sh
 bash plugins/pr-workflow/tests/test-pr-session.sh
 bash plugins/pr-workflow/tests/test-pr-owner-post.sh
 bash plugins/pr-workflow/tests/test-pr-head-ready.sh
+bash plugins/pr-workflow/tests/test-pr-gate.sh
 bash plugins/pr-workflow/tests/test-pr-pane-close.sh
 bash plugins/pr-workflow/tests/test-done-gate.sh
 bash plugins/pr-workflow/tests/test-skill-text.sh
