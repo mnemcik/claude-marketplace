@@ -3,6 +3,7 @@ title: "Analysis — {{TITLE}}"
 created: {{YYYY-MM-DD}}
 item: "{{ITEM}}"  # idea path, issue URL or key, or "pasted"
 depth: full  # full | short (short: only for a repo item's analysis.md)
+covers: "{{every issue solved here, the item included}}"  # only when there are several; otherwise delete the line
 change_size: {{S|M|L}}  # of the recommended option; "none" when not valid
 verdict: pending review  # proceed | needs clarification | don't proceed
 {{CG_FIELDS}}
@@ -21,6 +22,18 @@ verdict: pending review  # proceed | needs clarification | don't proceed
 {{Today's behaviour, every load-bearing claim cited (`file:line`, or URL with date or version) or tagged `assumption (high|med|low)`. For a change: current / expected / unchanged behaviour. Existing solutions found, internal and external. What couldn't be verified.}}
 
 **Recon checked:** {{each source checked (repo or workspace, installed plugins and skills, the framework and its extensions, the owner's own plugin and extension repos, external tools) and what it turned up, or "nothing found"}}
+
+## Related issues
+
+**Searched {{YYYY-MM-DD}}:** {{each tracker: titles read (how many, open and closed in the last 90 days), text searches (the terms), links followed; what wasn't searched or was narrowed, and how. Trackers this document's readers can't see are never named: "trackers not visible here: searched | partly searched | not searched"}}
+
+| Issue | What they have in common | What happens to it |
+|---|---|---|
+| {{link, title, state}} | {{the same problem, behaviour, text or code, or a dependency and which way}} | {{solved here (same or own pull request) \| stays its own item; what this analysis decides for it}} |
+
+**Looked at, left out:** {{issue and why, where a reader would expect to see it; or delete the line}}
+
+<!-- None: delete the table and write "Nothing found". -->
 
 ## Validity
 
@@ -51,7 +64,7 @@ verdict: pending review  # proceed | needs clarification | don't proceed
 - **Rabbit holes:** 
 - **Wins instead if:** 
 
-<!-- 0–3 alternatives, credible ones only. Consider "smallest thing that works" and "do nothing". -->
+<!-- Weigh every option against the included issues. 0–3 alternatives, credible ones only. Consider "smallest thing that works" and "do nothing". -->
 
 ## Acceptance criteria
 

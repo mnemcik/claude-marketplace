@@ -4,7 +4,26 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "if": "Bash(gh *)", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pr-guard.sh" }
+          {
+            "type": "command",
+            "if": "Bash(gh *)",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pr-guard.sh"
+          },
+          {
+            "type": "command",
+            "if": "Bash(sed *)",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/cache-read-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/done-gate.sh",
+            "timeout": 180
+          }
         ]
       }
     ],
@@ -12,7 +31,43 @@
       {
         "matcher": "compact|clear",
         "hooks": [
-          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-reset.sh" }
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-reset.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/done-gate.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/context-level.sh"
+          },
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pane-notices.sh"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/done-gate.sh",
+            "timeout": 180
+          }
         ]
       }
     ]

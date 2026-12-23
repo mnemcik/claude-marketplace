@@ -1,0 +1,306 @@
+#!/bin/bash
+# pr-gate — set or read the gate status (the required check the maintainer side sets on a reviewed head), through a
+# dedicated GitHub App when one is configured. Part of the pr-workflow plugin (skill pr-workflow:pr-intake).
+#
+# Usage:
+#   pr-gate post  OWNER/REPO NUMBER --head SHA --context NAME [--client-id ID --key-file PATH]
+#   pr-gate check OWNER/REPO NUMBER --context NAME [--client-id ID --key-file PATH]
+#   pr-gate app   --client-id ID --key-file PATH
+#
+# `post` sets NAME to success on the PR's head, which must be SHA (the full 40 characters the caller reviewed).
+# With --client-id and --key-file it posts as that GitHub App: it signs a JWT with the key, mints an installation
+# token for this one repo and commit statuses only, posts, and revokes the token on every way out (a failed
+# revocation is a warning; the token ends by itself after an hour). Without them it posts as the account gh is
+# signed in as. An empty value for both counts as not given; it never falls back from the App to the account.
+# `check` reads the newest status named NAME on the PR's current head. It passes when the state is success and the
+# creator is the App's bot account; without the App options, any creator but github-actions[bot].
+# `app` prints the App's ID, slug and permissions and the repositories it is installed on.
+#
+# It refuses when the PR isn't open or its head isn't SHA, when only one App option is given, when the App isn't
+# installed on the repo, when the key file is missing, isn't yours or group or others can read or write it, and
+# when a GitHub call fails or answers in an unexpected shape.
+#
+# Exit codes: 0 posted / the check passed / printed; 1 usage, a refusal or a failed call (nothing was posted);
+# 2 (check only) the gate isn't set on the head, or isn't from the App; 3 (post only) the outcome of the post is
+# unclear: run check.
+#
+# Secrets: the key is read by openssl only; the JWT and the token reach curl on its standard input. None of them is
+# ever in an argument, in the output or in a file (so no here-string holds one: bash writes those to a file).
+
+# Tracing would print the secrets. A variable (a local too) keeps the export attribute of one the caller exported
+# under the same name, which would put a secret in every child's environment: so every name that ever holds one is
+# unset here. errexit, inherited through SHELLOPTS, would end the script before it can tell an unclear outcome.
+set +x +v +a +e
+unset token jwt resp auth out sig t m
+set -u -o pipefail
+export LC_ALL=C
+API=https://api.github.com
+token="" jwt="" posting=0 shield=0 caught=0 slug="" app_id="" inst=""
+
+warn() { printf 'pr-gate: %s\n' "$*" >&2; }
+die() { warn "$*"; exit 1; }
+unclear() { warn "$*; the outcome of the post is unclear, run pr-gate check"; exit 3; }
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# Text from GitHub, safe to print: one line of printable ASCII, without the token or the JWT.
+safe() {
+  local t=$1
+  [ -n "$token" ] && t=${t//"$token"/[redacted]}
+  [ -n "$jwt" ] && t=${t//"$jwt"/[redacted]}
+  printf '%s' "$t" | tr '\n\t' '  ' | tr -cd ' -~' | cut -c1-300
+}
+
+# call AUTH METHOD PATH [BODY]: one request to GitHub's API as the App or its installation. Sets code (the HTTP
+# status, 000 without an answer) and resp (the body); returns curl's exit code. -q: a ~/.curlrc could trace the
+# request. No redirect is followed. With shield=1 a signal doesn't reach curl.
+call() {
+  local auth=$1 method=$2 path=$3 out rc a
+  a=(-q -s --proto "=https" --connect-timeout 10 --max-time 30 -X "$method" -H @-
+     -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -w '\n%{http_code}')
+  [ $# -ge 4 ] && a+=(-H "Content-Type: application/json" --data "$4")
+  out=$([ "$shield" = 1 ] && trap '' INT TERM HUP QUIT; printf 'Authorization: Bearer %s\n' "$auth" 2>/dev/null | curl "${a[@]}" "$API/$path" 2>/dev/null); rc=$?
+  code=${out##*$'\n'}; resp=${out%$'\n'*}
+  [[ $code =~ ^[0-9]{3}$ ]] || { code=000; resp=""; }
+  return $rc
+}
+# why RC: what went wrong with the last call.
+why() {
+  local m
+  [ "$code" = 000 ] && { printf 'no answer from GitHub (curl exit %s)' "$1"; return; }
+  m=$(printf '%s' "$resp" | jq -r '.message? // "" | strings' 2>/dev/null) || m=""
+  printf 'HTTP %s%s' "$code" "${m:+: $(safe "$m")}"
+}
+# field FILTER: a value from resp; fails when it is null, missing or false.
+field() { printf '%s' "$resp" | jq -er "$1" 2>/dev/null; }
+
+revoke() {
+  [ -n "$token" ] || return 0
+  local rc
+  call "$token" DELETE installation/token; rc=$?
+  [ $rc = 0 ] && [ "$code" = 204 ] || warn "warning: the App's token couldn't be revoked ($(why $rc)); it ends by itself within an hour"
+  token=""
+}
+# Once posting has started nothing exits 1, and this is where that is made sure of: seen with Bash 5.2, on_signal
+# sometimes went on to its exit 1 while posting was 1, when the signal had ended a child too.
+# shellcheck disable=SC2329
+on_exit() {
+  local rc=$?
+  trap '' INT TERM HUP QUIT
+  [ "$posting" = 1 ] && [ $rc = 1 ] && { warn "the outcome of the post is unclear, run pr-gate check"; rc=3; }
+  revoke
+  exit $rc
+}
+# shellcheck disable=SC2329
+# It revokes by itself: after an exit in the middle of on_exit, Bash doesn't run that one again.
+on_signal() { trap '' INT TERM HUP QUIT; revoke; [ "$posting" = 1 ] && unclear "interrupted while posting"; die "interrupted"; }
+trap on_exit EXIT
+# A reader that is gone makes a write fail, which is handled, instead of ending the script.
+trap '' PIPE
+trap on_signal INT TERM HUP QUIT
+
+check_key() {
+  local uid; uid=$(id -u) || die "can't read the user id"
+  # is TEST…: whether the file (a link's target) passes find's tests; a find that fails is no.
+  is() { [ -n "$(find -L "$key_file" -prune "$@" -print 2>/dev/null)" ]; }
+  [ -e "$key_file" ] || die "no key file $key_file"
+  is -type f || die "the key file $key_file isn't a regular file"
+  is -user "$uid" || die "the key file $key_file isn't owned by you"
+  is ! -perm -040 ! -perm -020 ! -perm -004 ! -perm -002 \
+    || die "the key file $key_file can be read or written by group or others (fix: chmod 600)"
+  [ -r "$key_file" ] || die "can't read the key file $key_file"
+}
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+# The App's JWT: 60 seconds in the past against clock drift, 10 minutes in all (GitHub's limit).
+make_jwt() {
+  local now head claims sig
+  now=$(date +%s) || die "can't read the time"
+  head=$(printf '{"typ":"JWT","alg":"RS256"}' | b64url) || die "openssl failed"
+  claims=$(jq -nc --argjson n "$now" --arg i "$client_id" '{iat: ($n - 60), exp: ($n + 540), iss: $i}' | b64url) || die "can't build the JWT"
+  # An empty passphrase: an encrypted key fails here instead of asking on the terminal.
+  sig=$(printf '%s.%s' "$head" "$claims" | openssl dgst -sha256 -passin pass: -sign "$key_file" 2>/dev/null | b64url) \
+    || die "can't sign with the key file $key_file (is it the App's private key?)"
+  [ -n "$sig" ] || die "can't sign with the key file $key_file"
+  jwt="$head.$claims.$sig"
+}
+# Signs in as the App: sets app_id and slug.
+load_app() {
+  local rc
+  check_key
+  make_jwt
+  call "$jwt" GET app; rc=$?
+  [ $rc = 0 ] && [ "$code" = 200 ] || die "can't read the App ($(why $rc))"
+  app_id=$(field '.id | numbers') || die "unexpected answer about the App"
+  slug=$(field '.slug | strings') || die "unexpected answer about the App"
+  [[ $slug =~ ^[A-Za-z0-9_-]+$ ]] || die "unexpected answer about the App (its slug)"
+}
+find_installation() {
+  local rc
+  call "$jwt" GET "repos/$repo/installation"; rc=$?
+  [ "$code" = 404 ] && die "the App $slug isn't installed on $repo"
+  [ $rc = 0 ] && [ "$code" = 200 ] || die "can't read the App's installation on $repo ($(why $rc))"
+  inst=$(field '.id | numbers') || die "unexpected answer about the App's installation on $repo"
+}
+# mint INSTALLATION BODY: sets token. BODY limits it; without one GitHub gives the App's full rights, so an empty
+# one is refused. A signal meanwhile is noted, and stops the script once the token is stored: a token GitHub made is
+# never lost before it can be revoked, and nothing is posted after an interrupt. The token is read without a child
+# process, which a signal to the whole group (Ctrl-C) could end. Only characters a bearer token may have: another
+# value can't stand in a header, so it can't be used, nor revoked.
+mint() {
+  local rc re='"token"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._~+/=-]+)"'
+  [ -n "$2" ] || die "can't build the App's token request"
+  trap 'caught=1' INT TERM HUP QUIT
+  shield=1; call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?; shield=0
+  [ "$code" = 201 ] && [[ $resp =~ $re ]] && token=${BASH_REMATCH[1]}
+  trap on_signal INT TERM HUP QUIT
+  [ "$caught" = 0 ] || die "interrupted"
+  if [ "$code" = 201 ]; then [ -n "$token" ] || die "unexpected answer to the App's token request"
+  else die "can't get a token for the App ($(why $rc))"; fi
+  resp=""
+}
+
+# read_pr: sets head; dies unless the PR is open.
+read_pr() {
+  local pr st
+  pr=$(gh api --hostname github.com "repos/$repo/pulls/$num") || die "can't read $repo#$num"
+  st=$(printf '%s' "$pr" | jq -er '.state | strings' 2>/dev/null) || die "unexpected answer about $repo#$num"
+  head=$(printf '%s' "$pr" | jq -er '.head.sha | strings' 2>/dev/null) || die "unexpected answer about $repo#$num"
+  [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
+  [ "$st" = open ] || die "$repo#$num is not an open PR (state: $(safe "$st"))"
+}
+
+cmd_post() {
+  local body limits="" rc out status by line
+  if [ "$app" = 1 ]; then load_app; find_installation; fi
+  read_pr
+  [ "$head" = "$want" ] || die "the head of $repo#$num is $head, not $want"
+  body=$(jq -nc --arg c "$context" '{state: "success", context: $c, description: "Impact reviewed"}') || die "can't build the status"
+  if [ "$app" = 1 ]; then
+    limits=$(jq -nc --arg r "${repo#*/}" '{repositories: [$r], permissions: {statuses: "write"}}') || die "can't build the App's token request"
+    mint "$inst" "$limits"
+    posting=1
+    call "$token" POST "repos/$repo/statuses/$head" "$body"; rc=$?
+  else
+    posting=1
+    # -i prints the status line too, which tells a rejection from a lost answer.
+    out=$(printf '%s' "$body" | gh api --hostname github.com -i --method POST "repos/$repo/statuses/$head" --input - 2>/dev/null); rc=$?
+    out=${out//$'\r'/}
+    status=${out%%$'\n'*}; code=000 resp=""
+    [[ $status =~ ^HTTP/[0-9.]+\ ([0-9]{3}) ]] && { code=${BASH_REMATCH[1]}; resp=${out#*$'\n\n'}; }
+  fi
+  case "$code" in 4??) posting=0; die "GitHub rejected the status ($(why $rc))" ;; esac
+  [ $rc = 0 ] && [ "$code" = 201 ] || unclear "posting failed ($(why $rc))"
+  printf '%s' "$resp" | jq -e --arg c "$context" '.state == "success" and (.context | ascii_downcase) == ($c | ascii_downcase)' >/dev/null 2>&1 \
+    || unclear "unexpected answer to the post"
+  by=$(field '.creator.login | strings') || by=""
+  if [ "$app" = 1 ] && [ "$by" != "${slug}[bot]" ]; then unclear "the status was created by $(safe "${by:-nobody}"), not ${slug}[bot]"; fi
+  # posting stays 1: from here on the status exists, so nothing may exit 1.
+  line="posted: $context on $repo#$num @ $head by $(safe "${by:-unknown}")"
+  echo "$line" 2>/dev/null || unclear "posted, but the result couldn't be printed"
+}
+
+cmd_check() {
+  local all newest st by
+  if [ "$app" = 1 ]; then load_app; find_installation; fi
+  read_pr
+  # Newest first. GitHub matches a status's name without regard to case.
+  all=$(gh api --hostname github.com --paginate "repos/$repo/commits/$head/statuses?per_page=100") || die "can't read the statuses of $repo#$num"
+  newest=$(printf '%s' "$all" | jq -sce --arg c "$context" '
+    if length > 0 and all(.[]; type == "array") then add else error("shape") end
+    | if all(.[]; type == "object" and (.context | type) == "string" and (.state | type) == "string"
+        and (.creator == null or (.creator.login | type) == "string")) then . else error("shape") end
+    | map(select((.context | ascii_downcase) == ($c | ascii_downcase)))
+    | if length == 0 then {none: true} else .[0] | {state, by: (.creator.login? // "")} end' 2>/dev/null) \
+    || die "unexpected answer about the statuses of $repo#$num"
+  no() { echo "not set: $context on $repo#$num @ $head: $1"; exit 2; }
+  [ "$(printf '%s' "$newest" | jq -r '.none // false')" = false ] || no "no such status"
+  st=$(printf '%s' "$newest" | jq -r .state); by=$(printf '%s' "$newest" | jq -r .by)
+  [ "$st" = success ] || no "its state is $(safe "$st")"
+  if [ "$app" = 1 ]; then
+    [ "$by" = "${slug}[bot]" ] || no "set by $(safe "${by:-an unknown account}"), not ${slug}[bot]"
+  else
+    [ "$by" != "github-actions[bot]" ] || no "set by a workflow (github-actions[bot])"
+  fi
+  echo "set: $context on $repo#$num @ $head by $(safe "${by:-an unknown account}")" || die "can't print the result"
+}
+
+cmd_app() {
+  local perms list i id acct sel sus rc page got total names lines=""
+  load_app
+  perms='.permissions | objects | to_entries | map("\(.key): \(.value)") | join(", ") | if . == "" then "none" else . end'
+  lines="App ID: $app_id"$'\n'"Slug: $slug"$'\n'"Permissions: $(safe "$(field "$perms" || echo unknown)")"
+  call "$jwt" GET "app/installations?per_page=100"; rc=$?
+  [ $rc = 0 ] && [ "$code" = 200 ] || die "can't list the App's installations ($(why $rc))"
+  list=$(field 'arrays | select(length < 100 and all(.[]; (.id | type) == "number" and (.permissions | type) == "object"))
+    | map({id, acct: (.account.login? // "unknown"), sel: (.repository_selection // "unknown"), sus: (.suspended_at != null),
+           perms: (.permissions | to_entries | map("\(.key): \(.value)") | join(", "))}) | tojson') \
+    || die "unexpected answer about the App's installations"
+  [ "$list" != '[]' ] || lines="$lines"$'\n'"Installed on: nothing"
+  i=0
+  while id=$(printf '%s' "$list" | jq -er --argjson i "$i" '.[$i].id // empty'); do
+    acct=$(printf '%s' "$list" | jq -r ".[$i].acct"); sel=$(printf '%s' "$list" | jq -r ".[$i].sel")
+    sus=$(printf '%s' "$list" | jq -r ".[$i].sus")
+    lines="$lines"$'\n'"Installed on $(safe "$acct") ($(safe "$sel") repositories; granted $(safe "$(printf '%s' "$list" | jq -r ".[$i].perms")")):"
+    i=$((i + 1))
+    if [ "$sus" = true ]; then lines="$lines"$'\n'"  suspended"; continue; fi
+    mint "$id" '{"permissions":{"metadata":"read"}}'
+    page=1 got=0
+    while :; do
+      call "$token" GET "installation/repositories?per_page=100&page=$page"; rc=$?
+      [ $rc = 0 ] && [ "$code" = 200 ] || die "can't list the App's repositories ($(why $rc))"
+      total=$(field '.total_count | numbers') || die "unexpected answer about the App's repositories"
+      names=$(field '.repositories | arrays | if all(.[]; (.full_name | type) == "string") then map(.full_name) | tojson else null end') \
+        || die "unexpected answer about the App's repositories"
+      while IFS= read -r n; do [ -n "$n" ] && { lines="$lines"$'\n'"  $(safe "$n")"; got=$((got + 1)); }; done \
+        < <(printf '%s' "$names" | jq -r '.[]')
+      [ "$got" -lt "$total" ] && [ "$names" != '[]' ] || break
+      page=$((page + 1))
+    done
+    [ "$got" = "$total" ] || die "the App's repository list is incomplete ($got of $total)"
+    revoke
+  done
+  printf '%s\n' "$lines" || die "can't print the result"
+}
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case "$cmd" in
+  post|check|app) ;;
+  -h|--help) usage; exit 0 ;;
+  '') usage >&2; exit 1 ;;
+  *) die "unknown command $cmd (post, check or app)" ;;
+esac
+repo="" num="" want="" context="" client_id="" key_file="" head="" code="" resp=""
+if [ "$cmd" != app ]; then
+  [ $# -ge 2 ] || die "usage: pr-gate $cmd OWNER/REPO NUMBER …"
+  repo=$1 num=$2; shift 2
+  [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "OWNER/REPO expected, got '$repo'"
+  case "/$repo/" in */./*|*/../*) die "OWNER/REPO expected, got '$repo'" ;; esac
+  [[ $num =~ ^[1-9][0-9]*$ ]] || die "NUMBER expected, got '$num'"
+fi
+while [ $# -gt 0 ]; do
+  case "$cmd $1" in
+    "post --head"|"post --context"|"check --context"|*" --client-id"|*" --key-file") [ $# -ge 2 ] || die "$1 needs a value" ;;
+    *) die "$cmd doesn't take '$1'" ;;
+  esac
+  case "$1" in
+    --head) want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]') ;;
+    --context) context=$2 ;;
+    --client-id) client_id=$2 ;;
+    --key-file) key_file=$2 ;;
+  esac
+  shift 2
+done
+for v in "$context" "$client_id" "$key_file"; do case "$v" in *[[:cntrl:]]*) die "a value contains a control character" ;; esac; done
+[ "$cmd" = app ] || [ -n "$context" ] || die "--context is missing"
+[ "$cmd" != post ] || [[ $want =~ ^[0-9a-f]{40}$ ]] || die "--head needs the full 40-character SHA you reviewed, got '$want'"
+app=0
+if [ -n "$client_id" ] || [ -n "$key_file" ]; then
+  [ -n "$client_id" ] && [ -n "$key_file" ] || die "--client-id and --key-file go together: only one has a value"
+  [[ $client_id =~ ^[A-Za-z0-9._-]+$ ]] || die "bad --client-id"
+  case "$key_file" in /*) ;; *) die "--key-file must be an absolute path" ;; esac
+  app=1
+elif [ "$cmd" = app ]; then die "app needs --client-id and --key-file"
+fi
+need="jq gh"; [ "$app" = 1 ] && need="jq gh openssl curl"
+for n in $need; do command -v "$n" >/dev/null || die "needs $n"; done
+"cmd_$cmd"
