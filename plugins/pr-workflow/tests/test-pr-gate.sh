@@ -232,7 +232,10 @@ done
 grep -q '^curl DELETE' "$FIX/calls" && ok || no "closed output: not revoked"
 reset; { "$BASH" "$pg" "${P[@]}" "${APPO[@]}" 2>"$tmp/err"; echo $? > "$tmp/prc"; } | true; rc=$(cat "$tmp/prc") out=$(cat "$tmp/err"); t "the reader is gone" 3 "couldn't be printed"
 reset; fx "gh-POST-$S" $'500\n{}'
-out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "errexit inherited, account" 3 "run pr-gate check"
+out=$(env SHELLOPTS=errexit "$BASH" "$pg" "${P[@]}" 2>&1); rc=$?; t "errexit inherited, account" 3 "posting failed (HTTP 500"
+# The exit handler turns an exit 1 while posting into 3: a copy that errexit can end shows it.
+sed 's/^set +x +v +a +e$/set +x +v +a/' "$pg" > "$tmp/no-e"; cmp -s "$pg" "$tmp/no-e" && no "no +e to take out"
+out=$(env SHELLOPTS=errexit "$BASH" "$tmp/no-e" "${P[@]}" 2>&1); rc=$?; t "an exit 1 while posting" 3 "the outcome of the post is unclear, run pr-gate check"
 # The revocation: a failed one is a warning; an interrupted run still revokes.
 for a in 'fail 6' $'500\n{}'; do reset; fx "curl-DELETE-installation/token" "$a"; run "${P[@]}" "${APPO[@]}"; t "revocation ${a%%$'\n'*}" 0 "warning: the App's token couldn't be revoked"; done
 reset; fx "curl-DELETE-installation/token" 'fail 6'; fx "curl-POST-$S" 'fail 6'; run "${P[@]}" "${APPO[@]}"; t "revocation and post fail" 3 "couldn't be revoked"
