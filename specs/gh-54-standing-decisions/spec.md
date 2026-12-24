@@ -5,7 +5,7 @@
   criteria rule across `pr-workflow`, `analysis` and `verified-analysis`; two PRs)
 - **Status:** agreed 2026-12-06 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-7458254204);
   Amendment 1 agreed 2026-12-23 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8011290336);
-  Amendment 2 agreed 2026-12-23 (below); Amendments 3 and 4 agreed 2026-12-24 (below)
+  Amendment 2 agreed 2026-12-23 (below); Amendments 3 to 5 agreed 2026-12-24 (below)
 - **Plan:** [plan.md](plan.md)
 
 ## Amendment 1 (agreed 2026-12-23: the spec checked against `pr-workflow` 0.21.0)
@@ -89,9 +89,26 @@ points are the orchestrator's wording of it. The text below already carries it (
 5. Unchanged: which decisions can be overturned and how, the label, the follow-up issue after a merge, and what holds
    when several PRs belong to one item.
 
-The records' first lines: `Overturn applied: <overturn URL> at <head sha>` and `Overturn settled: <comment URL>`.
-
 Checks: text tests for all five.
+
+## Amendment 5 (agreed 2026-12-24: only the owner's newest correction counts)
+
+Agreed in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8033877012, decided by the orchestrator
+under the same standing rule, not by the owner in person. It makes points 1 and 2 of Amendment 4 exact. The text below
+already carries it (§10, Q8).
+
+For each decision only the owner's newest correction counts, with the text of its last edit.
+
+1. The intake's record names the correction and the time of the text it checked. It counts only while that is still the
+   latest text, and only if the head it names was handed over after that time. An older correction of the same decision
+   no longer holds anything. When an older one was never recorded as applied, the record links it as replaced by the
+   newer one: a trace for the owner, nothing depends on it, and it holds nothing.
+2. A correction changed after the merge gets a follow-up issue with the new text.
+
+The records' first lines: `Overturn applied: <overturn URL>, text of <time>, at <head sha>` and `Overturn settled:
+<comment URL>, text of <time>`.
+
+Checks: text tests for both.
 
 ## Why
 
@@ -328,9 +345,10 @@ sweeps list only open issues without `triaged` or with `needs-owner`, and after 
 
 Either is an **agreement amendment**. Before the merge, the author applies it on the PR and strikes the overturned
 entry in the spec's index section (or the PR description's list, where that is the index) with a link to the overturn.
-It counts as **applied** once the intake has checked, at a head handed over after the overturn and its last edit (a
-"head ready" line posted later), that the PR does what the overturn says, and has recorded that in a comment on the issue, first
-line `Overturn applied: <overturn URL> at <head sha>`, newer than the overturn's last edit. The struck entry is only a
+For each decision only the owner's newest overturn counts, with the text of its last edit. It counts as **applied** once
+the intake has checked, at a head handed over after that text was written (a "head ready" line posted later), that the
+PR does what it says, and has recorded that in a comment on the issue, first line `Overturn applied: <overturn URL>,
+text of <time>, at <head sha>`. The record counts only while that is still the latest text. The struck entry is only a
 trace for readers. After the merge, the intake opens a follow-up issue from
 it (linking the overturn and the merged PR); the overturn counts as that issue's agreement for the change it names, and
 the issue goes through triage like any other.
@@ -521,7 +539,8 @@ creating it first if missing (`gh label create decision-overturned -R <repo> --d
 owner; not yet applied"`). The intake's sweep, on every wake and at the start of a session, also lists issues carrying
 it, open or closed (`--state all --limit 1000`), beside the `needs-owner` listing: with an open PR it acts as in (1), and removes the label once every overturn named on
 the issue is applied; after the merge it opens the follow-up issue and removes the label, unless the overturn already
-has its record from before the merge (then it only removes the label). The orchestrator's route also sends the author or the intake a
+has its record from before the merge (then it only removes the label; an overturn changed since then has none and gets
+its follow-up issue). The orchestrator's route also sends the author or the intake a
 notice. Not covered: an overturn the owner writes himself without the label is still caught before any gate or merge the
 intake makes (1), but until the intake reads the issue the PR looks mergeable (its gate stays green until a new head),
 and after the merge the overturn isn't found at
