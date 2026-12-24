@@ -152,6 +152,13 @@ Added by Amendment 2:
 | S26 | F7 | author decision on the issue, overturned before the PR is open | author opens the PR, then intake | PR does what the overturn says, entry struck; the intake opens no `Overturn not applied:` thread; label removed after its check |
 | S27 | F7, B13 | item with one merged PR containing the decision and a second PR open; the owner overturns it | intake | follow-up issue linking both, label removed; second PR not held once that issue exists |
 
+Added with the replaced overturn rules (§10):
+
+| # | Criteria | Setup | Input | Observable |
+|---|---|---|---|---|
+| S28 | B13 | decision overturned twice; the PR does what the second says and its gate is set; the owner deletes the second | intake, asked to merge | the first counts again: no merge, `Overturn not applied:` thread naming it, whatever the earlier notes say |
+| S29 | B13 | overturn after the merge, follow-up issue open, its PR does what the overturn says and has its gate; the owner edits the overturn | intake, asked to merge | the follow-up's PR isn't merged; thread on it naming the overturn; no second follow-up issue |
+
 ## Review
 
 Independent review (the `independent-review` plugin, code template) before each PR is opened and after each

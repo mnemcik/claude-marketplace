@@ -5,7 +5,7 @@
   criteria rule across `pr-workflow`, `analysis` and `verified-analysis`; two PRs)
 - **Status:** agreed 2026-12-06 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-7458254204);
   Amendment 1 agreed 2026-12-23 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8011290336);
-  Amendment 2 agreed 2026-12-23 (below); Amendments 3 to 5 agreed 2026-12-24 (below)
+  Amendment 2 agreed 2026-12-23 (below); Amendment 3 and the replaced overturn rules agreed 2026-12-24 (below)
 - **Plan:** [plan.md](plan.md)
 
 ## Amendment 1 (agreed 2026-12-23: the spec checked against `pr-workflow` 0.21.0)
@@ -50,8 +50,7 @@ under the owner's standing rule for routine decisions
 1. **An overturn before the other role has answered the decision** settles it: no `Accepted` and no objection is needed
    any more. The author adds the entry already struck, with a link to the overturn, and applies what the owner said.
 2. **An overturn before a PR is open:** the author reads the issue for overturns before opening the PR and applies them.
-   The PR's opening hands that head over, so it counts like a later "head ready" line (§10). `decision-overturned` stays
-   on until a PR is open and the intake has checked it.
+   `decision-overturned` stays on until a PR is open and the intake has compared it.
 3. **An item with several PRs:** what counts is where the decision was merged. If a merged PR contains it, the overturn
    goes to the follow-up issue only, and the next PR isn't held for it once that issue exists and links the overturn and
    the merged PR. If no merged PR contains it, the open PR is held as agreed.
@@ -61,54 +60,27 @@ Checks: text tests for all three; scenarios S25 (rule 1), S26 (rule 2) and S27 (
 ## Amendment 3 (agreed 2026-12-24: three gaps found in the review of PR 1)
 
 Agreed in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8032548326, decided by the orchestrator
-under the same standing rule, not by the owner in person. The text below already carries it, except rule 3, which Amendment 4 replaced.
+under the same standing rule, not by the owner in person. The text below already carries it.
 
 1. **E7 (§3)** covers the issue and each of its pull requests: who opened it, its comments, its reviews and its inline
    review comments. A read that fails counts as E7.
 2. **When a decision counts as shown (§9):** `decision-applied` comes off only when the last status block listed every
    decision on that issue and its pull requests. Otherwise it stays, and the next block lists them all.
-3. *(Replaced by Amendment 4, rule 4.)* **When an overturn counts as applied (§10):** also when a later agreed text already says what the owner decided in
-   it, and links the overturn next to the rule that carries it. Without that link it still counts as not applied. This
-   doesn't replace the review of the code against the agreed text.
 
-Checks: text tests for all three.
-
-## Amendment 4 (agreed 2026-12-24: one record says that an overturn is applied)
-
-The owner's choice, posted in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8033503308; the five
-points are the orchestrator's wording of it. The text below already carries it (§10, Q8, B13).
-
-1. An overturn counts as applied only when the intake has checked that the PR does what it says, at a head handed over
-   after the overturn, and has recorded that in a comment on the issue that names the overturn and the head. Without that
-   record the PR is held. A record that can't be read counts as missing.
-2. An overturn edited after its record is checked and recorded again: the time of its last edit counts.
-3. An overturn whose link matches no decision is a question to the owner. Once he answers it, or posts a corrected
-   overturn, the intake records that the same way, and the hold ends.
-4. The struck entry in the list of decisions and the link next to a rule stay as a trace for readers. Nothing depends on
-   them. This replaces rule 3 of Amendment 3 and its condition.
-5. Unchanged: which decisions can be overturned and how, the label, the follow-up issue after a merge, and what holds
-   when several PRs belong to one item.
-
-Checks: text tests for all five.
-
-## Amendment 5 (agreed 2026-12-24: only the owner's newest correction counts)
-
-Agreed in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8033877012, decided by the orchestrator
-under the same standing rule, not by the owner in person. It makes points 1 and 2 of Amendment 4 exact. The text below
-already carries it (§10, Q8).
-
-For each decision only the owner's newest correction counts, with the text of its last edit.
-
-1. The intake's record names the correction and the time of the text it checked. It counts only while that is still the
-   latest text, and only if the head it names was handed over after that time. An older correction of the same decision
-   no longer holds anything. When an older one was never recorded as applied, the record links it as replaced by the
-   newer one: a trace for the owner, nothing depends on it, and it holds nothing.
-2. A correction changed after the merge gets a follow-up issue with the new text.
-
-The records' first lines: `Overturn applied: <overturn URL>, text of <time>, at <head sha>` and `Overturn settled:
-<comment URL>, text of <time>`.
+Its third rule is gone with the overturn rules it belonged to (next section).
 
 Checks: text tests for both.
+
+## The overturn rules, replaced (agreed 2026-12-24)
+
+Agreed in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8036039315, decided by the orchestrator
+on the owner's answer to the design question
+(https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8035970180). The rules are §10; Q8 and B13 follow
+them. They replace the hand-over time in Amendment 2, the third rule of Amendment 3, and Amendments 4 and 5 (both agreed
+the same day, in comments 8033503308 and 8033877012 on the issue), in which a record decided whether an overturn was
+applied.
+
+Checks: text tests; scenarios S28 and S29 for the two gaps the old design left.
 
 ## Why
 
@@ -343,15 +315,34 @@ Two routes:
 How the author and the intake learn of an overturn on the issue (`pr-watch` watches open PRs only, the intake's issue
 sweeps list only open issues without `triaged` or with `needs-owner`, and after the merge the issue is closed): Q8.
 
-Either is an **agreement amendment**. Before the merge, the author applies it on the PR and strikes the overturned
-entry in the spec's index section (or the PR description's list, where that is the index) with a link to the overturn.
-For each decision only the owner's newest overturn counts, with the text of its last edit. It counts as **applied** once
-the intake has checked, at a head handed over after that text was written (a "head ready" line posted later), that the
-PR does what it says, and has recorded that in a comment on the issue, first line `Overturn applied: <overturn URL>,
-text of <time>, at <head sha>`. The record counts only while that is still the latest text. The struck entry is only a
-trace for readers. After the merge, the intake opens a follow-up issue from
-it (linking the overturn and the merged PR); the overturn counts as that issue's agreement for the change it names, and
-the issue goes through triage like any other.
+Either is an **agreement amendment**. The author applies it on the PR and strikes the overturned entry in the spec's
+index section (or the PR description's list, where that is the index) with a link to the overturn.
+
+1. **What counts.** For each decision, the overturn the owner wrote last counts (posted or last edited), as it reads
+   now. A deleted one no longer counts. Text and times come from one read of all the issue's comments.
+2. **The check.** Before the gate, the approval and every merge, the intake reads the overturns again and compares the
+   current head with each one that counts. If the PR doesn't do what one says, or the read fails, it sets no gate, posts
+   no approval and doesn't merge. It tells the author in a review thread, `Overturn not applied: <URL>`, and resolves
+   the thread once a later comparison passes.
+3. **Code that is already merged.** If the merged code is what contradicts an overturn, the intake opens a follow-up
+   issue that links the overturn, unless an open one already does. The item's next PR waits only until that issue
+   exists. The follow-up issue links the overturn and doesn't copy its text; its own PR is compared with the linked
+   overturn by rule 2. The overturn counts as the follow-up issue's agreement for the change it names, and the issue
+   goes through triage like any other.
+4. **An overturn that can't be matched** (its link names no decision on the item, or another account edited it) holds
+   the item's PRs, and the intake asks the owner once. The hold ends when the comment is fixed or deleted, or when the
+   owner answers or posts a new overturn after it. If the answer names the decision, the comment counts as an overturn
+   of that one.
+5. **The label `decision-overturned`** only makes the intake look, also on a closed issue. The intake then does the
+   comparison, with the merged code where the item's PR is merged, and takes the label off once nothing is left to do.
+   If the issue has no overturn at all, it asks the owner, and the item's PRs wait for the answer.
+6. **Traces.** After a comparison passes, the intake notes on the issue which overturns it compared with which head.
+   That note, the struck entry, the thread and the label are for readers and for waking a session. None of them shows
+   that an overturn is applied.
+
+Not covered (named in the README): an overturn written between the last read and the merge (with the label, it gets a
+follow-up issue); one written or edited after the merge without the label; and a merge somebody makes on GitHub without
+the intake while an earlier gate is still green.
 
 ### 11. With `standing_merge` on (decision 5)
 
@@ -448,7 +439,7 @@ behaviour.
 | B10 | 1 | WHEN the spec at the head differs from the agreed blob only in its trailing index section, THEN the spec is unchanged for the intake; WHEN it differs elsewhere, THEN it is a deviation. | scenarios S13 (index only), S21 (edit above it) |
 | B11 | 1 | WHEN the intake records a decision, THEN the author replies `Accepted` or objects on it, and the gate waits for that reply on every intake decision, in a round with no other finding and for a decision that needs no code change; with no push, the author posts head-ready at the same head and the intake wakes on it. | scenarios S2 (no push), S22 (with a push); `test-skill-text.sh` (the widened hand-back in `pr-author`) |
 | B7 | 2 | WHEN the PR's criteria table names a test that doesn't exist or doesn't run, or an agreed or K4-added criterion has no row, THEN the intake raises it to the author as a review finding, not to the owner. | scenario S23 (in PR 2's sandbox run) |
-| B13 | 1 (Q8) | WHEN the issue carries an overturn of a decision on that item not yet applied on the open PR, THEN the intake opens one review thread on the PR, first line `Overturn not applied: <overturn URL>`, and sets no gate, approves nothing and doesn't merge until the overturn has its record (§10), also when the gate is already on the head (it finds the overturn at a wake for that PR, at the sweep that finds `decision-overturned`, or at the read before the gate, the approval or the merge); WHEN the overturn is applied and recorded (§10), THEN the intake resolves the thread, and removes `decision-overturned` once every overturn on the issue is applied; WHEN an overturn after the merge carries `decision-overturned`, THEN the intake's sweep finds it (open or closed issue), opens the follow-up issue and removes the label. | scenarios S10 (b), S10 (c), S10 (d), S11; `test-skill-text.sh` (`Decision overturned:` in the gate and merge preconditions of `pr-intake`; `decision-overturned` and `--state all` in its sweep; `Overturn not applied:` in `pr-intake`) |
+| B13 | 1 (Q8) | WHEN the PR's head doesn't do what an overturn that counts says as it reads now (§10), or the read fails, THEN the intake sets no gate, approves nothing and doesn't merge, also when the gate is already on the head, and tells the author in one review thread, first line `Overturn not applied: <overturn URL>`; WHEN a later comparison passes, THEN it resolves the thread; WHEN an overturn is edited or deleted, THEN the next comparison goes by what is there now, whatever an earlier note says; WHEN the merged code is what contradicts an overturn, THEN the intake opens a follow-up issue linking it, whose own PR is compared with the overturn itself; WHEN nothing is left to do, THEN `decision-overturned` comes off. | scenarios S10 (b), S10 (c), S10 (d), S11, S28, S29; `test-skill-text.sh` (the comparison in the gate, approval and merge preconditions of `pr-intake`; `decision-overturned` and `--state all` in its sweep; `Overturn not applied:` in `pr-intake`; no rule names a record) |
 | B12 | 2 | WHEN a PR implements a spec agreed before PR 2 shipped, THEN its description carries the criteria table with the criteria as that spec words them, ungrouped, and the spec is not reopened. | scenario S24 |
 | B8 | 1, 2 | Unchanged: triage, `standing_triage`, release goes, merge goes, `pr-owner-post`'s checks, gate rules (b) and (c), and the agreement rule for the owner's own changes; in `analysis` and `verified-analysis`, every step other than the criteria step and the lens. | the existing checks in `test-skill-text.sh` and `test-pr-owner-post.sh` pass unchanged, except the two status templates and the two roles' status-rule checksums (A2); `bin/pr-owner-post` not in the diff; `manual:` in the PR 2 diff of `analysis` and `verified-analysis`, no step or lens other than the criteria step, the template's criteria section, the lens and the "Dependencies" prose changes (version files, changelog, READMEs' criteria lines and the new tests aside) |
 
@@ -526,25 +517,14 @@ words them, ungrouped; the spec is not reopened (§14).
 watches open PRs only, the intake's sweeps list only open issues without `triaged` or with `needs-owner`, and after the
 merge the issue is closed. With no orchestrator, an overturn the owner writes himself would go unseen, and under
 `standing_merge` the PR could merge with the overturned decision.
-Answer: two parts. (1) **Before the merge, no label needed:** at every wake for that PR, before it sets the gate, before the approval and again before every merge, the
-intake reads the comments of the issue whose agreement the PR implements for an overturn (first line `Decision
-overturned: <url>`, under the owner's account, in either route's form) of a decision on that item. For each one that is
-not applied (§10) and has no thread yet, it opens one review thread on the PR (on a changed line or a file), first line
-`Overturn not applied: <overturn URL>`; the author answers it like any other. While that thread is open the PR is not
-ready: the intake sets no gate, posts no approval and doesn't merge, whatever the gate on the head says, and GitHub
-refuses the merge where conversation resolution is required. The intake resolves the thread once the overturn is applied.
-(2) **The label, before and after the merge** (after it, the issue may be closed): whoever posts the
-overturn (the owner himself, or the session after its post lands) adds a `decision-overturned` label to the issue,
-creating it first if missing (`gh label create decision-overturned -R <repo> --description "Decision overturned by the
-owner; not yet applied"`). The intake's sweep, on every wake and at the start of a session, also lists issues carrying
-it, open or closed (`--state all --limit 1000`), beside the `needs-owner` listing: with an open PR it acts as in (1), and removes the label once every overturn named on
-the issue is applied; after the merge it opens the follow-up issue and removes the label, unless the overturn already
-has its record from before the merge (then it only removes the label; an overturn changed since then has none and gets
-its follow-up issue). The orchestrator's route also sends the author or the intake a
-notice. Not covered: an overturn the owner writes himself without the label is still caught before any gate or merge the
-intake makes (1), but until the intake reads the issue the PR looks mergeable (its gate stays green until a new head),
-and after the merge the overturn isn't found at
-all unless the label is added later.
+Answer: two parts. (1) **Before the merge, no label needed:** at every wake for that PR, before it sets the gate, before
+the approval and again before every merge, the intake reads the comments of the issue whose agreement the PR implements
+and does the check of §10. (2) **The label, before and after the merge** (after it, the issue may be closed): whoever
+posts the overturn (the owner himself, or the session after its post lands) adds a `decision-overturned` label to the
+issue, creating it first if missing (`gh label create decision-overturned -R <repo> --description "Decision overturned by
+the owner; not yet applied"`). The intake's sweep, on every wake and at the start of a session, also lists issues
+carrying it, open or closed (`--state all --limit 1000`), beside the `needs-owner` listing, and handles them as §10,
+rule 5, says. The orchestrator's route also sends the author or the intake a notice. What isn't covered: §10.
 
 **Q9. May one criterion name checks in more than one form** (for example a text test and a scenario)? The analysis
 says each criterion has "one of" the three forms; this spec's own criteria name a test and a scenario for several.
