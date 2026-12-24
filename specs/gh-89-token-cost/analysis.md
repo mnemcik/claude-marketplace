@@ -75,7 +75,7 @@ Cuts through the same total (they overlap, so they don't add up):
 | Turns started by a wake or a message that led to no action | about 7% | Recognised by a word pattern, so an estimate |
 | The end step (wrap-up) | 6% | |
 | Rewriting the whole cache after more than 55 minutes idle | 4% | 46 times |
-| The first request (64,000), written once and read again by every request | about 15% | The start as a whole costs more |
+| The first request (64,000), written once and read again by every request | 14% | The start as a whole costs more |
 | Authors' automatic compactions | 3% | 56, at a median of 368,000 tokens |
 
 Inside the intake's own sessions, 43% of the cost is the first turn, from the start until it first waits.
@@ -84,7 +84,7 @@ Inside the intake's own sessions, 43% of the cost is the first turn, from the st
 
 **Authors, by phase** (`implementation` and `spec-implementation` sessions, without subagents): 15% before their first own review, 30% from there until the first pull request opens, 55% after that. The last part mixes answering reviews, waiting, and the next pull requests of the same item, so it says where to look, not what to cut.
 
-**What this ranks:** review subagents (25%) and the first request (15%) are the largest single parts found. The owner's limit of three own-review rounds (#115) addresses the first, but the plugin's text doesn't say it yet; what it saves isn't estimated here.
+**What this ranks:** review subagents (25%) and the first request (14%) are the largest single parts found. The owner's limit of three own-review rounds (#115) limits only the authors' part of it (16%), but the plugin's text doesn't say it yet; what it saves isn't estimated here.
 
 **Couldn't verify:** the real effect of the settings on a full run; whether subagents also start smaller under them; the usage limits.
 
@@ -98,7 +98,7 @@ Inside the intake's own sessions, 43% of the cost is the first turn, from the st
 |---|---|---|
 | #88 a busy intake rotates hourly (open, analysis agreed, spec not started) | The same start; its worker and budget were sized with today's | Stays its own item. Decisions 2 and 3 |
 | #5 one intake session does everything (open) | Its agreed direction is #88's worker | Stays open until the worker is built or dropped (decision 2) |
-| #115 no limit on an author's review rounds (open) | The largest cost found here | Stays its own item, next after this one (decision 4) |
+| #115 no limit on an author's review rounds (open) | The authors' own reviewers are 16% of the cost | Stays its own item, next after this one (decision 4) |
 | #61 the review loop doesn't stop when it doesn't converge (open) | The same rounds | Stays its own item; #115's limit bounds its cost |
 | #22 `pr-watch` wakes without need (open) | Part of the "no action" turns | Stays its own item; no longer waits for the worker if decision 2 is accepted |
 | #102 an ordinary session can become the orchestrator (open) | Such a session has none of the role's settings, so no lean start either | Stays its own item; the README change here makes the right command the only one |
@@ -149,13 +149,13 @@ The work room is what is left between the start (first request, role skill, reco
 |---|---|---|---|
 | Measured, budget 400,000 | 200,000 | 83,000 | 1.1 |
 | Today, budget 500,000 | 250,000 | 133,000 | 1.7 |
-| Lean start, budget 400,000 | 200,000 | 111,000 | 1.4 |
-| **Lean start, budget 450,000** | 225,000 | 136,000 | **1.8** |
-| Lean start, budget 500,000 | 250,000 | 161,000 | 2.1 |
+| Lean start, budget 400,000 | 200,000 | 109,000 | 1.4 |
+| **Lean start, budget 450,000** | 225,000 | 134,000 | **1.7** |
+| Lean start, budget 500,000 | 250,000 | 159,000 | 2.1 |
 
 - #88's target for the worker and the budget together is at least 1.5. A lean start with 450,000 may reach it **without the worker**, for much less work.
 - 500,000 lets a session run to 350,000 before it must rotate, 18,000 below the automatic compaction (368,000), and the end step alone needs about 18,000. 450,000 gives the same room as today with 53,000 to spare.
-- Cost per unit of review work, in a simple model of one session (start, work, end step; current prices), against stopping at 200,000 today: 17% lower at 250,000 today, 28% lower with a lean start at 225,000, 30% lower with a lean start at 250,000. So a later stop pays, but less and less.
+- Cost per unit of review work, in a simple model of one session (start, work, end step; current prices), against stopping at 200,000 today: 17% lower at 250,000 today, 27% lower with a lean start at 225,000, 29% lower with a lean start at 250,000. So a later stop pays, but less and less.
 - **The worker isn't the only thing agreed there.** The rule that an unchanged advisory question isn't shown again doesn't need the worker and can ship now in its own small pull request. #22 was to follow the worker; it needn't wait either. #5 stays open until the worker is built or dropped.
 
 ### Alternative — cut the start further: split the role skills and trim the records (runner-up)
@@ -186,10 +186,10 @@ The work room is what is left between the start (first request, role skill, reco
 - WHEN `pr-session --full-start` is used, THEN the session starts as today; WHEN the orchestrator starts an author for an item that says it needs a browser or a connector, THEN it uses the flag.
 - WHEN the first orchestrator is started with the README's command, THEN it has the same lean set, from the same place in the code.
 - WHEN `pr-usage --since <date>` runs, THEN it prints the tables per role, changes nothing, and prints no text from any session; an unreadable log is counted and reported, not skipped silently.
-- WHEN 20 intake sessions have run with the lean start, THEN `pr-usage` counts all of them and shows two things for decision 2: the room left after the start, which doesn't depend on how much work there was, and the review rounds of the sessions that reached the stop level, so that a quiet day doesn't count against it.
+- WHEN 20 intake sessions have run with the lean start, THEN `pr-usage` counts all of them and shows two things for decision 2: the room left after the start, which doesn't depend on how much work there was, (about 134,000 tokens expected at a budget of 450,000), and the average review rounds of the sessions that did at least one and reached the stop level, so that sessions filled by triage or a release don't count.
 - **Unchanged:** who may do what in the flow; the deny rules `pr-session` sets today; profiles; sessions outside the flow.
 
-**Change size:** M: settings and one flag in `pr-session`, one rule in `pr-orchestrator`, the README's start command, one new read-only script, tests; proposed change from L (the analysis is this document, and the other causes stay with their own issues)
+**Change size:** M: settings and one flag in `pr-session`, one rule and the start command in `pr-orchestrator`, the README's start command, one new read-only script, tests; proposed change from L (the analysis is this document, and the other causes stay with their own issues)
 
 ## Hidden constraints
 
@@ -205,9 +205,9 @@ The work room is what is left between the start (first request, role skill, reco
 | # | Decision | Recommended answer | Status |
 |---|---|---|---|
 | 1 | Which option? | The lean start and the cost report, in one pull request | open |
-| 2 | #88's worker: build it now, or measure the lean start first? | Measure first. The worker's spec waits until 20 intakes have run with the lean start. Build it if those that reached the stop level did fewer than 1.5 review rounds on average. Meanwhile the question rule ships in its own small pull request and #22 can start. This changes what was agreed on #88 | open |
+| 2 | #88's worker: build it now, or measure the lean start first? | Measure first. The worker's spec waits until 20 intakes have run with the lean start. Build it if those with at least one review did fewer than 1.8 on average (1.3 before; 1.8 is #88's target of 1.5 counted this way). Meanwhile the question rule ships in its own small pull request and #22 can start. This changes what was agreed on #88 | open |
 | 3 | The context budget (500,000 now, until this analysis) | 450,000 once the lean start is released: the same room for work as today, with a safe distance to the automatic compaction | open |
-| 4 | What comes next for cost? | #115 (at most three own-review rounds, written into the plugin): review subagents are the largest single part found (25%, the authors' own 16%) | open |
+| 4 | What comes next for cost? | #115 (at most three own-review rounds, written into the plugin): the authors' own reviewers are 16% of the cost, as much as a session's whole first request | open |
 
 ## Review
 
@@ -217,6 +217,11 @@ The work room is what is left between the start (first request, role skill, reco
 - Builder questions: 3 answered in the text
 - Verified true: the tables against the scripts' output, the #88 arithmetic, the prices, that `pr-session` can carry the settings, that no plugin skill names a removed tool
 - Not verified: the session logs themselves
+
+**Review 2** — `analysis.md` @ `5dd4119` · 2026-12-24
+- Reviewers: doc-reviewer (the changes since review 1, and its findings)
+- Findings: 0 blocker, 1 should-fix, 4 nit → fixed: all (the test for decision 2, the #88 table with the shippable saving, the first request's share, how much #115 covers, the second place with the start command)
+- Not verified: the session logs, the lean start on a full run
 
 ## Verdict
 
