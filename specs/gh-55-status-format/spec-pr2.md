@@ -6,7 +6,8 @@
   the full block only on a change, and what waits on the owner first
   (https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-7966983374); the layout of the orchestrator's
   messages (https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-7969654277), called **the layout** below.
-- **To confirm with this spec:** section 9.
+- **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-8048086563, at `9d6badf`, with one change,
+  worked in: a decision message names the new and edited comments instead of holding `pr-owner-post show`'s whole output.
 - **Size:** L (decision 9)
 
 Line and section references are to `main` at `6403e81` (`pr-workflow` 0.22.0).
@@ -38,7 +39,8 @@ https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>
 <<what the item is about and why it matters, for someone who hasn't opened it>>
 <<the options, each with its catch>>
 <<My recommendation: the choice and its reason>>
-<<the whole output of `pr-owner-post show` for it>>
+New or edited since the question was asked:
+- https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id> (by <login>, new, 1 h ago)
 
 Also waiting, in this order:
 - https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id> (asked 3 h ago)
@@ -77,9 +79,12 @@ Also waiting, in this order:
 - **An entry this session has explained before, and unchanged since,** gets one line instead of its slots:
   `Still open: <url> (asked <age>, explained at <HH:MM> UTC)`. `--explain` prints the slots again, when he asks. "Changed"
   means the question was edited, or somebody other than a bot commented on its item after it was explained.
-- **The slots don't replace `pr-owner-post show`.** Section 2 of the skill stays: its whole output is shown, never
-  summarised, before an answer is posted. It has its own slot, below the explanation. For a question on a draft advisory, which
-  that script can't read, the slot holds what section 2 says to show by hand.
+- **New and edited comments.** Below the explanation, the script names each comment, review and review comment by an account
+  that isn't a bot that is new or edited since the question was asked, or since it was last explained: its URL, the
+  account, `new` or `edited`, and its age. With none, the part isn't printed.
+- **`pr-owner-post show` stays out of the message.** The session runs it and reads all of it, before it explains a question
+  and again right before it posts the answer. When something changed in between, it tells the owner first and asks again.
+  Section 2 of the skill is changed to say this, for a question on a draft advisory too (read there by hand, as today).
 - **A step** is printed as `<<the step, in full>>` with the window or URL. A sequence of steps (a browser checklist) is
   given one step per message; the session waits for his word, checks the result where it can, then gives the next one.
   The session passes `--now step` on every run while the sequence goes on: it keeps the heading on the step, counts it as one
@@ -252,7 +257,7 @@ pr-status --listed --repos … [--tracker URL]
 - **Calls:** for each repo, one list per label and one of draft advisories; for each item, PR and advisory, one query and
   its further pages. The number is stated in the script's header, and a test counts it.
 - **Untrusted text:** titles and comment text are never printed. Every printed value is a URL built from checked parts, a
-  number, a fixed word, or a window name, with every character outside `[A-Za-z0-9._-]` printed as `?`.
+  number, a fixed word, an account name of `[A-Za-z0-9-]`, or a window name, with every character outside `[A-Za-z0-9._-]` printed as `?`.
 - **Without tmux** (manual mode) the rows come from the start folders of the last 7 days whose work isn't finished, with
   the session `unknown`, which is no problem mark there.
 - Bash 3.2, `gh`, `jq`, `git`, `tmux`, on macOS and Linux, like the other scripts.
@@ -263,7 +268,8 @@ pr-status --listed --repos … [--tracker URL]
 ## 6. The skills
 
 - **`pr-orchestrator` section 12** becomes: run `pr-status --record …`, fill the slots, copy the rest; the rules for slots
-  and steps (section 2 above); the by-hand fallback with the template. Sections 2 and 9–11 name the record and the script
+  and steps (section 2 above); the by-hand fallback with the template. Section 2 no longer says to show `pr-owner-post show`'s
+  whole output (section 2 above). Sections 2 and 9–11 name the record and the script
   where they mean "the last status block".
 - **`pr-intake`** keeps filling in its message by hand, in the same layout: outcome; `Needs you`; a **Pull requests** table
   (mark, full URL, state, the intake's next step); bullets for release holds, applied triage and decisions, and what
@@ -311,7 +317,7 @@ PR 2 criteria of the analysis; what differs from those is in section 9.
 1. The message has the parts of section 2 in that order; with nothing waiting and nothing to list, only the outcome slot,
    `✅ Needs you: nothing` and the table.
 2. One entry is in full, the others one line each, in the stated order; `--now` changes which one.
-3. A question explained before gets "Still open"; after an edit, a new comment on its item, or `--explain`, its slots.
+3. A question explained before gets "Still open"; after an edit, a new comment on its item, or `--explain`, its slots; each new or edited comment is named, a bot's isn't.
 4. Questions of each kind (comment, review, review comment, body, advisory) open, close and reopen as section 4 says; a
    triage question closes on `triaged`; a switch-over question doesn't.
 5. Every window `pr-session` started in this tmux session has a row, after an orchestrator rotation too; the caller has
@@ -339,10 +345,10 @@ PR 2 criteria of the analysis; what differs from those is in section 9.
 17. By hand, before the PR opens: a read-only run without `--record` in the owner's running tmux session, compared with
     GitHub row by row.
 
-## 9. For the owner to confirm
+## 9. Confirmed by the owner
 
-The first three are wishes of the owner's that weren't on this issue yet. The rest are choices this spec makes, or
-changes to what was agreed.
+The first three are wishes of the owner's that weren't on this issue before. The rest are choices this spec makes, or
+changes to what was agreed. All are confirmed in the agreement.
 
 1. **Full URLs instead of link text**, everywhere in these messages.
 2. **The sessions table always has a row for every open session**; when nothing in it changed, one line stands for the
