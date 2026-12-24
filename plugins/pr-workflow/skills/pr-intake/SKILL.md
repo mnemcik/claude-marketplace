@@ -107,7 +107,7 @@ An issue carrying `triaged` is never triaged again until the label is removed (t
    - (b) only updates from the default branch (a merge whose first parent is the agreed head, the PR's own diff unchanged), and a read of what landed since shows nothing that interacts with it; or
    - (c) adds author changes nobody asked for that stay within the PR's topic and widen nothing (no new behaviour beyond the feature, no new files or areas, no relaxed rule). Name each (c) change to the owner.
 
-   Anything else goes back to the owner. Set no gate while an intake decision on the PR lacks the author's `Accepted` (after an objection: until the owner's answer is applied; an overturn of it settles it), or while the PR doesn't do what an overturn says: read the issue for a `Decision overturned:` and compare first ("Standing decisions", below).
+   Anything else goes back to the owner. Set no gate while an intake decision on the PR lacks the author's `Accepted` (after an objection: until the owner's answer is applied; an overturn of it settles it), or while the PR doesn't do what an overturn says: read the issue for a `Decision overturned:` and compare first, and once it passes, post the note about it on the issue ("Standing decisions", below).
 
    **Set and read it only with `pr-gate`** (the plugin's `bin/`), never with `gh api` or another tool. Pass the two App settings always, empty ones included: with the App configured, `pr-gate` posts as that GitHub App and only the App's status counts; without it, it posts as your own account.
    - **Set**: `pr-gate post <owner/repo> <n> --head <the full SHA you reviewed> --context '${user_config.gate_status}' --client-id '${user_config.gate_app_client_id}' --key-file '${user_config.gate_app_key_file}'`.

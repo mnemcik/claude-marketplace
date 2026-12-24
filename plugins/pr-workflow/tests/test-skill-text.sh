@@ -322,7 +322,7 @@ grep '^- \*\*Open the PR only when the work is done\*\*' "$pa" | grep -qF 'every
 section "$pi" "## What counts as the owner's word" | grep -qF 'first line starts `Decision within the agreement`** is a session'"'"'s record' && ok || no "pr-intake: a decision comment is not carved out of the owner's word"
 grep '^`pr-watch` watches PRs only\.' "$pi" | grep -qF -- '--state all --label decision-overturned --limit 1000' && ok || no "pr-intake: the every-wake paragraph does not list decision-overturned"
 s4=$(awk '/^4\. \*\*The gate status\*\*/{on=1} /^5\. /{on=0} on{print}' "$pi")
-for t in 'including its recorded decisions' 'lacks the author'"'"'s `Accepted`' 'an overturn of it settles it' 'or while the PR doesn'"'"'t do what an overturn says' 'Decision overturned:'; do grep -qF -- "$t" <<<"$s4" && ok || no "pr-intake step 4 lacks: $t"; done
+for t in 'including its recorded decisions' 'lacks the author'"'"'s `Accepted`' 'an overturn of it settles it' 'or while the PR doesn'"'"'t do what an overturn says' 'and once it passes, post the note about it on the issue' 'Decision overturned:'; do grep -qF -- "$t" <<<"$s4" && ok || no "pr-intake step 4 lacks: $t"; done
 # No rule may take a record as proof that an overturn is applied (the design that was replaced).
 for f in "$here"/skills/*/SKILL.md "$here/README.md"; do [ -f "$f" ] || no "missing: $f"; grep -qE 'Overturn (applied|settled):|(waits for|has) its record|text time' "$f" && no "$f still names a record of an overturn" || ok; done
 grep "^- \*\*The approval is the intake's alone\*\*" "$pi" | grep -qF 'nor while the PR doesn'"'"'t do what an overturn says' && ok || no "pr-intake: an overturn does not hold the approval"
