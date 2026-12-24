@@ -341,6 +341,7 @@ grep '^- \*\*Before every merge\*\*' "$pi" | grep -F "where a merged PR contains
 grep '^- \*\*Before every merge\*\*' "$pi" | grep -F 'that every decision of the intake on the PR is settled' | grep -qF "if an intake decision isn't settled, wait for the author's reply" && ok || no "pr-intake: an unanswered intake decision does not stop the merge"
 grep '^A PR is \*\*ready\*\*' "$pi" | grep -qF 'every decision of the intake on the PR, one in a review body included, has the author'"'"'s `Accepted`' && ok || no "pr-intake: ready does not ask for the reply on every intake decision"
 grep -qF "one line per decision comment by the owner's account" <<<"$s2" && ok || no "pr-orchestrator lists decisions of any account"
+grep -A1 '^- \*\*An overturn\*\*: at every wake' <<<"$isd" | grep -q '^- \*\*An overturn after the merge\*\*' && ok || no "pr-intake: 'the next bullet' and 'previous bullet' of the overturn rules point elsewhere"
 # Each kind and exception keeps its rule, not only its label.
 while IFS='|' read -r id rule; do grep -F -- "- **$id, " <<<"$sd" | grep -qF -- "$rule" && ok || no "standing-decisions block: $id lacks: $rule"; done <<'RULES'
 K1|every case the agreement names keeps its agreed result, and no agreed rule is replaced
