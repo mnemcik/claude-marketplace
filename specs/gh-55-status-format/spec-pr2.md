@@ -78,10 +78,12 @@ Also waiting, in this order:
   `Still open: <url> (asked <age>, explained at <HH:MM> UTC)`. `--explain` prints the slots again, when he asks. "Changed"
   means the question was edited, or somebody other than a bot commented on its item after it was explained.
 - **The slots don't replace `pr-owner-post show`.** Section 2 of the skill stays: its whole output is shown, never
-  summarised, before an answer is posted. It has its own slot, below the explanation.
+  summarised, before an answer is posted. It has its own slot, below the explanation. For a question on a draft advisory, which
+  that script can't read, the slot holds what section 2 says to show by hand.
 - **A step** is printed as `<<the step, in full>>` with the window or URL. A sequence of steps (a browser checklist) is
   given one step per message; the session waits for his word, checks the result where it can, then gives the next one.
-  `--now step` keeps the heading on the step until the sequence is done; no new question is explained meanwhile.
+  The session passes `--now step` on every run while the sequence goes on: it keeps the heading on the step, counts it as one
+  entry, and explains no question meanwhile. The record doesn't keep it, so it ends with the first run without the option.
 - With nothing waiting, the closing question slot isn't printed.
 
 **Sessions.** One row for every open session of the run except the orchestrator's own (section 3), the intake last. The
@@ -98,7 +100,8 @@ table is always whole: when nothing in it changed, one line stands for it,
 
 - **Full message:** the first run with `--version`, `--full` (the last message, after a compaction, or when the owner
   asks), and any run where something shown changed. A time or an age is no change; a read that newly fails is one. Both
-  options include `--explain`, so a successor explains an open question itself.
+  options, and `--redo` (section 5), include `--explain` and print the whole table, so a successor's first message never
+  points back into a closed window. The names under "Not part of this run" don't count as a change.
 - **Otherwise one line:** `Nothing new since <HH:MM> UTC. <the "Needs you" heading's words>.` The session sends that line
   alone, with an answer above it when the owner asked something. The time is that of the last full message; every time
 printed has its date in front when it isn't from today.
@@ -169,8 +172,9 @@ after that line takes it back (this is #107's first case, the draft its second).
 4. `intake`: anything else.
 
 While GitHub still computes the merge state (`UNKNOWN`), the script reads it once more after three seconds, then goes on
-without it. All checks count except the gate status (`--gate`). A check is failed on `failure`, `timed_out` or
-`startup_failure`; one that was cancelled, is queued or waits for approval counts as running.
+without it. All checks count except the gate status (`--gate`). A check is failed on `failure`, `error`,
+`timed_out` or `startup_failure`; one that is queued or waits for approval counts as running. A cancelled one is neither
+passed nor failed: the row says `waits for CI, a check was cancelled`, since somebody has to start it again.
 
 To read a review's result, its first line gets a fixed start in `pr-intake`:
 ``Review <n> (maintainer side) at `<sha7>`: clean`` or `…: not clean`. Only reviews by the owner's account with that start
@@ -187,11 +191,11 @@ its work unfinished, or something couldn't be read · 🔵 `working` · 🟡 any
 | `waits for you, no marked question` | `needs-owner` without one |
 | `waits for you at a prompt in its window` / `waits for you to unlock the SSH agent` | a step |
 | `finished, its window is still open` | 🟢 |
-| `merged, the session is closing` | the item is closed and the session hasn't ended (🔵 or 🟡) |
+| `merged, the session is closing` / `item closed, the session is closing` | the item is closed, with or without a merged PR of the session, and the session hasn't ended (🔵 or 🟡); goes before the words below |
 | `closed before its work was finished` / `ended before its work was finished` | ⚠️ |
 | `couldn't be read` | ⚠️ |
 | `working` | 🔵 |
-| `waits for the intake` / `waits for CI` | 🟡 |
+| `waits for the intake` / `waits for CI` / `waits for CI, a check was cancelled` | 🟡 |
 | `at its prompt, its own step is next` | 🟡, the author is next and isn't working |
 
 `, <n> commits not pushed` follows when the session isn't working and its checkout has commits the upstream lacks (or
@@ -202,8 +206,8 @@ its work unfinished, or something couldn't be read · 🔵 `working` · 🟡 any
 
 **Questions** are found by the skill's own rules (`pr-orchestrator` section 2), on:
 
-- every issue and PR with `needs-owner` in the intake repos and the tracker's repo; a closed one is listed only while a
-  marked question on it is open (a switch-over question, for example);
+- every issue and PR with `needs-owner` in the intake repos and the tracker's repo; on a closed one,
+  only an open switch-over question counts, or an open question posted after it was closed;
 - the item and PR of every session in the table;
 - the draft security advisories of the intake repos.
 
@@ -234,7 +238,7 @@ pr-status --listed --repos … [--tracker URL]
   decisions listed, and the time. A successor uses the same record. A damaged record counts as none, and "Couldn't read"
   says so.
 - **A message that wasn't sent** (the owner interrupted it, or the session was cut off) must not count as shown. The record
-  keeps the one before it, and `--redo` starts from that one and prints the full message. The skill says: after an
+  keeps the one before it, and `--redo` starts from that one and prints the full message, also when it is run twice. The skill says: after an
   interrupted message, run `--redo` first, and take no label off.
 - **`--state-dir`** is the plugin's state folder (default as below), which also holds `pr-session`'s start folders. The first
   run with a tracker takes over the record kept for the same repos without one.
@@ -320,7 +324,8 @@ PR 2 criteria of the analysis; what differs from those is in section 9.
 9. An unchanged state prints one line with `--record`; a changed row prints the whole table with `*` on that row; a changed
    question with an unchanged table prints the "unchanged" line for the table.
 10. A run without `--record` changes neither the marks nor `--listed`; after `--redo` both are as if the unsent message
-    hadn't been recorded; a first run of a successor explains the open question.
+    hadn't been recorded; a first run of a successor explains the open question and prints the whole
+    table, with nothing changed; a run after `--now step` without it goes back to the questions.
 11. Each failed read (`gh`, `tmux`, a start folder, advisories, a damaged record) shows under "Couldn't read", and "Needs
     you" doesn't say "nothing".
 12. A title or comment with Markdown, control characters or instructions leaves no trace in the output.
@@ -358,6 +363,8 @@ changes to what was agreed.
 script then says `couldn't be read` instead of guessing. The explanations are still written by the session. A session that
 starts and ends between two messages is never in the table. A session that merges one PR of several and then closes counts
 as finished if it posted no `Author status`. A commit made before the PR was opened and pushed after it reads as handed over.
+An author that started before the update posts its proposal without the fixed first line, so its row can stay ⚠️ after its
+window closes, until its item closes or gets another session.
 
 ## 10. Version
 
