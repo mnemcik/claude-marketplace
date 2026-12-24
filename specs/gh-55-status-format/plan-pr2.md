@@ -11,7 +11,7 @@ agreement. One PR on branch `gh-55-pr-status`. Its description closes #55 and #1
 | `plugins/pr-workflow/bin/pr-owner-post` | sources `lib/owner-questions.sh`; no change in behaviour |
 | `plugins/pr-workflow/skills/pr-orchestrator/SKILL.md` | section 12 rewritten; sections 2 and 9–11 name the record and the script |
 | `plugins/pr-workflow/skills/pr-intake/SKILL.md` | message template, shared block, the review's first line, the hold words |
-| `plugins/pr-workflow/skills/pr-author/SKILL.md` | message template, shared block |
+| `plugins/pr-workflow/skills/pr-author/SKILL.md` | message template, shared block, the proposal's first line |
 | `plugins/pr-workflow/tests/test-pr-status.sh`, `tests/fixtures/panes/` | new: criteria 1–14; captured panes with invented names |
 | `plugins/pr-workflow/tests/test-skill-text.sh` | criterion 16 |
 | `plugins/pr-workflow/README.md` | `pr-status` section, "Tests" |
