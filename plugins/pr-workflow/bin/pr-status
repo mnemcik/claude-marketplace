@@ -229,7 +229,7 @@ if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg fetch_label "$tr
 prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
 iso() { jq -nr --argjson t "$1" '$t | todate'; }
 : > "$T/sessions"; : > "$T/others"; intake=null manual=true seen_tmux=0
-# add_session FILE WINDOW STATE PUSH: an author's row facts from its first message.
+# add_session FILE WINDOW STATE PUSH DIALOG: an author's row facts from its first message.
 add_session() {
   local f=$1 co br repo item to up="" unread=false
   to=$(start_field "$f" take-over | sed -E 's#(/pull/[0-9]+)[/?\#].*$#\1#')
@@ -243,10 +243,10 @@ add_session() {
   # With no branch at all, the PR can't be found.
   [ -n "$br" ] || case "$(start_field "$f" stop)" in analysis|spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" no ;; esac
   jq -nc --arg w "$2" --arg item "$item" --arg stop "$(start_field "$f" stop)" --arg cont "$(start_field "$f" continue)" --arg start "$(iso "$(file_time "$f")")" \
-    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" \
+    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
     'def n: if . == "" then null else . end;
      {window: $w, item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
-      session: $st, push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
+      session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
 }
 if [ -n "${TMUX:-}" ]; then
   manual=false
@@ -263,9 +263,9 @@ if [ -n "${TMUX:-}" ]; then
         author|intake)
           text=$(tmux capture-pane -p -t "$pane" 2>/dev/null) || text=""
           st=$(printf '%s\n' "$text" | screen_state "$name" "$cmd" "$dead")
-          push=false
-          if [ "$role" = intake ]; then intake=$(jq -nc --arg w "$name" --arg s "$st" '{window: $w, session: $s}'); continue; fi
-          add_session "$f" "$name" "$st" false
+          push=false scr=""; [ "$st" != dialog ] || scr=$(printf '%s\n' "$text" | dialog_sum)
+          if [ "$role" = intake ]; then intake=$(jq -nc --arg w "$name" --arg s "$st" --arg scr "$scr" '{window: $w, session: $s, screen: $scr}'); continue; fi
+          add_session "$f" "$name" "$st" false "$scr"
           # A refused push matters only while commits wait for it.
           if grep -Eq "$PAT_PUSH" <<< "$text" && tail -1 "$T/sessions" | jq -e '.unpushed != null and .unpushed != "0"' >/dev/null; then push=true; fi
           [ "$push" = false ] || { sed '$d' "$T/sessions" > "$T/s2"; tail -1 "$T/sessions" | jq -c '.push = true' >> "$T/s2"; mv "$T/s2" "$T/sessions"; } ;;
@@ -280,7 +280,7 @@ else
     [ -n "$f" ] || continue
     name=$(start_field "$f" window)
     [ "$(start_field "$f" role)" = author ] && [ "$(start_field "$f" profile)" = "$profile" ] && [ "$(start_file "$prompts" "$name")" = "$f" ] || continue
-    add_session "$f" "$name" unknown false
+    add_session "$f" "$name" unknown false ""
   done <<< "$(find "$prompts" -mindepth 2 -maxdepth 2 -name prompt.md -type f -mtime -7 2>/dev/null | sort)"
 fi
 # Windows of the last message that are gone (with tmux unread, they are only unknown). A session keeps its earlier branches.

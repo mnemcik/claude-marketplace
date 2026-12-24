@@ -108,9 +108,9 @@ def lc: ascii_downcase;
   | ($run | map({key: (.url | lc), value: .by}) | from_entries) as $by
   | ($F.sessions | map(select(.gone | not) | [.item, .pr][] | select(. != null) | lc)) as $live
   | [ ($F.sessions[] | select(.gone | not) | . as $s
-        | (select(.session == "dialog") | {kind: "dialog", key: "dialog:\($s.window)", window: $s.window}),
+        | (select(.session == "dialog") | {kind: "dialog", key: "dialog:\($s.window)", window: $s.window, screen: $s.screen}),
           (select(.push and .session != "working") | {kind: "push", key: "push:\($s.window)", window: $s.window})),
-      (if $F.intake.session == "dialog" then {kind: "dialog", key: "dialog:\($F.intake.window)", window: $F.intake.window} else empty end),
+      (if $F.intake.session == "dialog" then {kind: "dialog", key: "dialog:\($F.intake.window)", window: $F.intake.window, screen: $F.intake.screen} else empty end),
       (if $F.opt.now == "step" then {kind: "session-step", key: "step"} else empty end) ] as $steps
   | [ $items[] | . as $it | item($by[.url | lc]) as $b
       | (open_questions($it; $b)) as $oq
@@ -156,7 +156,7 @@ def lc: ascii_downcase;
   | any($failed[]; .needs) as $hidden
 
   # --- full, or one line --------------------------------------------------------------------------------------------
-  | {rows: [$rows[] | {window, item, state, mark}], needs: [$needs[] | [.key, .edited]], triage: $triage, decided: $decided, failed: [$failed[] | [.what, .why]]} as $sig
+  | {rows: [$rows[] | {window, item, state, mark}], needs: [$needs[] | [.key, .edited // .screen]], triage: $triage, decided: $decided, failed: [$failed[] | [.what, .why]]} as $sig
   | ($F.opt.full or $F.opt.version != null or $F.opt.redo) as $forced
   | ($F.opt.explain or $forced) as $explain
   | def news($e; $since): item($e.item) as $it
@@ -169,7 +169,7 @@ def lc: ascii_downcase;
   | (if $top == null or $top.at == null then [] else news($top; $told // $top.at) end) as $news
   | ($top != null and ($explain or $top.at == null or $told == null or ($top.edited != null and $top.edited > $told) or ($news | length) > 0)) as $explained_now
   # A prompt or a refused push that was shown before is no news; a step the session guides through is always shown.
-  | (if $top != null and $top.at == null then $top.kind == "session-step" else $explained_now end) as $must
+  | (if $top != null and $top.at == null then ($explain or $top.kind == "session-step") else $explained_now end) as $must
   | (($P.sig // null) == $sig and ($must | not) and ($forced | not) and $F.opt.record) as $quiet
 
   # --- the text -----------------------------------------------------------------------------------------------------

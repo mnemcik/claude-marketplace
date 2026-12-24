@@ -10,8 +10,10 @@ PAT_TRUST='Quick safety check|Adding a new directory|Is this a directory you cre
 PAT_INPUT='^[[:space:]│]*❯'
 PAT_IDLE='⏵⏵|⏸ |\? for shortcuts'
 PAT_PUSH='Permission denied \(publickey\)|agent refused operation'
-# Lines Claude Code draws below a session's last message: its timer and the rules around the input box.
-PAT_CHROME='^[[:space:]]*(✻|✽|✶|✳|✢|─)'
+# What Claude Code draws between a session's last message and the input box: its timer, a notice, rules, and then
+# sometimes a recap, which can wrap over several lines and is always the last.
+PAT_CHROME='^[[:space:]]*(✻|✽|✶|✳|✢|─|✔ Update )'
+PAT_RECAP='^[[:space:]]*※'
 PAT_SHELL='^-?(ba|z|da|fi)?sh$'
 
 file_time() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
@@ -47,13 +49,17 @@ screen_state() {
   if [ "$3" = 1 ] || grep -Eq "$PAT_SHELL" <<< "$2"; then echo ended; return; fi
   if grep -qF "$PAT_WORKING" <<< "$below
 $(tail -5 <<< "$text")"; then echo working; return; fi
-  # The end of the session's last message: up to eight lines above the input box, after the last thing typed.
-  above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
-    END {for (i = (prev > last - 9 ? prev : last - 9) + 1; i < last; i++) if (i > 0) print l[i]}')
+  # The end of the session's last message: up to fifteen lines above the input box, after the last thing typed.
+  above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" -v r="$PAT_RECAP" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
+    END {for (i = (prev > last - 16 ? prev : last - 16) + 1; i < last; i++) {if (l[i] ~ r) exit; if (i > 0) print l[i]}}')
   if printf '%s\n' "$above" | grep -Ev "$PAT_CHROME" | tail -1 | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
   if [ -n "$below" ] && grep -Eq "$PAT_IDLE" <<< "$below"; then echo "at prompt"; return; fi
   echo unknown
 }
+
+# dialog_sum: a checksum of the dialog on the screen, so that the next one in the same window counts as new. A running
+# countdown doesn't change it.
+dialog_sum() { grep -v '^[[:space:]]*$' | tail -20 | sed -E 's/[0-9]+:[0-9][0-9]//g' | cksum | tr ' ' '-'; }
 
 # repo_of DIR: owner/repo of the folder's origin on GitHub, or nothing.
 repo_of() {

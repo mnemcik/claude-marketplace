@@ -34,7 +34,7 @@ case "$path" in
     if [ -n "$b" ]; then out "$FIX/branch_${r}_$b" '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}'
     elif [ -n "$c" ]; then out "$FIX/item_${r}_$n.$c"
     elif [ -f "$FIX/item_${r}_$n.once" ]; then cat "$FIX/item_${r}_$n.once"; rm "$FIX/item_${r}_$n.once"
-    else out "$FIX/item_${r}_$n"; fi ;;
+    else out "$FIX/item_${r}_$n"; [ ! -f "$FIX/slow" ] || sleep 3; fi ;;
   repos/*/issues\?labels=*) l=${path#*labels=}; p=${path#repos/*/}; out "$FIX/label_${p%%/*}_${l%%&*}" '[]' ;;
   repos/*/security-advisories\?*) p=${path#repos/*/}; out "$FIX/adv_${p%%/*}" '[]' ;;
   repos/*/security-advisories/*) p=${path#*security-advisories/}; out "$FIX/advc_${p%%/*}" '[]' ;;
@@ -184,8 +184,14 @@ rec; has c9 "Nothing new"
 # A comment written while the script was reading is new to the next message.
 reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; rec; TR=$(jq -r .time "$S"/status/*.json)
 comment 1 0 "meanwhile" somebody; jq --arg t "$TR" '.data.repository.issueOrPullRequest.comments.nodes[-1].createdAt=$t' "$FIX/item_r_1" > "$FIX/x"; mv "$FIX/x" "$FIX/item_r_1"; rec; has "c3 meanwhile" "$LAST (by somebody, new"
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; touch "$FIX/slow"; T0=$(date -u +%s); rec; rm "$FIX/slow"
+comment 1 0 "meanwhile" somebody; jq --argjson t "$((T0 + 1))" '.data.repository.issueOrPullRequest.comments.nodes[-1].createdAt=($t | todate)' "$FIX/item_r_1" > "$FIX/x"; mv "$FIX/x" "$FIX/item_r_1"; rec; has "c3 while reading" "$LAST (by somebody, new"
 # A prompt that was shown before is no news; the pick and what was explained survive a failed read and a bad --now.
 reset; intake; author a-one 1 spec dialog; issue 1 OPEN; rec; has "c9 step" "one step (1 of 1)"; rec; has "c9 step" "Nothing new since"; has "c9 step" "Needs you: one step (1 of 1)."
+sed -i.bak 's/look/look, blocked in 1:24/' "$FIX/pane_2"; rec; sed -i.bak 's/1:24/0:59/' "$FIX/pane_2"; rec; has "c9 a countdown" "Nothing new since"
+rec --explain; has "c3 --explain on a step" "<<the step, in full>>"
+sed -i.bak 's/rm -r build/git push --force/' "$FIX/pane_2"; rec; has "c9 another prompt in the same window" "<<the step, in full>>"; hasnt c12 "git push"
+reset; intake dialog; rec; rec; has "c9 intake prompt" "Nothing new since"; sed -i.bak 's/rm -r build/ls/' "$FIX/pane_1"; rec; has "c9 another prompt of the intake" "<<the step, in full>>"
 reset; intake; issue 1 OPEN; issue 2 OPEN; comment 1 10 "Question for the owner: a?"; Q1=$LAST; comment 2 50 "Question for the owner: b?"; label needs-owner 1 2; rec --now "$Q1"; rec --now "$U/issues/77"; has "c2 bad pick keeps the pick" "Still open: $Q1"
 touch "$FIX/item_r_1.fail"; rec; hasnt "c2 failed read" "$Q1"; rm "$FIX/item_r_1.fail"; rec; has "c2 pick after a failed read" "Still open: $Q1"
 # --redo brings the marks back.
@@ -341,7 +347,7 @@ reset; intake; author a-one 1 implementation prompt; issue 1 OPEN; run; is_row s
 part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
-s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
+s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s talks-of-prompts "at prompt"; s talks-working working
 reset; intake; author a-one 1 spec dialog; author a-two 2 spec odd-footer; issue 1 OPEN; issue 2 OPEN; run
 is_row c8 a-one 🔴 "spec: waits for you at a prompt in its window"; is_row c8 a-two ⚠️ "spec: couldn't be read"
 has c2 "## 👉 Needs you: one step (1 of 1, more may be hidden)
