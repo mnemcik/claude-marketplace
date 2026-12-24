@@ -261,6 +261,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 - **Added:** `standing_decisions` (default `false`). With it on, an author or the intake settles a gap in an agreed spec without asking, when the gap is of an allowed kind and no exception applies. Each decision is recorded in one comment, checked by the other role before the gate, listed in the status block while its issue is open (label `decision-applied`), and can be overturned with a `Decision overturned:` post on the issue (label `decision-overturned`): before the merge the intake holds the PR in a review thread until it is applied, after the merge it opens a follow-up issue. An agreement can opt its item out. ([#54](https://github.com/mnemcik/claude-marketplace/issues/54))
 - **Added:** a profile can hold `standing_decisions` (optional). Add it only after updating the plugin and restarting every orchestrator: an older `pr-session` refuses every start while any profile has it.
+- **Changed:** the intake reads the item's issue for a `Decision overturned:` comment at every wake for a PR and before the gate, the approval and the merge, also with the setting off.
 - **Changed:** an author may hand back an unchanged head when its answers needed no push, and the status templates of the intake and the orchestrator have a line for decisions.
 
 ### 0.21.0 — 2026-12-23 — the gate status is set and read with `pr-gate`, through a GitHub App when one is configured

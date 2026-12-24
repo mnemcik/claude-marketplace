@@ -5,7 +5,7 @@
   criteria rule across `pr-workflow`, `analysis` and `verified-analysis`; two PRs)
 - **Status:** agreed 2026-12-06 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-7458254204);
   Amendment 1 agreed 2026-12-23 (https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8011290336);
-  Amendment 2 agreed 2026-12-23 (below)
+  Amendment 2 agreed 2026-12-23 (below); Amendment 3 agreed 2026-12-24 (below)
 - **Plan:** [plan.md](plan.md)
 
 ## Amendment 1 (agreed 2026-12-23: the spec checked against `pr-workflow` 0.21.0)
@@ -57,6 +57,21 @@ under the owner's standing rule for routine decisions
    the merged PR. If no merged PR contains it, the open PR is held as agreed.
 
 Checks: text tests for all three; scenarios S25 (rule 1), S26 (rule 2) and S27 (rule 3).
+
+## Amendment 3 (agreed 2026-12-24: three gaps found in the review of PR 1)
+
+Agreed in https://github.com/mnemcik/claude-marketplace/issues/54#issuecomment-8032548326, decided by the orchestrator
+under the same standing rule, not by the owner in person. The text below already carries it.
+
+1. **E7 (§3)** covers the issue and each of its pull requests: who opened it, its comments, its reviews and its inline
+   review comments. A read that fails counts as E7.
+2. **When a decision counts as shown (§9):** `decision-applied` comes off only when the last status block listed every
+   decision on that issue and its pull requests. Otherwise it stays, and the next block lists them all.
+3. **When an overturn counts as applied (§10):** also when a later agreed text already says what the owner decided in
+   it, and links the overturn next to the rule that carries it. Without that link it still counts as not applied. This
+   doesn't replace the review of the code against the agreed text.
+
+Checks: text tests for all three.
 
 ## Why
 
@@ -180,8 +195,8 @@ With the setting on, a gap may be decided without the owner only when **all** of
 - **E6, the agreed rule looks unworkable:** a second gap decision would be needed on the same agreed rule (the same
   numbered rule, criterion or decision of the spec) in the same item, or settling the gap needs open-ended handling
   (parsing arbitrary syntax, unbounded cases).
-- **E7, an outside contributor** opened the item, or any account other than the owner's that isn't a bot commented
-  on it (read as `standing_triage`'s exception (d) reads it; a failed read counts as E7).
+- **E7, an outside contributor:** any account other than the owner's that isn't a bot opened the item's issue or one of
+  its PRs, or commented on or reviewed any of them, inline review comments included (a failed read counts as E7).
 - **E8, release, merge, and anything another setting governs.**
 - **E9, delivery and sequencing:** which PR a change lands in, splitting or joining PRs, the order of PRs or plan
   steps.
@@ -272,7 +287,8 @@ open issue in `${user_config.intake_repos}` carrying `decision-applied`
 (`gh issue list -R <repo> --state open --label decision-applied --limit 1000`), each with the links of its decision
 comments, in the block's "Applied without the owner" section, one line per decision: `- <item>: decision <URL>`. Both
 templates (`pr-orchestrator`, `pr-intake`) gain that line, and the section's rule names both labels. When the owner's next message arrives in that session (as each skill already counts it for
-`triage-applied`), it first removes the label from the issues its last block listed, then acts on the message; if it
+`triage-applied`), it first removes the label from the issues its last block listed (only where that block listed every decision on the
+issue and its PRs), then acts on the message; if it
 can't tell which issues that block listed, it removes nothing. A closed issue is not listed and its label is left
 alone. Under an orchestrator, the intake leaves the label alone. After removing it, the orchestrator reads each item's
 `updatedAt` again (as after a `needs-owner` change). Nothing waits on this listing.
@@ -293,7 +309,8 @@ sweeps list only open issues without `triaged` or with `needs-owner`, and after 
 Either is an **agreement amendment**. Before the merge, the author applies it on the PR and strikes the overturned
 entry in the spec's index section (or the PR description's list, where that is the index) with a link to the overturn.
 It counts as **applied** once the intake has checked the PR at a head handed over after the overturn (a "head ready"
-line posted later than it) and found the entry struck and the PR doing what the overturn says. After the merge, the intake opens a follow-up issue from
+line posted later than it) and found the entry struck (or, once a later agreed text has folded the entries in, the
+overturn linked next to the rule that carries it) and the PR doing what the overturn says. After the merge, the intake opens a follow-up issue from
 it (linking the overturn and the merged PR); the overturn counts as that issue's agreement for the change it names, and
 the issue goes through triage like any other.
 
@@ -384,7 +401,7 @@ behaviour.
 |---|---|---|---|
 | B1 | 1 | WHEN the intake finds a difference from the agreed text covered by an unedited author decision of an allowed kind posted before the head, THEN it is within the agreement and the gate may be set; WHEN the comment is missing, newer than the head, edited, or of a kind the intake judges outside K1–K5 or under an exception, THEN it is a deviation to the owner naming the comment. | scenarios S13 (within), S14 (missing), S15 (edited), S16 (wrong kind) |
 | B2 | 1 | WHEN the author objects to an intake decision, THEN the intake sends it to the owner as a deviation naming both comments. | scenario S17 |
-| B3 | 1 | WHEN items carry `decision-applied`, THEN every status block of the listing session lists them with their decision links; WHEN the owner's next message arrives, THEN the label comes off the items the last block listed, and off none if the session can't tell. | scenario S18; `test-skill-text.sh` (`decision-applied` in `pr-orchestrator` §2/§12 and in `pr-intake`'s status-block bullet) |
+| B3 | 1 | WHEN items carry `decision-applied`, THEN every status block of the listing session lists them with their decision links; WHEN the owner's next message arrives, THEN the label comes off the items whose every decision the last block listed, and off none if the session can't tell. | scenario S18; `test-skill-text.sh` (`decision-applied` in `pr-orchestrator` §2/§12 and in `pr-intake`'s status-block bullet) |
 | B4 | 1 | WHEN the orchestrator sees a decision comment, THEN it neither decides, judges nor posts one; it only lists. | `test-skill-text.sh` (`pr-orchestrator` §1 still says it never decides for the owner; it has no record first line with `(author,` or `(intake,`) |
 | B5 | 1 | WHEN a second gap decision would be needed on the same agreed rule in one item, THEN it goes to the owner (E6) even if each gap alone is K1/K2. | scenario S6 |
 | B6 | 1 | WHEN `standing_merge` is on and a ready PR's item still carries `decision-applied`, THEN it merges as today. | scenario S19; `test-skill-text.sh` (the line in "Ready, approval and merge") |
