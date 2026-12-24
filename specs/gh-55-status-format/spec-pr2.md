@@ -1,0 +1,327 @@
+# Spec — the message layout, and `pr-status` that prints its facts (#55, PR 2)
+
+- **Item:** https://github.com/mnemcik/claude-marketplace/issues/55
+- **Analysis:** [analysis.md](analysis.md) (options, evidence, criteria)
+- **Decided so far:** decisions 1–9 (https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-7458219098);
+  the full block only on a change, and what waits on the owner first
+  (https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-7966983374); the layout of the orchestrator's
+  messages (https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-7969654277), called **the layout** below.
+- **To confirm with this spec:** section 9.
+- **Size:** L (decision 9)
+
+Line and section references are to `main` at `6403e81` (`pr-workflow` 0.22.0).
+
+## 1. What changes
+
+Today the orchestrator fills in its status block by hand, from memory and its own reads. After this PR:
+
+- a script, `pr-status`, reads tmux and GitHub and prints **the whole frame of the message**: headings, counts, links,
+  the sessions table, the legend, the bullets;
+- the session fills in only the marked slots, which need judgement: what just happened, the explanation of a decision,
+  and the closing question;
+- the session copies everything else as printed.
+
+The intake and the authors get the same layout as a template they fill in by hand (section 6).
+
+## 2. The orchestrator's message
+
+`pr-status --record …` prints this. A slot is a line starting `<<` and ending `>>`; the session replaces it and leaves no
+slot in the message. Text in the slots is Markdown.
+
+````markdown
+<<what just happened: one or two sentences, the outcome first>>
+
+## 👉 Needs you: one decision (1 of 3)
+
+<<the question, as one full sentence in bold>>
+https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>
+<<what the item is about and why it matters, for someone who hasn't opened it>>
+<<the options, each with its catch>>
+<<My recommendation: the choice and its reason>>
+
+Also waiting, in this order:
+- https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id> (asked 3 h ago)
+- https://github.com/<owner>/<repo>/pull/<n> (labelled `needs-owner`, no marked question)
+
+## Sessions (14:10 UTC)
+
+| | Window | Item | State |
+|---|---|---|---|
+| 🔴 | a-x12 * | https://github.com/<owner>/<repo>/issues/<n> | spec: waits for your answer |
+| 🔵 | a-x15 | https://github.com/<owner>/<repo>/pull/<n> | pull request: working |
+| 🟡 | a-x17 | https://github.com/<owner>/<repo>/pull/<n> | pull request: waits for the intake |
+| 🟡 | intake | – | idle, watching |
+
+🔵 working · 🟡 waiting, not on you · 🔴 waiting on you · 🟢 finished · ⚠️ problem · * changed
+
+- Triage applied, to check: https://github.com/<owner>/<repo>/issues/<n> (Bug, Low)
+- Decision applied, to check: https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>
+- Couldn't read: <what> (<why>)
+
+<<the question again, in bold, answerable in a word>>
+````
+
+**Needs you.**
+
+- The heading is one of:
+  - `## 👉 Needs you: one decision (1 of <M>)`, where M is everything that waits on the owner, steps included;
+  - `## 👉 Needs you: one step (1 of <M>)`, for something only he can do, such as a prompt in a window;
+  - `## ✅ Needs you: nothing`, only when every read behind it worked;
+  - `## ⚠️ Needs you: unknown`, when one failed and nothing is known to wait. When one failed and something does wait, the
+    count reads `(1 of <M>, more may be hidden)`.
+- **One thing at a time.** One entry is shown in full, the rest as one line each. The script picks it: steps first, then
+  questions on items with an open session, then the others, each oldest first. `--now <url>` picks another one, when the
+  owner asks for it or puts one off.
+- **An entry shown in full before, and unchanged since,** gets one line instead of its slots:
+  `Still open: <url> (asked <age>, explained at <HH:MM> UTC)`. `--explain` prints the slots again, when he asks. "Changed"
+  means the question was edited, or somebody other than a bot commented on its item after it was explained.
+- **A step** is printed as `<<the step, in full>>` with the window or URL. A sequence of steps (a browser checklist) is
+  given one step per message; the session waits for his word, checks the result where it can, then gives the next one.
+  `--now step` keeps the heading on the step until the sequence is done; no new question is explained meanwhile.
+- With nothing waiting, the closing question slot isn't printed.
+
+**Sessions.** One row for every open session of the run except the orchestrator's own (section 3), the intake last. The
+table is always whole: when nothing in it changed, one line stands for it,
+`Sessions: unchanged since <HH:MM> UTC (<n> open).`, and never a table with only the changed rows.
+
+**Bullets.** Printed only when they hold something. Besides the three above:
+
+- `Left the table: <window> (<why>)`, once, for a window that is gone since the last recorded message;
+- `Not part of this run, as far as the script can tell: <windows>`, for windows in the same tmux session that
+  `pr-session` didn't start.
+
+**When.** The script decides, from its record (section 5):
+
+- **Full message:** the first run with `--version`, `--full` (the last message, after a compaction, or when the owner
+  asks), and any run where something shown changed. A time or an age is no change; a read that newly fails is one.
+- **Otherwise one line:** `Nothing new since <HH:MM> UTC. <the "Needs you" heading's words>.` The session sends that line
+  alone, with an answer above it when the owner asked something.
+
+`--version <v>` adds the line `pr-workflow <v>` under the table's legend (section 11 of the skill: the first message names
+the loaded version).
+
+**Links** are full URLs, never Markdown link text, in the slots too: the owner's tmux can't open link text. A table row
+shows one URL, the PR when there is one, otherwise the issue. No titles and no comment text come from the script.
+
+## 3. Which sessions, and their state
+
+**Windows.** Every window of the tmux session the script runs in, except the caller's pane, whose newest `pr-session` start
+folder (`…/sessions/prompts/<window>.XXXXXX/prompt.md`, with a `window:` line of that exact name) says `role: author` or
+`role: intake`. Only the `key: value` lines after the "Load the … skill" line are read. The batch tracker's checklist is
+**not** read: it is edited by hand, and one item can have several entries with the same stop.
+
+**A window that is gone** is known from the record: it was in the last recorded message and isn't open now. Its work
+counts as finished when
+
+- `analysis` or `spec`: a marked question by the owner's account was posted on the item after the session started;
+- `implementation` or `spec-implementation`: a PR of the session's branches merged after it started, and none is open.
+
+Then it gets a "Left the table" bullet, once. Otherwise it keeps its row, ⚠️ `<stage>: closed before its work was
+finished`, until its item has another open session, its work counts as finished, or the item is closed.
+
+**What tmux shows**, from the pane's visible text, the first that holds. The patterns stand in one place in `lib/`:
+
+| Session | Rule |
+|---|---|
+| `dialog` | a choice list is on screen (`❯ 1.`) with `Esc to cancel`, or one of the trust prompts `pr-session` already knows |
+| `working` | the last line that isn't blank contains `esc to interrupt` |
+| `ended` | the pane's process is a shell or gone, or the session's last printed line is `DONE <window>` |
+| `at prompt` | the input box is on screen |
+| `unknown` | anything else, or no tmux |
+
+A pane showing a refused push (`Permission denied (publickey)`, `agent refused operation`), in a session that isn't
+working and has commits its upstream lacks, adds the step "unlock the SSH agent".
+
+**What GitHub shows.** The PR is the newest one whose head is the branch checked out in the session's `checkout:` folder,
+or the `take-over:` one until the new PR exists.
+
+| Stage | Rule |
+|---|---|
+| `analysis` / `spec` | the stop says so; for `spec-implementation`, `spec` until a post for the owner ending `agreed in session.` is on the item after the session started |
+| `implementation` | no PR yet, or the last one merged and the item goes on |
+| `pull request` | an open PR |
+
+An open PR is **handed over** when it isn't a draft, and the newest "head `<sha>` ready" line by the owner's account names
+its head, or no such line exists and its last commit is older than the PR. A `not ready:` reply by the owner's account
+after that line takes it back (this is #107's first case, the draft its second).
+
+**Whose step is next**, the first that applies:
+
+1. `owner`: an open marked question on the item or the PR, or a `dialog`.
+2. `author`: no open PR; not handed over; a merge conflict or a branch behind its base; a failed check; or a maintainer
+   review `not clean` after the hand-over.
+3. `CI`: a maintainer review `clean` at this head, and checks still running.
+4. `intake`: anything else.
+
+To read a review's result, its first line gets a fixed start in `pr-intake`:
+``Review <n> (maintainer side) at `<sha7>`: clean`` or `…: not clean`. A review whose first line has another form counts as no
+result, and the row says `reviewed, result not readable` (⚠️).
+
+**The row's mark**, the first that applies: 🔴 the owner is next · 🟢 the work is finished · ⚠️ closed, or ended with its
+work unfinished, or something couldn't be read · 🔵 `working` · 🟡 anything else.
+
+**The state text** is `<stage>: <words>`, from this list only:
+
+| Words | When |
+|---|---|
+| `waits for your answer` | an open question |
+| `waits for you at a prompt in its window` | `dialog` |
+| `merged` / `question asked, finished` | finished, and its window is still open |
+| `closed before its work was finished` / `ended before its work was finished` | ⚠️ |
+| `reviewed, result not readable` / `couldn't be read` | ⚠️ |
+| `working` | 🔵 |
+| `waits for the intake` / `waits for CI` | 🟡 |
+| `at its prompt, its own step is next` | 🟡, the author is next and isn't working |
+
+`, <n> commits not pushed` follows when the session isn't working and its checkout has commits the upstream lacks (or
+`, branch not pushed` with no upstream). The intake's row has `–` as its item and `working`, `idle, watching`,
+`waits for you at a prompt in its window`, `ended`, or `not running` (⚠️, with no intake window).
+
+## 4. What waits on the owner
+
+**Questions** are found by the skill's own rules (`pr-orchestrator` section 2), on:
+
+- every open issue and PR with `needs-owner` in the intake repos and the tracker's repo;
+- the item and PR of every session in the table;
+- the draft security advisories of the intake repos.
+
+A question is open until an unedited post for the owner names it, and open again when it was edited after that answer. A
+triage question is closed too once `triaged` was added, or the owner's account reopened the issue, after it; a switch-over
+question isn't. A `needs-owner` item without an open question is listed as such.
+
+**Steps** are each `dialog` and each refused push. A step only the session knows of is given with `--now step`.
+
+**Applied, to check:** the open issues with `triage-applied` (type and Priority as they are now, and Size where the repo
+has that field) and `decision-applied` (each decision comment by the owner's account on the issue and its PRs).
+
+The post-for-the-owner test moves from `pr-owner-post` to `lib/`, and both scripts use it. `pr-owner-post` behaves as before.
+
+## 5. The script
+
+```text
+pr-status [--record [--version V] [--full] [--now URL|step] [--explain]] [--json]
+          --repos OWNER/REPO[,…] [--tracker URL] [--state-dir DIR]
+pr-status --listed --repos … [--tracker URL]
+```
+
+- **Without `--record`** it prints the full message and stores nothing, for the session's own checks. `--json` prints the
+  same data as JSON, for #58's watch (decision 6).
+- **The record** is one file per tracker (or per repo set with no tracker) in
+  `${XDG_STATE_HOME:-~/.local/state}/pr-workflow/status/`, mode 0600, replaced in one step. It holds the rows, each
+  session's repo, branches and start time, the questions with when each was last explained, the applied issues and
+  decisions listed, and the time. A successor uses the same record. A damaged record counts as none, and "Couldn't read"
+  says so.
+- **`--listed`** prints the applied issues and decisions the last recorded message listed. Section 2 of the skill takes
+  the labels off exactly those when the owner's next message arrives, also after a compaction and as a successor
+  (decision 5). The check that every decision was listed stays.
+- **A failed read** names itself under "Couldn't read" and never reads as "nothing". Exit 0 with a message; exit 1 only
+  when none could be built.
+- **Calls:** for each repo, one list per label and one of draft advisories; for each item, PR and advisory, one query and
+  its further pages. The number is stated in the script's header, and a test counts it.
+- **Untrusted text:** titles and comment text are never printed. Every printed value is a URL built from checked parts, a
+  number, a fixed word, or a window name of `[A-Za-z0-9._-]`.
+- **Without tmux** (manual mode) the rows come from the start folders of the last 7 days whose work isn't finished, with
+  the session `unknown`, which is no problem mark there.
+- Bash 3.2, `gh`, `jq`, `git`, `tmux`, on macOS and Linux, like the other scripts.
+
+**When it can't run**, the session writes the same layout by hand, with the heading
+`## Sessions (by hand: pr-status failed: <why>)` (decision 8).
+
+## 6. The skills
+
+- **`pr-orchestrator` section 12** becomes: run `pr-status --record …`, fill the slots, copy the rest; the rules for slots
+  and steps (section 2 above); the by-hand fallback with the template. Sections 2 and 9–11 name the record and the script
+  where they mean "the last status block".
+- **`pr-intake`** keeps filling in its message by hand, in the same layout: outcome; `Needs you`; a **Pull requests** table
+  (mark, full URL, state, the intake's next step); bullets for release holds, applied triage and decisions, and what
+  couldn't be read; the closing question. Its **End** section stays as it is, "safe to restart" included. Under an
+  orchestrator its `Needs you` lists the entries by URL without explaining them, since the owner decides in the
+  orchestrator's window.
+- **`pr-author`**: outcome; `Needs you`; one line `<mark> <full URL>: <state>. Next: <step>.`; the closing question. Under
+  an orchestrator, `Needs you` only links the question.
+- **The shared rules block** in the three skills is rewritten to the marks, words, "When" and link rules above. The five
+  marks replace 0.19.0's `🔴 owner`, `✅ done`, `⚠️ problem`, `🟢 working`, `⏳ waiting`.
+- **#107 is solved here:** its first two cases by section 3, in the shared block too. Its third: a release hold that fits
+  none of the words (a date, another repo's release) waits on the `owner`. Its fourth: the checksums cover each role's
+  whole message section, its first sentence included.
+- **README:** a `pr-status` section, and the test file in "Tests".
+
+## 7. Related issues
+
+**Searched:** the titles of all open issues, and of those closed since 2026-09-25, in claude-marketplace, consigliere,
+cg-extensions and cg-extensions-registry; the text of all their issues for "status block", "pr-status" and "legend emoji";
+the issues linked with #55. No other tracker was searched.
+
+| Issue | In common | What happens |
+|---|---|---|
+| https://github.com/mnemcik/claude-marketplace/issues/107 | gaps in the words of this block | solved here (section 6) |
+| https://github.com/mnemcik/claude-marketplace/issues/58 | needs the same state per session | stays its own; reads `pr-status --json` (decision 6). Noticing a stalled session stays there |
+| https://github.com/mnemcik/claude-marketplace/issues/117 | which sessions belong to a run | stays its own; here a window belongs by its `pr-session` start folder, and others are named in a bullet. #117 can replace that rule |
+| https://github.com/mnemcik/claude-marketplace/issues/89 | output repeated on every wake | stays its own; the one-line message and the "Still open" line take away the repeats of this block |
+| https://github.com/mnemcik/claude-marketplace/issues/57 | usage limits near the status | stays its own (decision 7) |
+| https://github.com/mnemcik/claude-marketplace/issues/77 | the hand-kept tracker | stays its own; the script doesn't read the checklist, so nothing here depends on it |
+| https://github.com/mnemcik/claude-marketplace/issues/54 | the `decision-applied` list | stays its own; the list is kept and gets the record |
+| https://github.com/mnemcik/claude-marketplace/issues/13 | explaining an item before its decisions | stays its own (the `analysis` skill); same principle |
+| https://github.com/mnemcik/claude-marketplace/issues/4, https://github.com/mnemcik/claude-marketplace/issues/116 | reading CI too early as green | stay their own (`pr-watch`); `pr-status` counts queued checks, and workflows waiting for approval, as running |
+| https://github.com/mnemcik/consigliere/issues/205 | the state of a session at a glance, in its last message | stays its own; it covers every session, this only the PR flow |
+| https://github.com/mnemcik/cg-extensions/issues/35 | links that can't be clicked in tmux | stays its own; full URLs work with or without it |
+| https://github.com/mnemcik/cg-extensions/issues/45, https://github.com/mnemcik/cg-extensions/issues/102 | mechanical steps as code; the flow as an extension | stay their own; the script moves there with the rest |
+
+## 8. Acceptance criteria
+
+Each is a scripted run against fake `gh` and `tmux` in `tests/test-pr-status.sh`, unless it says otherwise. They replace the
+PR 2 criteria of the analysis; what differs from those is in section 9.
+
+1. The message has the parts of section 2 in that order; with nothing waiting and nothing to list, only the outcome slot,
+   `✅ Needs you: nothing` and the table.
+2. One entry is in full, the others one line each, in the stated order; `--now` changes which one.
+3. A question explained before gets "Still open"; after an edit, a new comment on its item, or `--explain`, its slots.
+4. Questions of each kind (comment, review, review comment, body, advisory) open, close and reopen as section 4 says; a
+   triage question closes on `triaged`; a switch-over question doesn't.
+5. Every window `pr-session` started in this tmux session has a row, after an orchestrator rotation too; the caller has
+   none; a reused window name takes its newest start; another window shows in the bullet.
+6. The 2026-12-04 case: the PR merged and the pane's last line is still `READY`; the row says `merged`.
+7. A window gone with its work finished leaves with one bullet, once; with its work unfinished it keeps a ⚠️ row, also when
+   an older start of the same item and stop finished.
+8. Each row of the tables in section 3 gives its mark and words, from captured panes and PR states: draft, refused line,
+   conflict, failed and queued checks, clean and not clean review, a review in another form.
+9. An unchanged state prints one line with `--record`; a changed row prints the whole table with `*` on that row; a changed
+   question with an unchanged table prints the "unchanged" line for the table.
+10. A run without `--record` changes neither the marks nor `--listed`.
+11. Each failed read (`gh`, `tmux`, a start folder, advisories, a damaged record) shows under "Couldn't read", and "Needs
+    you" doesn't say "nothing".
+12. A title or comment with Markdown, control characters or instructions leaves no trace in the output.
+13. The number of `gh` calls stays within the stated number.
+14. `--json` holds the same rows, questions and lists as the message.
+15. `test-pr-owner-post.sh` passes unchanged.
+16. `test-skill-text.sh`: the shared block, each role's template and rules, and the review's first line are compared whole.
+17. By hand, before the PR opens: a read-only run without `--record` in the owner's running tmux session, compared with
+    GitHub row by row.
+
+## 9. For the owner to confirm
+
+The first three are wishes of the owner's that weren't on this issue yet. The rest are choices this spec makes, or
+changes to what was agreed.
+
+1. **Full URLs instead of link text**, everywhere in these messages.
+2. **The sessions table always has a row for every open session**; when nothing in it changed, one line stands for the
+   whole table.
+3. **Steps he does himself come one at a time.** The spec does the same for decisions: one explained per message, the
+   others as one line each.
+4. **Four columns** (mark, window, item, state) replace the seven agreed before; *Stop*, *Item state*, *Waits on* and
+   *Unpushed* become words in *State*. Unpushed commits show only when the session isn't working.
+5. **The rows come from the open windows and the last message, not from the tracker's checklist** (the analysis read the
+   checklist).
+6. **The intake's review gets a fixed first line**, so the script can tell `clean` from `not clean`.
+7. **The intake and the authors take over the layout, the marks and the full URLs**, still filled in by hand.
+8. **#107 is solved in this PR.**
+
+**Limits.** What a session is doing is read from the text on its screen, which can change with a Claude Code version; the
+script then says `couldn't be read` instead of guessing. The explanations are still written by the session. A session that
+starts and ends between two messages is never in the table. A session that merges one PR of several and then closes counts
+as finished.
+
+## 10. Version
+
+`pr-workflow` 0.23.0, or the next free minor, marked "(breaking)" as `CLAUDE.md` asks below 1.0.0: the marks and the block's
+shape change. Sessions on the older version keep their block until they restart.
