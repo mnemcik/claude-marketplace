@@ -10,6 +10,8 @@ PAT_TRUST='Quick safety check|Adding a new directory|Is this a directory you cre
 PAT_INPUT='^[[:space:]│]*❯'
 PAT_IDLE='⏵⏵|⏸ |\? for shortcuts'
 PAT_PUSH='Permission denied \(publickey\)|agent refused operation'
+# Lines Claude Code draws below a session's last message: its timer and the rules around the input box.
+PAT_CHROME='^[[:space:]]*(✻|✽|✶|✳|✢|─)'
 PAT_SHELL='^-?(ba|z|da|fi)?sh$'
 
 file_time() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
@@ -37,16 +39,17 @@ start_file() {
 screen_state() {
   local text below above
   text=$(grep -v '^[[:space:]]*$')
-  if { printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_CHOICE" && printf '%s\n' "$text" | tail -6 | grep -qiF "$PAT_CANCEL"; } \
-     || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; then echo dialog; return; fi
-  if [ "$3" = 1 ] || printf '%s' "$2" | grep -Eq "$PAT_SHELL"; then echo ended; return; fi
   # Below the input box: the status line, Claude Code's own footer, and a list of agents under it.
   below=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '$0 ~ p {b=""; on=1; next} on {b = b $0 "\n"} END {printf "%s", b}')
+  # In a dialog the lowest `❯` stands on a choice, not in an input box: the same words in a session's output don't count.
+  if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE" && ! printf '%s\n' "$below" | grep -Eq "$PAT_IDLE|$PAT_WORKING" \
+     && { printf '%s\n' "$text" | tail -6 | grep -qiF "$PAT_CANCEL" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; }; then echo dialog; return; fi
+  if [ "$3" = 1 ] || printf '%s' "$2" | grep -Eq "$PAT_SHELL"; then echo ended; return; fi
   if printf '%s\n%s\n' "$below" "$(printf '%s\n' "$text" | tail -5)" | grep -qF "$PAT_WORKING"; then echo working; return; fi
   # The end of the session's last message: up to eight lines above the input box, after the last thing typed.
   above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
     END {for (i = (prev > last - 9 ? prev : last - 9) + 1; i < last; i++) if (i > 0) print l[i]}')
-  if printf '%s\n' "$above" | sed 's/^[[:space:]⏺]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
+  if printf '%s\n' "$above" | grep -Ev "$PAT_CHROME" | tail -1 | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
   if [ -n "$below" ] && printf '%s\n' "$below" | grep -Eq "$PAT_IDLE"; then echo "at prompt"; return; fi
   echo unknown
 }

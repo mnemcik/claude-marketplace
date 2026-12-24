@@ -8,6 +8,8 @@ def clock($now): (. | epoch) as $t
   | if ($t | strftime("%F")) == ($now | strftime("%F")) then ($t | strftime("%H:%M")) else ($t | strftime("%Y-%m-%d %H:%M")) end;
 def safe_name: gsub("[^A-Za-z0-9._-]"; "?");
 def safe_login: (. // "ghost") | gsub("[^A-Za-z0-9\\[\\]-]"; "?");
+# A name from the repo's settings (an issue type, a field's value).
+def plain: if . == null then null else tostring | gsub("[^A-Za-z0-9 ._-]"; "?") | .[:40] end;
 def lc: ascii_downcase;
 
 . as $F | $F.owner as $owner | $F.now as $now | ($F.now | todate) as $nowz
@@ -29,7 +31,7 @@ def lc: ascii_downcase;
 
   # --- the sessions -------------------------------------------------------------------------------------------------
   def checks($pr):
-    [$pr.checks[] | select(.name != $F.gate)] | group_by([.workflow, .name]) | map(max_by(.at // "")) as $c
+    [$pr.checks[] | select(.name != $F.gate)] | group_by([.workflow, .name]) | map(max_by(.at // "9999")) as $c
     | {failed: any($c[]; .state | IN("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE")),
        running: any($c[]; .state | IN("SUCCESS", "NEUTRAL", "SKIPPED", "STALE", "CANCELLED", "FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE") | not),
        cancelled: any($c[]; .state == "CANCELLED")};
@@ -56,7 +58,7 @@ def lc: ascii_downcase;
         ($it.state != "OPEN") as $closed
         | [entries_of($it) | questions($owner; $it.events)[]] as $q
         | (any($q[]; .answered != null and (.created >= $start or $s.continue) and (first_line | test("^Question for the owner: *proposed agreement"))
-              and (.answered.body | last2[1] == m_agreed))) as $agreed
+              and .agreed)) as $agreed
         | (if $pr != null and ($pr.state == "OPEN" or ($pr.state == "MERGED" and $closed)) then "pull request"
            elif $s.stop == "analysis" or $s.stop == "spec" then $s.stop
            elif $s.stop == "spec-implementation" and ($agreed | not) then "spec"
@@ -120,10 +122,11 @@ def lc: ascii_downcase;
       | map(. + {rank: (if (.item | lc) as $u | $live | index($u) then 0 else 1 end)}) | sort_by([.rank, .at])) as $qs
   | ($steps + $qs) as $needs0
   | (($F.prev // {}) | if $F.opt.redo then (.before // {}) else . end) as $P
-  | (if $F.opt.now == "step" then "step" elif $F.opt.now != null then $F.opt.now else $P.now end) as $pick
+  # A --now that names nothing open leaves the earlier pick as it is.
+  | (if $F.opt.now != null and any($needs0[]; .key | lc == ($F.opt.now | lc)) then $F.opt.now else $P.now end) as $pick
   | ([$needs0[] | select(.key | lc == ($pick // "" | lc))] | first) as $picked
   | (if $picked == null then $needs0 else [$picked] + [$needs0[] | select(.key != $picked.key)] end) as $needs
-  | (if $F.opt.now != null and $F.opt.now != "step" and $picked == null then ["--now \($F.opt.now | gsub("[^A-Za-z0-9:/._#-]"; "?"))"] else [] end) as $badpick
+  | (if $F.opt.now != null and (any($needs0[]; .key | lc == ($F.opt.now | lc)) | not) then ["--now \($F.opt.now | gsub("[^A-Za-z0-9:/._#-]"; "?"))"] else [] end) as $badpick
 
   # --- the table ----------------------------------------------------------------------------------------------------
   | [$F.sessions[] | session_row(.; $needs) | select(($F.manual and .finished) | not)] as $all
@@ -142,12 +145,13 @@ def lc: ascii_downcase;
   | ($old != null and all($rows[]; .changed | not) and ($rows | length) == ($old | length)) as $same_table
 
   # --- what else is listed ------------------------------------------------------------------------------------------
-  | [$F.applied[] | {url, type: (.type // null), priority: (.priority // null), size: (.size // null)}] as $triage
+  | [$F.applied[] | {url, type: (.type | plain), priority: (.priority | plain), size: (.size | plain)}] as $triage
   | [$F.decided[] as $u | item($u) as $it | select($it != null)
       | {url: $it.url, decisions: [ ([$it] + [$it.prs[] | item(.) | select(. != null)])[] | .entries[]
           | select(.login == $owner and (first_line | startswith("Decision within the agreement"))) | .url ] | unique}] as $decided
   | ([$F.failed[] | {what, why, needs: (.needs // false)}] + [$badpick[] | {what: ., why: "nothing open has that URL", needs: false}]
       + [$rows[] | select(.src != null and .src.session == "unknown" and ($F.manual | not) and (.src.gone | not)) | {what: "window \(.window)", why: "its screen shows nothing this script knows", needs: true}]
+      + (if $F.intake.session == "unknown" and ($F.manual | not) then [{what: "window \($in.window)", why: "its screen shows nothing this script knows", needs: true}] else [] end)
       | unique_by([.what, .why])) as $failed
   | any($failed[]; .needs) as $hidden
 
@@ -164,7 +168,9 @@ def lc: ascii_downcase;
   | (if $top == null or $top.at == null then null else ($P.explained // {})[$top.key] end) as $told
   | (if $top == null or $top.at == null then [] else news($top; $told // $top.at) end) as $news
   | ($top != null and ($explain or $top.at == null or $told == null or ($top.edited != null and $top.edited > $told) or ($news | length) > 0)) as $explained_now
-  | (($P.sig // null) == $sig and ($explained_now | not) and ($forced | not) and $F.opt.record) as $quiet
+  # A prompt or a refused push that was shown before is no news; a step the session guides through is always shown.
+  | (if $top != null and $top.at == null then $top.kind == "session-step" else $explained_now end) as $must
+  | (($P.sig // null) == $sig and ($must | not) and ($forced | not) and $F.opt.record) as $quiet
 
   # --- the text -----------------------------------------------------------------------------------------------------
   | ($needs | length) as $n
@@ -197,14 +203,14 @@ def lc: ascii_downcase;
   | (if $quiet then ["Nothing new since \($P.time | clock($now)) UTC. \($head | sub("^[^A-Za-z]*"; ""))."]
      else ["<<what just happened: one or two sentences, the outcome first>>", "", "## \($head)"] + $first + $rest + $table + [""] + $bullets
        + (if $n > 0 then ["", "<<the question again, in bold, answerable in a word>>"] else [] end) end) as $lines
-  | (($P.explained // {}) | with_entries(select(.key as $k | $needs | any(.key == $k)))) as $keep
+  | (($P.explained // {}) | with_entries(select(.key as $k | $hidden or ($needs | any(.key == $k))))) as $keep
   | {out: ($lines | join("\n")),
      json: {time: $nowz, needs: [$needs[] | {kind, url: (.url // null), window: (.window // null), item: (.item // null), asked: (.at // null)}], more_may_be_hidden: $hidden,
             sessions: [$rows[] | {window, item, mark, state, stage: (.stage // null), next: (.next // null), session: (.session // $F.intake.session // null), open: ((.src.gone // false) | not), changed}],
             left: $left, others: [$F.others[] | safe_name], triage_applied: $triage, decision_applied: $decided, failed: $failed},
      record: ({v: 1, time: (if $quiet then $P.time else $nowz end), sig: $sig, rows: $sig.rows,
          sessions: [$rows[] | select(.src != null) | .src | {window, item, stop, continue, start, repo, branches, pr, takeover}],
-         now: (if $F.opt.now == "step" then $P.now elif $picked != null then $picked.key else null end),
-         explained: ($keep + (if $explained_now and $top.at != null then {($top.key): $nowz} else {} end)),
+         now: (if $F.opt.now == "step" or ($picked == null and $hidden) then $P.now elif $picked != null then $picked.key else null end),
+         explained: ($keep + (if $explained_now and $top.at != null then {($top.key): ($now - 1 | todate)} else {} end)),
          listed: {triage: [$triage[].url], decided: $decided}}
        | . + {before: (if $quiet then ($P.before // null) else ($P | if . == {} then null else del(.before) end) end)})}

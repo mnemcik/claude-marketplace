@@ -23,16 +23,16 @@ OWNER_JQ='
   def is_question($owner): .login == $owner and (first_line | test("^Question for the owner( \\(intake\\))?:"));
   def is_switchover: first_line | test("^Question for the owner \\(intake\\): *triage switch-over");
   def is_triage: (first_line | test("^Question for the owner \\(intake\\): *triage\\b"; "i")) and (is_switchover | not);
-  # The questions among an item'"'"'s entries, each with `answered` (the answering post, or null) and `open`.
+  # The questions among an item'"'"'s entries, each with `answered` (the last answering post, or null), `agreed` (one of them is an agreement) and `open`.
   # $events: [{type: labeled|reopened, label, login, at}].
   def questions($owner; $events): . as $all
     | [ .[] | select(is_question($owner)) | . as $q
         | ([ $all[] | select(.created >= $q.created and (answers($owner) | . != null and ascii_downcase == ($q.url | ascii_downcase)))
-             | select($q.edited == null or $q.edited <= .created) ] | last) as $post
+             | select($q.edited == null or $q.edited <= .created) ]) as $posts | ($posts | last) as $post
         | ($q | is_triage) as $tr
         | ($tr and any($events[]; .at >= $q.created
              and ((.type == "labeled" and (.label | ascii_downcase) == "triaged") or (.type == "reopened" and .login == $owner)))) as $done
-        | $q + {answered: $post, open: ($post == null and ($done | not)), switchover: ($q | is_switchover)} ];
+        | $q + {answered: $post, agreed: any($posts[]; .body | last2[1] == m_agreed), open: ($post == null and ($done | not)), switchover: ($q | is_switchover)} ];
 '
 
 # is_owner_post BODY AUTHOR OWNER LAST_EDITED_AT ("null" for never): true for a post for the owner.

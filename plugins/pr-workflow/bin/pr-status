@@ -214,6 +214,8 @@ fetch_branch() { # REPO BRANCH FILE
   printf '%s\n' "$out" > "$3"
 }
 
+# The message's time is that of the first read: what comes in while this script reads is new to the next message.
+t_read=$(date -u +%s)
 owner=$(gh api user --jq .login 2>/dev/null) && [ -n "$owner" ] || die "can't read the authenticated login (gh api user)"
 for r in $list; do
   bg fetch_label "$r" needs-owner all "$T/want-$(name_of "$r").json"
@@ -229,8 +231,10 @@ iso() { jq -nr --argjson t "$1" '$t | todate'; }
 : > "$T/sessions"; : > "$T/others"; intake=null manual=true seen_tmux=0
 # add_session FILE WINDOW STATE PUSH: an author's row facts from its first message.
 add_session() {
-  local f=$1 co br repo item up="" unread=false
-  item=$(start_field "$f" item); [[ "$item" =~ $url_re ]] || { item=""; unread=true; failed "window $2" "its first message names no item"; }
+  local f=$1 co br repo item to up="" unread=false
+  to=$(start_field "$f" take-over | sed -E 's#(/pull/[0-9]+)[/?\#].*$#\1#')
+  [ -z "$to" ] || [[ "$to" =~ $url_re ]] || { to=""; unread=true; failed "window $2" "its take-over line names no pull request" no; }
+  item=$(start_field "$f" item | sed -E 's#(/(issues|pull)/[0-9]+)[/?\#].*$#\1#'); [[ "$item" =~ $url_re ]] || { item=""; unread=true; failed "window $2" "its first message names no item"; }
   co=$(start_field "$f" checkout); br=$(start_field "$f" branch); repo=""
   if [ -n "$co" ] && git -C "$co" rev-parse --git-dir >/dev/null 2>&1; then
     repo=$(repo_of "$co"); up=$(unpushed "$co"); co=$(git -C "$co" symbolic-ref --short -q HEAD) && br=$co
@@ -239,7 +243,7 @@ add_session() {
   # With no branch at all, the PR can't be found.
   [ -n "$br" ] || case "$(start_field "$f" stop)" in analysis|spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" no ;; esac
   jq -nc --arg w "$2" --arg item "$item" --arg stop "$(start_field "$f" stop)" --arg cont "$(start_field "$f" continue)" --arg start "$(iso "$(file_time "$f")")" \
-    --arg repo "$repo" --arg br "$br" --arg to "$(start_field "$f" take-over)" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" \
+    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" \
     'def n: if . == "" then null else . end;
      {window: $w, item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
@@ -321,7 +325,7 @@ merge() { cat "$@" 2>/dev/null | jq -sc "${j:-.}"; }
 merge "$T"/item/*.json > "$T/items.json"; merge "$T"/adv/*.json > "$T/adv.json"; merge "$T"/fail/* > "$T/failed.json"
 j='add // []' merge "$T"/applied/*.json > "$T/applied.json"; j='[(add // [])[].url]' merge "$T"/decided/*.json > "$T/decided.json"
 printf '%s\n' "$prev" > "$T/prev.json"
-jq -nc --arg owner "$owner" --argjson now "$(date -u +%s)" --argjson manual "$manual" --arg tracker "$tracker" --arg gate "$gate" --arg version "$version" --arg pick "$now" \
+jq -nc --arg owner "$owner" --argjson now "$t_read" --argjson manual "$manual" --arg tracker "$tracker" --arg gate "$gate" --arg version "$version" --arg pick "$now" \
   --argjson record "$record" --argjson full "$full" --argjson explain "$explain" --argjson redo "$redo" --argjson intake "$intake" --rawfile others "$T/others" \
   --slurpfile sessions "$T/sessions.json" --slurpfile items "$T/items.json" --slurpfile adv "$T/adv.json" --slurpfile applied "$T/applied.json" \
   --slurpfile decided "$T/decided.json" --slurpfile failed "$T/failed.json" --slurpfile prev "$T/prev.json" '
