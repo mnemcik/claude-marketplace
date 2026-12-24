@@ -10,10 +10,10 @@ PAT_TRUST='Quick safety check|Adding a new directory|Is this a directory you cre
 PAT_INPUT='^[[:space:]│]*❯'
 PAT_IDLE='⏵⏵|⏸ |\? for shortcuts'
 PAT_PUSH='Permission denied \(publickey\)|agent refused operation'
-# What Claude Code draws between a session's last message and the input box: its timer, a notice, rules, and then
-# sometimes a recap, which can wrap over several lines and is always the last.
-PAT_CHROME='^[[:space:]]*(✻|✽|✶|✳|✢|─|✔ Update )'
-PAT_RECAP='^[[:space:]]*※'
+# The timer line Claude Code closes each message of a session with, and the bullet a message starts with. Below the
+# timer it can draw a recap and notices, which are not the session's words.
+PAT_TIMER='^[[:space:]]*(✻|✽|✶|✳|✢) .* for [0-9]'
+PAT_MESSAGE='^[[:space:]]*⏺'
 PAT_SHELL='^-?(ba|z|da|fi)?sh$'
 
 file_time() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
@@ -49,17 +49,20 @@ screen_state() {
   if [ "$3" = 1 ] || grep -Eq "$PAT_SHELL" <<< "$2"; then echo ended; return; fi
   if grep -qF "$PAT_WORKING" <<< "$below
 $(tail -5 <<< "$text")"; then echo working; return; fi
-  # The end of the session's last message: up to fifteen lines above the input box, after the last thing typed.
-  above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" -v r="$PAT_RECAP" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
-    END {for (i = (prev > last - 16 ? prev : last - 16) + 1; i < last; i++) {if (l[i] ~ r) exit; if (i > 0) print l[i]}}')
-  if printf '%s\n' "$above" | grep -Ev "$PAT_CHROME" | tail -1 | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
+  # The session's last printed line: the one above the last timer, or, when a message without a timer follows it, the
+  # last line above the input box. Only what stands below the last thing typed counts.
+  above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" -v t="$PAT_TIMER" -v m="$PAT_MESSAGE" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
+    END {for (i = prev + 1; i < last; i++) {if (l[i] ~ t) {end = i; new = 0} else if (l[i] ~ m) new = 1}
+      if (new || !end) {end = last; while (end - 1 > prev && l[end - 1] ~ /^[[:space:]]*(─|✔ Update )/) end--}
+      if (end - 1 > prev) print l[end - 1]}')
+  if printf '%s\n' "$above" | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
   if [ -n "$below" ] && grep -Eq "$PAT_IDLE" <<< "$below"; then echo "at prompt"; return; fi
   echo unknown
 }
 
-# dialog_sum: a checksum of the dialog on the screen, so that the next one in the same window counts as new. A running
+# dialog_sum: a checksum of the whole screen a dialog is on, so that the next one in the same window counts as new. A running
 # countdown doesn't change it.
-dialog_sum() { grep -v '^[[:space:]]*$' | tail -20 | sed -E 's/[0-9]+:[0-9][0-9]//g' | cksum | tr ' ' '-'; }
+dialog_sum() { grep -v '^[[:space:]]*$' | sed -E 's/[0-9]+:[0-9][0-9]//g' | cksum | tr ' ' '-'; }
 
 # repo_of DIR: owner/repo of the folder's origin on GitHub, or nothing.
 repo_of() {
