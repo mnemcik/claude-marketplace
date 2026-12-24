@@ -4,7 +4,7 @@ created: 2026-12-24
 item: "https://github.com/mnemcik/claude-marketplace/issues/89"
 depth: full
 change_size: M
-verdict: pending review
+verdict: proceed
 ---
 
 # Analysis — where the PR flow spends tokens, and how large a session's start needs to be
@@ -205,9 +205,9 @@ The work room is what is left between the start (first request, role skill, reco
 | # | Decision | Recommended answer | Status |
 |---|---|---|---|
 | 1 | Which option? | The lean start and the cost report, in one pull request | open |
-| 2 | #88's worker: build it now, or measure the lean start first? | Measure first. The worker's spec waits until 20 intakes have run with the lean start. Build it if those with at least one review did fewer than 1.8 on average (1.3 before; 1.8 is #88's target of 1.5 counted this way). Meanwhile the question rule ships in its own small pull request and #22 can start. This changes what was agreed on #88 | open |
+| 2 | #88's worker: build it now, or measure the lean start first? | Measure first. The worker's spec waits until 20 intakes have run with the lean start. Build it if those with at least one review that reached the stop level did fewer than 1.8 on average (1.3 before; 1.8 is #88's target of 1.5 counted this way). Meanwhile the question rule ships in its own small pull request and #22 can start. This changes what was agreed on #88 | open |
 | 3 | The context budget (500,000 now, until this analysis) | 450,000 once the lean start is released: the same room for work as today, with a safe distance to the automatic compaction | open |
-| 4 | What comes next for cost? | #115 (at most three own-review rounds, written into the plugin): the authors' own reviewers are 16% of the cost, as much as a session's whole first request | open |
+| 4 | What comes next for cost? | #115 (at most three own-review rounds, written into the plugin): the authors' own reviewers are 16% of the cost, slightly more than all first requests together (14%) | open |
 
 ## Review
 
@@ -223,8 +223,13 @@ The work room is what is left between the start (first request, role skill, reco
 - Findings: 0 blocker, 1 should-fix, 4 nit → fixed: all (the test for decision 2, the #88 table with the shippable saving, the first request's share, how much #115 covers, the second place with the start command)
 - Not verified: the session logs, the lean start on a full run
 
+**Review 3** (the last one: an author's review is limited to three rounds) — `analysis.md` @ `bd709c0` · 2026-12-24
+- Reviewers: doc-reviewer (the changes since review 2, and its findings)
+- Findings: 0 blocker, 0 should-fix, 2 nit → fixed: all (one definition for the test in decision 2, the comparison in decision 4)
+- Not verified: the session logs, the lean start on a full run
+
 ## Verdict
 
-pending review
+proceed: the saving is measured on the exact set that would ship, and the last review is clean. The owner's four decisions are open.
 
 ## Q→A log
