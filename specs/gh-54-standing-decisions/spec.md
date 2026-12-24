@@ -89,9 +89,7 @@ points are the orchestrator's wording of it. The text below already carries it (
 5. Unchanged: which decisions can be overturned and how, the label, the follow-up issue after a merge, and what holds
    when several PRs belong to one item.
 
-The records' first lines: `Overturn applied: <overturn URL> at <head sha>` and `Overturn settled: <comment URL>`. Under
-point 3, when the owner's answer names the decision, the comment is an overturn of it from then on and is recorded
-as applied (or gets its follow-up issue) like any other: the hold doesn't end before it is applied.
+The records' first lines: `Overturn applied: <overturn URL> at <head sha>` and `Overturn settled: <comment URL>`.
 
 Checks: text tests for all five.
 
