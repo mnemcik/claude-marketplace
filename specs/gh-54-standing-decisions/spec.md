@@ -51,9 +51,9 @@ under the owner's standing rule for routine decisions
    any more. The author adds the entry already struck, with a link to the overturn, and applies what the owner said.
 2. **An overturn before a PR is open:** the author reads the issue for overturns before opening the PR and applies them.
    `decision-overturned` stays on until a PR is open and the intake has compared it.
-3. **An item with several PRs:** what counts is where the decision was merged. If a merged PR contains it, the overturn
-   goes to the follow-up issue only, and the next PR isn't held for it once that issue exists and links the overturn and
-   the merged PR. If no merged PR contains it, the open PR is held as agreed.
+3. **An item with several PRs:** what counts is whether the merged code or the open PR contradicts the overturn
+   (§10, rules 2 and 3). If it is the merged code, the overturn goes to the follow-up issue, and the next PR isn't held
+   for it once that issue exists. If it is the open PR, that PR is held.
 
 Checks: text tests for all three; scenarios S25 (rule 1), S26 (rule 2) and S27 (rule 3).
 
