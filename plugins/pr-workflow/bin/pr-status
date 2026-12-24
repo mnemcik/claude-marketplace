@@ -70,7 +70,7 @@ fi
 case "$version" in *[!A-Za-z0-9._+-]*) die "bad --version" ;; esac
 list=$(printf '%s' "$repos" | tr ',' '\n' | tr -d ' \t' | tr '[:upper:]' '[:lower:]' | sed '/^$/d' | sort -u)
 [ -n "$list" ] || die "--repos needs at least one owner/repo"
-printf '%s\n' "$list" | grep -Evq '^[a-z0-9_.-]+/[a-z0-9_.-]+$' && die "bad owner/repo in --repos"
+grep -Evq '^[a-z0-9_.-]+/[a-z0-9_.-]+$' <<< "$list" && die "bad owner/repo in --repos"
 url_re='^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[0-9]+$'
 trepo=""
 if [ -n "$tracker" ]; then
@@ -223,7 +223,7 @@ for r in $list; do
   bg fetch_label "$r" decision-applied open "$T/decided/$(name_of "$r").json"
   bg fetch_advisories "$r"
 done
-if [ -n "$trepo" ] && ! printf '%s\n' "$list" | grep -Fxq "$trepo"; then bg fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
+if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
 
 # --- the sessions -----------------------------------------------------------------------------------------------------
 prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
@@ -267,7 +267,7 @@ if [ -n "${TMUX:-}" ]; then
           if [ "$role" = intake ]; then intake=$(jq -nc --arg w "$name" --arg s "$st" '{window: $w, session: $s}'); continue; fi
           add_session "$f" "$name" "$st" false
           # A refused push matters only while commits wait for it.
-          if printf '%s\n' "$text" | grep -Eq "$PAT_PUSH" && tail -1 "$T/sessions" | jq -e '.unpushed != null and .unpushed != "0"' >/dev/null; then push=true; fi
+          if grep -Eq "$PAT_PUSH" <<< "$text" && tail -1 "$T/sessions" | jq -e '.unpushed != null and .unpushed != "0"' >/dev/null; then push=true; fi
           [ "$push" = false ] || { sed '$d' "$T/sessions" > "$T/s2"; tail -1 "$T/sessions" | jq -c '.push = true' >> "$T/s2"; mv "$T/s2" "$T/sessions"; } ;;
         orchestrator) ;;
         *) printf '%s\n' "$name" >> "$T/others" ;;

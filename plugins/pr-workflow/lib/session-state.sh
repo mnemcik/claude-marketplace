@@ -42,15 +42,16 @@ screen_state() {
   # Below the input box: the status line, Claude Code's own footer, and a list of agents under it.
   below=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '$0 ~ p {b=""; on=1; next} on {b = b $0 "\n"} END {printf "%s", b}')
   # In a dialog the lowest `❯` stands on a choice, not in an input box: the same words in a session's output don't count.
-  if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE" && ! printf '%s\n' "$below" | grep -Eq "$PAT_IDLE|$PAT_WORKING" \
+  if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE" && ! grep -Eq "$PAT_IDLE|$PAT_WORKING" <<< "$below" \
      && { printf '%s\n' "$text" | tail -6 | grep -qiF "$PAT_CANCEL" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; }; then echo dialog; return; fi
-  if [ "$3" = 1 ] || printf '%s' "$2" | grep -Eq "$PAT_SHELL"; then echo ended; return; fi
-  if printf '%s\n%s\n' "$below" "$(printf '%s\n' "$text" | tail -5)" | grep -qF "$PAT_WORKING"; then echo working; return; fi
+  if [ "$3" = 1 ] || grep -Eq "$PAT_SHELL" <<< "$2"; then echo ended; return; fi
+  if grep -qF "$PAT_WORKING" <<< "$below
+$(tail -5 <<< "$text")"; then echo working; return; fi
   # The end of the session's last message: up to eight lines above the input box, after the last thing typed.
   above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
     END {for (i = (prev > last - 9 ? prev : last - 9) + 1; i < last; i++) if (i > 0) print l[i]}')
   if printf '%s\n' "$above" | grep -Ev "$PAT_CHROME" | tail -1 | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
-  if [ -n "$below" ] && printf '%s\n' "$below" | grep -Eq "$PAT_IDLE"; then echo "at prompt"; return; fi
+  if [ -n "$below" ] && grep -Eq "$PAT_IDLE" <<< "$below"; then echo "at prompt"; return; fi
   echo unknown
 }
 

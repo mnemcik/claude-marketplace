@@ -348,6 +348,9 @@ has c2 "## 👉 Needs you: one step (1 of 1, more may be hidden)
 
 <<the step, in full>>
 In window a-one: a prompt waits for you there"; has c11 "Couldn't read: window a-two (its screen shows"
+# A long screen, with SIGPIPE ignored as some terminals start programs: nothing but the message is printed.
+sed -n 2p "$panes/push-refused" > "$FIX/pane_2"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do cat "$FIX/pane_2" "$FIX/pane_2" > "$FIX/x"; mv "$FIX/x" "$FIX/pane_2"; done; cat "$panes/working" >> "$FIX/pane_2"
+E=$( (trap '' PIPE; "$ps" --repos o/r --state-dir "$S" 2>&1 >/dev/null) ); [ -z "$E" ] && ok || no "something on stderr" "$E"
 # Commits that aren't pushed, and a refused push. A real repository, never the user's configuration.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 g() { git -C "$tmp/co" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
