@@ -44,9 +44,12 @@
 set -u
 export LC_ALL=C
 die() { echo "pr-owner-post: $*" >&2; exit 1; }
-M_AGREED='Posted for the owner; agreed in session.'
-M_SAID='Posted for the owner; said in session.'
 command -v jq >/dev/null || die "needs jq"
+# The post-for-the-owner test and its two lines are shared with pr-status.
+lib="$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd)/owner-questions.sh"
+[ -f "$lib" ] || die "missing $lib"
+# shellcheck source=../lib/owner-questions.sh
+. "$lib"
 
 # kind:id from a SHOWN argument; sets repo/num too when given a URL.
 parse_shown() {
@@ -179,13 +182,6 @@ quoted_body() {
     | implode | split("\n")[] | "| " + .'
 }
 kind_label() { jq -r 'if .kind == "review" then "review \(.state)" else .kind end'; }
-# Normalised last two lines of a text (CRLF to LF, trailing spaces and blank lines dropped).
-last2() { printf '%s' "$1" | tr -d '\r' | sed 's/[[:space:]]*$//' | awk 'NF{last=NR} {l[NR]=$0} END{if(last>=2)print l[last-1]; if(last>=1)print l[last]}'; }
-is_owner_post() { # $1 body, $2 author, $3 owner login, $4 lastEditedAt
-  [ "$2" = "$3" ] && [ "$4" = null ] || return 1
-  local t a m; t=$(last2 "$1"); a=$(printf '%s\n' "$t" | sed -n 1p); m=$(printf '%s\n' "$t" | sed -n 2p)
-  printf '%s' "$a" | grep -Eq '^Answers: https://github\.com/[^[:space:]]+$' && { [ "$m" = "$M_AGREED" ] || [ "$m" = "$M_SAID" ]; }
-}
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
 case "$cmd" in
