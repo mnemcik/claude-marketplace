@@ -150,10 +150,11 @@ consigliere#205, #275 and #418 (a session's last message, its follow-up and its 
 
 1. **One record per session.** The start folder that `pr-session` already makes becomes the record. It holds:
    - **the start**, written once by `pr-session`: session ID (chosen there, passed as `--session-id`), name, role, profile,
-     Claude Code config folder, item, stop, folders, and for an orchestrator its successor's name once there is one;
-   - **where it runs**, written only by the `SessionStart` hook: tmux server, pane, process and its start time, plugin
+     Claude Code config folder, item, stop, folders;
+   - **where it runs**, written only by the plugin's hooks inside the session itself: tmux server, pane, process and its start time, plugin
      version. Until the hook has run (a trust prompt, for example) the record says "starting";
-   - **how it ended**: today's watch files (`done`, `done-unverified`, `closed`, `notice`).
+   - **how it ended**: today's watch files (`done`, `done-unverified`, `closed`, `notice`), and for an orchestrator its
+     successor's name once there is one.
 
    The `DONE` gate's start time moves in too, so it survives a `/clear`. Each file has one writer and is replaced in one
    step. `panes/` and the gate's own `sessions/` files go away.
@@ -162,7 +163,8 @@ consigliere#205, #275 and #418 (a session's last message, its follow-up and its 
    record follows the process and takes the new ID. A copy in another process gets no record. A resume clears an old
    `notice` or refused `DONE`.
    A role session without a record gets one at the first hook that sees its role: the first orchestrator at its start, a
-   session from before the update at its first tool call or stop.
+   session from before the update at its first tool call or stop. Two kinds never get one: a copy in another process, which
+   the hook marks as a copy when it starts (`source: fork`), and a session started with another `--state-dir`.
 3. **The gate closes the pane.** When a `DONE` passes, the hook writes `done` and starts one short command under the tmux
    server. That command waits 15 seconds, so other hooks can finish, checks that the pane still runs this process, closes
    it, and then writes `closed`. An author always closes this way, an orchestrator only when its record names a successor.
@@ -175,8 +177,8 @@ consigliere#205, #275 and #418 (a session's last message, its follow-up and its 
    - `wait <name>`: what a successor runs on its predecessor. The outcomes stay as today: closed, refused or not closed,
      gone, 24 hours over;
    - `cancel`: the predecessor takes a rotation back, or the successor goes on after the owner's word (today's `ack`);
-   - `close <name>`: closes a session's pane. It refuses a name without an open record, a pane that no longer runs that
-     session, and the caller's own. Without a passed `DONE` it also asks for `--owner-agreed`; that he did agree is a rule
+   - `close <name>`: closes a session's pane, or only ends the record when the session no longer runs. It refuses a name
+     without an open record and the caller's own, and never touches a pane that runs something else. Without a passed `DONE` it also asks for `--owner-agreed`; that he did agree is a rule
      for the orchestrator, which no script can check.
 5. **`pr-session --resume <name>`** opens a window that continues the session with everything a start gives it: role,
    settings, folders, profile, config folder. It builds them again from the recorded values with the checks of a new start,
@@ -188,9 +190,11 @@ consigliere#205, #275 and #418 (a session's last message, its follow-up and its 
 **The run** is all records with the same profile and the same config folder. A window without a record is never the run's,
 whatever its name.
 
-**Names and lifetime.** A record is open until its session has closed, or was replaced by a new start under the same name
-(each fresh `intake`, for example). `pr-session` refuses a name whose session still runs. So a name selects at most one open
-record. Finished records are deleted after 30 days.
+**Names and lifetime.** A record is open until its session has closed, somebody ends it with `close`, or a new start
+replaces it. A new start replaces the records of sessions that no longer run and that have the same name (a fresh
+`intake`), the same item (a continuation under a new window name), or the orchestrator role (a new orchestrator). So a
+session that was replaced is never resumed beside its replacement. `pr-session` refuses a name whose session still runs, so
+a name selects at most one open record. Finished records are deleted after 30 days.
 
 **Without tmux**, the printed command carries the session ID too, so there is a record. It has no pane: `list` shows it,
 `close` refuses it. **The first orchestrator's** record has no start values, so `--resume` refuses it and the owner uses
@@ -242,24 +246,26 @@ his start command again.
    new server, pane and process, although the hook's input carries no role.
 4. WHEN a recorded session runs `/clear` or `/branch`, THEN the same record holds the new session ID, and the gate's start
    time is unchanged.
-5. WHEN a copy of a recorded session is started in another process (`--fork-session`), THEN the copy gets no record and the
-   original's is unchanged.
+5. WHEN a copy of a recorded session is started in another process (`--fork-session`), THEN the copy gets no record, also not
+   at a later tool call or stop, and the original's is unchanged.
 6. WHEN an ordinary session runs next to the run, also in a window named like a role session, THEN `pr-sessions list`
    doesn't show it, and `close` refuses it.
 7. WHEN two profiles run on one machine, THEN each `list` shows only its own sessions.
-8. WHEN a new `intake` starts after an old one ended, THEN `list` shows one `intake`, the new one.
+8. WHEN a new `intake` starts after an old one ended, or a continuation starts under a new name for the item of an author
+   that was cut off, THEN `list` shows only the new one, and `--resume` refuses the old one.
 
 **Closing**
 
-9. WHEN an author's `DONE` passes the gate, THEN its pane closes: after a normal start, after a resume by hand, after
-   `--resume`, and more than 24 hours after its start.
+9. WHEN an author's `DONE` passes the gate, THEN its pane closes: after a normal start, after a resume by hand, and
+   more than 24 hours after its start. (With a profile, a resume by hand loses the profile's `end_check`, so its `DONE` may
+   not pass; that session needs `--resume`.)
 10. WHEN the gate refuses the `DONE`, THEN the pane stays open, and after 15 minutes the orchestrator is told once.
 11. WHEN a session's process ends without a passed `DONE`, THEN the orchestrator is told once, also when the whole tmux
     server ended.
 12. WHEN a pane ID or process ID was used again by something else, THEN nothing closes it.
 13. WHEN closing a pane fails, THEN the record doesn't say `closed`, it is tried once more, and then the orchestrator is told.
 14. WHEN `close` is run on a session of the run without a passed `DONE`, THEN it refuses without `--owner-agreed` and closes
-    the pane with it. It always refuses the caller's own pane.
+    the pane with it. It always refuses the caller's own pane. WHEN that session no longer runs, THEN only its record ends.
 
 **Rotation**
 
@@ -273,7 +279,8 @@ his start command again.
 **Resuming**
 
 19. WHEN `pr-session --resume <name>` runs for a session that was cut off, THEN a window opens with the same session ID,
-    role, name, folders, settings, profile and config folder as its first start, also when tmux has another config folder.
+    role, name, folders, settings, profile and config folder as its first start, also when tmux has another config folder,
+    and its pane closes after its `DONE`.
 20. WHEN that session is starting, still runs, has passed its `DONE`, or one of its folders is gone, or WHEN a recorded value
     is one a start refuses (the home folder as a working folder, another profile), THEN `--resume` refuses and says why.
     The stored launcher is never run.
@@ -293,7 +300,7 @@ message, which #55's script reads.
 
 - **Order.** Two pull requests: first the record, closing, rotation and `pr-sessions` (criteria 1–18), which ends the open
   tabs; then resuming (19–22). #55's PR 2 can merge before, between or after them. consigliere#456's step 2 changes the same
-  start code and says no other author runs meanwhile, so the two items run one after the other, not at once.
+  start code, so the two items run one after the other, not at once.
 - **Version.** Each is a minor version. The first is marked "(breaking)", because `pr-pane-close` goes away.
 - **Updating.** Sessions that run during the update keep the old hooks and their old watch. Update between runs. For
   one version, the new notice hook also reads what is left in `panes/`.
@@ -337,6 +344,16 @@ message, which #55's script reads.
 - Builder questions: 8, all answered in the text
 - Verified true: the cited code, the tmux test's log, the documentation on resuming, what #55's PR 2 says
 - Not verified: the incident's counts and times and the headless test (only the author saw them); Linux
+
+**Review 2**: same file @ content hash `d14a1d206770c511d97bcb44990a2ca1a6043e24` · 2026-12-24
+- Reviewer: doc-reviewer (same lenses, on what changed)
+- Tests: not run: a document
+- Findings: 0 blocker, 3 should-fix, 2 nits → all fixed: a replaced session's record ends; copies never get a record; what a
+  profile loses on a resume by hand; the reason for the order with consigliere#456; which pull request a criterion belongs
+  to. Owner's: none. Rejected: none
+- Builder questions: 2, both answered in the text
+- Verified true: both tmux test logs; `/branch` stays in its process (documentation); the quotes from consigliere#423
+- Not verified: `/branch` in practice; Linux; the incident's transcripts and state folders
 
 ## Verdict
 
