@@ -168,11 +168,11 @@ after that line takes it back (this is #107's first case, the draft its second).
 1. `owner`: anything under "Needs you" that belongs to this row (section 4).
 2. `author`: no open PR; not handed over; `mergeStateStatus` `DIRTY` or `BEHIND`; a failed check; or a maintainer review
    `not clean` after the hand-over.
-3. `CI`: a maintainer review `clean` at this head, and checks still running.
+3. `CI`: a maintainer review `clean` at this head, and checks still running or cancelled.
 4. `intake`: anything else.
 
 While GitHub still computes the merge state (`UNKNOWN`), the script reads it once more after three seconds, then goes on
-without it. All checks count except the gate status (`--gate`). A check is failed on `failure`, `error`,
+without it. The newest run of every check counts, except the gate status (`--gate`). A check is failed on `failure`, `error`,
 `timed_out` or `startup_failure`; one that is queued or waits for approval counts as running. A cancelled one is neither
 passed nor failed: the row says `waits for CI, a check was cancelled`, since somebody has to start it again.
 
@@ -206,10 +206,12 @@ its work unfinished, or something couldn't be read · 🔵 `working` · 🟡 any
 
 **Questions** are found by the skill's own rules (`pr-orchestrator` section 2), on:
 
-- every issue and PR with `needs-owner` in the intake repos and the tracker's repo; on a closed one,
-  only an open switch-over question counts, or an open question posted after it was closed;
+- every issue and PR with `needs-owner` in the intake repos and the tracker's repo, closed ones included;
 - the item and PR of every session in the table;
 - the draft security advisories of the intake repos.
+
+On a closed issue only a switch-over question counts, or one posted after it was closed, wherever it was found. For a PR that
+implements an issue, it is the issue's state that decides.
 
 A question is open until an unedited post for the owner names it, and open again when it was edited after that answer. A
 triage question is closed too once `triaged` was added, or the owner's account reopened the issue, after it; a switch-over
