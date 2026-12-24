@@ -328,7 +328,7 @@ export TMUX=fake; : > "$LOG"
 out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
 check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
 launch a-w1; s=$(setting "$tmp/args-a-w1")
-check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", profile:"a"}')"
+check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {standing_decisions:false, context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", profile:"a"}')"
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
@@ -358,6 +358,18 @@ out=$(pa --profile a "${pid[@]}" --window a-w3 --orchestrator a-orchestrator); r
 check "#65 profile with an end check starts" 0 $rc "$out" "started @9 a-w3"
 launch a-w3
 check "#65 the profile's end check is passed" 0 0 "$(setting "$tmp/args-a-w3" | jq -r '.pluginConfigs["pr-workflow@m"].options.end_check')" "test -f .done"
+# standing_decisions (#54): optional, passed as given, and false (never the user settings' value) when absent.
+cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/us-sd.json"
+jq -c '.pluginConfigs["pr-workflow@m"].options += {standing_decisions:true}' "$tmp/us-sd.json" > "$CLAUDE_CONFIG_DIR/settings.json"
+si=0
+for v in '{standing_decisions:true}=true' '{standing_decisions:false}=false' '{}=false'; do
+  si=$((si+1)); mkprof a "$(printf '%s' "$A" | jq -c ". + ${v%%=*}")"
+  out=$(pa --profile a "${pid[@]}" --window a-s$si --orchestrator a-orchestrator); rc=$?
+  check "#54 profile ${v%%=*} starts" 0 $rc "$out" "started @9 a-s$si"
+  launch a-s$si
+  check "#54 profile ${v%%=*} passes ${v#*=}" 0 0 "=$(setting "$tmp/args-a-s$si" | jq -c '.pluginConfigs["pr-workflow@m"].options.standing_decisions')=" "=${v#*=}="
+done
+mv "$tmp/us-sd.json" "$CLAUDE_CONFIG_DIR/settings.json"
 # The gate App: both options or neither; a profile without them never gets the user settings' App.
 app_opts() { setting "$tmp/args-$1" | jq -c '.pluginConfigs["pr-workflow@m"].options | [.gate_app_client_id, .gate_app_key_file]'; }
 cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/us-gate.json"
@@ -393,6 +405,9 @@ mkprof z "$(printf '%s' "$A" | jq -c '. + {profile:"z"}')"; bad "extra key" "unk
 mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong type" "standing_merge must be true or false"
 for v in '"300000"' 50000 300000.5 1e12 null; do
   mkprof z "$(printf '%s' "$A" | jq -c ".context_budget_tokens = $v")"; bad "budget $v" "context_budget_tokens must be a whole number from 100000 to below 1e12"
+done
+for v in '"true"' 1 null; do
+  mkprof z "$(printf '%s' "$A" | jq -c ".standing_decisions = $v")"; bad "standing_decisions $v" "standing_decisions must be true or false"
 done
 mkprof z "$(printf '%s' "$A" | jq -c '.end_check = 7')"; bad "end check not a string" "end_check must be a string without control characters"
 mkprof z "$(printf '%s' "$A" | jq -c '.end_check = "a\nb"')"; bad "end check with a newline" "end_check must be a string without control characters"
