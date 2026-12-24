@@ -4,7 +4,7 @@ created: 2026-12-24
 item: "https://github.com/mnemcik/claude-marketplace/issues/117"
 depth: full
 change_size: L
-verdict: pending review
+verdict: proceed
 ---
 
 # Analysis — which sessions belong to a run, and managing them after a restart
@@ -164,7 +164,8 @@ consigliere#205, #275 and #418 (a session's last message, its follow-up and its 
    `notice` or refused `DONE`.
    A role session without a record gets one at the first hook that sees its role: the first orchestrator at its start, a
    session from before the update at its first tool call or stop. Two kinds never get one: a copy in another process, which
-   the hook marks as a copy when it starts (`source: fork`), and a session started with another `--state-dir`.
+   the hook marks as a copy when it starts (`source: fork`), and a session started with another `--state-dir`, which its launcher
+   marks.
 3. **The gate closes the pane.** When a `DONE` passes, the hook writes `done` and starts one short command under the tmux
    server. That command waits 15 seconds, so other hooks can finish, checks that the pane still runs this process, closes
    it, and then writes `closed`. An author always closes this way, an orchestrator only when its record names a successor.
@@ -197,7 +198,7 @@ session that was replaced is never resumed beside its replacement. `pr-session` 
 a name selects at most one open record. Finished records are deleted after 30 days.
 
 **Without tmux**, the printed command carries the session ID too, so there is a record. It has no pane: `list` shows it,
-`close` refuses it. **The first orchestrator's** record has no start values, so `--resume` refuses it and the owner uses
+`close` refuses it while it runs. **The first orchestrator's** record has no start values, so `--resume` refuses it and the owner uses
 his start command again.
 
 - **Trade-off:** it touches most of the plugin's session code at once, and that code was only recently settled. In return,
@@ -252,7 +253,7 @@ his start command again.
    doesn't show it, and `close` refuses it.
 7. WHEN two profiles run on one machine, THEN each `list` shows only its own sessions.
 8. WHEN a new `intake` starts after an old one ended, or a continuation starts under a new name for the item of an author
-   that was cut off, THEN `list` shows only the new one, and `--resume` refuses the old one.
+   that was cut off, THEN `list` shows only the new one.
 
 **Closing**
 
@@ -265,7 +266,8 @@ his start command again.
 12. WHEN a pane ID or process ID was used again by something else, THEN nothing closes it.
 13. WHEN closing a pane fails, THEN the record doesn't say `closed`, it is tried once more, and then the orchestrator is told.
 14. WHEN `close` is run on a session of the run without a passed `DONE`, THEN it refuses without `--owner-agreed` and closes
-    the pane with it. It always refuses the caller's own pane. WHEN that session no longer runs, THEN only its record ends.
+    the pane with it. It always refuses the caller's own pane. WHEN that session no longer runs, THEN only its record
+    ends, under the same condition.
 
 **Rotation**
 
@@ -281,7 +283,7 @@ his start command again.
 19. WHEN `pr-session --resume <name>` runs for a session that was cut off, THEN a window opens with the same session ID,
     role, name, folders, settings, profile and config folder as its first start, also when tmux has another config folder,
     and its pane closes after its `DONE`.
-20. WHEN that session is starting, still runs, has passed its `DONE`, or one of its folders is gone, or WHEN a recorded value
+20. WHEN that session is starting, still runs, has passed its `DONE`, was replaced, or one of its folders is gone, or WHEN a recorded value
     is one a start refuses (the home folder as a working folder, another profile), THEN `--resume` refuses and says why.
     The stored launcher is never run.
 21. WHEN a session was resumed by hand without its settings, THEN it and the orchestrator are told, with the command that
@@ -355,9 +357,20 @@ message, which #55's script reads.
 - Verified true: both tmux test logs; `/branch` stays in its process (documentation); the quotes from consigliere#423
 - Not verified: `/branch` in practice; Linux; the incident's transcripts and state folders
 
+**Review 3**: same file @ content hash `a46f050fe503000c61aa7b9d2b96f3712e7221d2` · 2026-12-24 · clean
+- Reviewer: doc-reviewer (same lenses, on what changed)
+- Tests: not run: a document
+- Findings: 0 blocker, 0 should-fix, 3 nits → all fixed after the round: a clause moved from criterion 8 to 20, `close`
+  without tmux, how a `--state-dir` session is recognised
+- Builder questions: 1 minor (author's call: ending the record of a session without a passed `DONE` also needs
+  `--owner-agreed`)
+- Verified true: which copies are `source: fork`; a profile's `end_check` comes only through the settings
+- Not verified: `/branch` and `--fork-session` in practice; what consigliere#456's step 2 changes in `pr-session`
+
 ## Verdict
 
-pending review
+proceed: the problem is real and still current, no assumption is left that could change the recommendation, and the last
+review round was clean. The five decisions above are the owner's.
 
 ## Q→A log
 
