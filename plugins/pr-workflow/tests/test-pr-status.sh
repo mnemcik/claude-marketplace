@@ -1,0 +1,387 @@
+#!/bin/bash
+# Offline tests for bin/pr-status. Run: bash plugins/pr-workflow/tests/test-pr-status.sh
+# The numbers in the messages (c1 …) are the acceptance criteria of specs/gh-55-status-format/spec-pr2.md.
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+ps="$here/bin/pr-status"; panes="$here/tests/fixtures/panes"
+tmp=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+ok() { pass=$((pass + 1)); }
+no() { fail=$((fail + 1)); echo "FAIL: $1"; [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/    /'; }
+has() { case "$OUT" in *"$2"*) ok ;; *) no "$1: lacks: $2" "$OUT" ;; esac; }
+hasnt() { case "$OUT" in *"$2"*) no "$1: has: $2" "$OUT" ;; *) ok ;; esac; }
+
+# Fake gh: fixtures by request; every call is logged. A missing item fixture fails, as GitHub would.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'E'
+#!/bin/bash
+[ "$1" = api ] || exit 1; shift
+o="" r="" n="" b="" c="" v="" path=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f|-F) case "$2" in o=*) o=${2#o=} ;; r=*) r=${2#r=} ;; n=*) n=${2#n=} ;; b=*) b=${2#b=} ;; c=*) c=${2#c=} ;; v=*) v=${2#v=} ;; esac; shift 2 ;;
+    --jq) shift 2 ;;
+    --paginate) shift ;;
+    *) path=$1; shift ;;
+  esac
+done
+echo "$path $o/$r n=$n b=$b c=$c" >> "$FIX/calls"
+out() { if [ -f "$1.fail" ]; then exit 1; elif [ -f "$1" ]; then cat "$1"; elif [ -n "${2:-}" ]; then echo "$2"; else exit 1; fi; }
+case "$path" in
+  user) echo owner ;;
+  graphql)
+    if [ -n "$b" ]; then out "$FIX/branch_${r}_$b" '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}'
+    elif [ -n "$c" ]; then out "$FIX/item_${r}_$n.$c"
+    elif [ -f "$FIX/item_${r}_$n.once" ]; then cat "$FIX/item_${r}_$n.once"; rm "$FIX/item_${r}_$n.once"
+    else out "$FIX/item_${r}_$n"; fi ;;
+  repos/*/issues\?labels=*) l=${path#*labels=}; p=${path#repos/*/}; out "$FIX/label_${p%%/*}_${l%%&*}" '[]' ;;
+  repos/*/security-advisories\?*) p=${path#repos/*/}; out "$FIX/adv_${p%%/*}" '[]' ;;
+  repos/*/security-advisories/*) p=${path#*security-advisories/}; out "$FIX/advc_${p%%/*}" '[]' ;;
+  *) exit 1 ;;
+esac
+E
+cat > "$tmp/bin/tmux" <<'E'
+#!/bin/bash
+[ ! -f "$FIX/tmux.fail" ] || exit 1
+case "$1" in
+  display) case "$*" in *session_id*) echo '$1' ;; *window_id*) echo '@0' ;; esac ;;
+  list-windows) cat "$FIX/windows" ;;
+  capture-pane) shift; while [ $# -gt 0 ]; do [ "$1" = -t ] && cat "$FIX/pane_${2#%}"; shift; done ;;
+esac
+E
+chmod +x "$tmp/bin/gh" "$tmp/bin/tmux"
+export PATH="$tmp/bin:$PATH" FIX="$tmp/fix" TMUX=x TMUX_PANE=%0 PR_STATUS_RETRY=0
+unset PR_WORKFLOW_PROFILE XDG_STATE_HOME
+U=https://github.com/o/r
+NOW=$(date -u +%s)
+at() { jq -nr --argjson t "$((NOW - $1 * 60))" '$t | todate'; }   # MINUTES ago
+S="$tmp/state"
+
+reset() { rm -rf "$FIX" "$S"; mkdir -p "$FIX" "$S/sessions/prompts"; WN=0; : > "$FIX/calls"
+  printf '@0 %%0 0 2.1.0\torchestrator\n' > "$FIX/windows"; }
+touch_at() { # FILE MINUTES-ago
+  local d; d=$(date -r "$((NOW - $2 * 60))" +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$((NOW - $2 * 60))" +%Y%m%d%H%M.%S); touch -t "$d" "$1"; }
+FN=100000
+start() { # WINDOW MINUTES-ago "key: value"…
+  local w=$1 m=$2 d; FN=$((FN + 1)); d="$S/sessions/prompts/$w.$FN"; mkdir -p "$d"; shift 2
+  { printf 'Workspace steps.\n\nitem: https://github.com/o/r/issues/999\n\nLoad the `pr-workflow:pr-author` skill and follow it.\n\nwindow: %s\n' "$w"; printf '%s\n' "$@"; } > "$d/prompt.md"
+  touch_at "$d/prompt.md" "$m"; }
+window() { # NAME PANE-fixture [command]
+  WN=$((WN + 1)); printf '@%s %%%s 0 %s\t%s\n' "$WN" "$WN" "${3:-2.1.0}" "$1" >> "$FIX/windows"; sed "s/a-one/$1/g" "$panes/$2" > "$FIX/pane_$WN"; }
+close() { grep -v "	$1\$" "$FIX/windows" > "$FIX/w2"; mv "$FIX/w2" "$FIX/windows"; }
+author() { # NAME ISSUE STOP PANE [MINUTES] [branch]
+  start "$1" "${5:-100}" "role: author" "item: $U/issues/$2" "stop: $3" ${6:+"branch: $6"}; window "$1" "$4"; }
+intake() { start intake 300 "role: intake"; window intake "${1:-prompt}"; }
+issue() { # N STATE [jq edit]
+  jq -n --arg u "$U/issues/$1" --arg s "$2" --arg c "$(at 5000)" --arg d "$(at 5)" '{data:{repository:{issueOrPullRequest:{__typename:"Issue",url:$u,body:"b",state:$s,createdAt:$c,
+    closedAt:(if $s=="OPEN" then null else $d end),lastEditedAt:null,author:{login:"owner",__typename:"User"},labels:{nodes:[]},timelineItems:{nodes:[]},closedByPullRequestsReferences:{nodes:[]},refs:{nodes:[]},
+    comments:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}}' > "$FIX/item_r_$1"; [ -z "${3:-}" ] || edit "$1" "$3"; }
+pr() { # N BRANCH STATE [jq edit]: opened 60 minutes ago with its last commit, checks green
+  jq -n --arg u "$U/pull/$1" --arg s "$3" --arg c "$(at 60)" --arg k "$(at 61)" --arg d "$(at 5)" '{data:{repository:{issueOrPullRequest:{__typename:"PullRequest",url:$u,body:"b",state:$s,createdAt:$c,
+    closedAt:(if $s=="OPEN" then null else $d end),mergedAt:(if $s=="MERGED" then $d else null end),lastEditedAt:null,isDraft:false,headRefOid:"abc1234def",mergeStateStatus:"CLEAN",author:{login:"owner",__typename:"User"},
+    labels:{nodes:[]},timelineItems:{nodes:[]},closingIssuesReferences:{nodes:[]},commits:{nodes:[{commit:{committedDate:$k,statusCheckRollup:{contexts:{pageInfo:{hasNextPage:false},nodes:[]}}}}]},
+    comments:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]},reviews:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}}' > "$FIX/item_r_$1"
+  jq -n --arg u "$U/pull/$1" --arg s "$3" --arg c "$(at 60)" '{data:{repository:{pullRequests:{nodes:[{url:$u,state:$s,createdAt:$c,isCrossRepository:false,author:{login:"owner"}}]}}}}' > "$FIX/branch_r_$2"
+  [ -z "${4:-}" ] || edit "$1" "$4"; }
+edit() { jq ".data.repository.issueOrPullRequest |= ($2)" "$FIX/item_r_$1" > "$FIX/x" && mv "$FIX/x" "$FIX/item_r_$1"; }
+CID=1000
+comment() { # N MINUTES BODY [login] [edited-minutes]
+  CID=$((CID + 1)); LAST="$U/issues/$1#issuecomment-$CID"
+  local ty=User; case "${4:-}" in *bot*) ty=Bot ;; esac
+  jq --arg u "$LAST" --arg b "$3" --arg c "$(at "$2")" --arg l "${4:-owner}" --arg t "$ty" --arg e "$([ -z "${5:-}" ] || at "$5")" \
+    '.data.repository.issueOrPullRequest.comments.nodes += [{url:$u,body:$b,createdAt:$c,lastEditedAt:(if $e=="" then null else $e end),author:{login:$l,__typename:$t}}]' "$FIX/item_r_$1" > "$FIX/x" && mv "$FIX/x" "$FIX/item_r_$1"; }
+review() { # N MINUTES BODY [login] [inline comment body]
+  CID=$((CID + 1)); LAST="$U/pull/$1#pullrequestreview-$CID"
+  jq --arg u "$LAST" --arg i "$U/pull/$1#discussion_r$CID" --arg b "$3" --arg c "$(at "$2")" --arg l "${4:-owner}" --arg ib "${5:-}" \
+    '.data.repository.issueOrPullRequest.reviews.nodes += [{url:$u,body:$b,submittedAt:$c,lastEditedAt:null,author:{login:$l,__typename:"User"},comments:{pageInfo:{hasNextPage:false},
+      nodes:(if $ib=="" then [] else [{url:$i,body:$ib,createdAt:$c,lastEditedAt:null,author:{login:$l,__typename:"User"}}] end)}}]' "$FIX/item_r_$1" > "$FIX/x" && mv "$FIX/x" "$FIX/item_r_$1"
+  [ -z "${5:-}" ] || LAST="$U/pull/$1#discussion_r$CID"; }
+answer() { comment "$1" "$2" "$(printf 'Yes.\n\nAnswers: %s\nPosted for the owner; %s in session.' "$3" "${4:-agreed}")"; }
+label() { # LABEL N… : the label list and the label on the item
+  local l=$1 n; shift
+  for n in "$@"; do edit "$n" ".labels.nodes += [{name:\"$l\"}]"; jq '{html_url: .data.repository.issueOrPullRequest.url, type: {name: "Bug"}, issue_field_values: [{issue_field_name: "Priority", single_select_option: {name: "Low"}}]}' "$FIX/item_r_$n"; done | jq -s . > "$FIX/label_r_$l"; }
+event() { edit "$1" ".timelineItems.nodes += [$2]"; }
+check() { edit "$1" ".commits.nodes[0].commit.statusCheckRollup.contexts.nodes += [$2]"; }
+run() { OUT=$("$ps" --repos o/r --gate the-gate --state-dir "$S" "$@" 2>&1); RC=$?; }
+rec() { run --record "$@"; }
+row() { printf '%s\n' "$OUT" | grep -F "| $1" ; }
+is_row() { # criterion, window, mark, text
+  local r; r=$(row "$2"); case "$r" in "| $3 | $2"*" | $4 |") ok ;; *) no "$1: row of $2 is not '$3 … $4'" "${r:-$OUT}" ;; esac; }
+
+part_message() {
+reset; intake; run
+[ "$OUT" = "<<what just happened: one or two sentences, the outcome first>>
+
+## ✅ Needs you: nothing
+
+## Sessions ($(printf '%s' "$OUT" | sed -n 's/^## Sessions (\(.*\) UTC)$/\1/p') UTC)
+
+| | Window | Item | State |
+|---|---|---|---|
+| 🟡 | intake | – | idle, watching |
+
+🔵 working · 🟡 waiting, not on you · 🔴 waiting on you · 🟢 finished · ⚠️ problem · * changed
+
+<<a short bullet only the session knows, such as free author slots; or nothing>>" ] && ok || no "c1: the empty message" "$OUT"
+
+# Three questions: the one of an open session first, then the others, oldest first.
+reset; intake; author a-one 1 spec prompt; for n in 1 2 3; do issue $n OPEN; done
+comment 1 10 "Question for the owner: proposed agreement. Ok?"; Q1=$LAST; comment 2 50 "Question for the owner: b?"; Q2=$LAST; comment 3 90 "Question for the owner (intake): c?"; Q3=$LAST
+label needs-owner 1 2 3; rec --version 1.2.3
+has c2 "## 👉 Needs you: one decision (1 of 3)
+
+<<the question, as one full sentence in bold>>
+$Q1
+<<what the item"
+has c2 "Also waiting, in this order:
+- $Q3 (asked 1 h ago)
+- $Q2 (asked 50 min ago)
+"
+has c1 "* changed
+pr-workflow 1.2.3
+"
+case "$OUT" in *"<<the question again, in bold, answerable in a word>>") ok ;; *) no "c1: the question is last" "$OUT" ;; esac
+is_row c8 a-one 🔴 "spec: waits for your answer"
+rec; [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" = 1 ] && ok || no "c9: one line when nothing changed" "$OUT"
+has c9 "Nothing new since "; has c9 " UTC. Needs you: one decision (1 of 3)."
+rec --now "$Q2"; has "c2 --now" "one full sentence in bold>>
+$Q2
+"; has c9 "Sessions: unchanged since "; has c9 "UTC (2 open)."; hasnt c9 "| | Window"
+rec; has "c2: --now is kept" "Nothing new since"
+answer 2 1 "$Q2"; edit 2 '.labels.nodes=[]'; label needs-owner 1 3; rec; has "c2: the pick ends with its answer" "(1 of 2)"; has c3 "Still open: $Q1 (asked 10 min ago, explained at "; hasnt c3 "<<the options"
+rec --explain; has "c3 --explain" "<<the options"; has "c3" "$Q1"
+rec --now "$U/issues/77"; has "c2: a bad pick" "Couldn't read: --now $U/issues/77 (nothing open has that URL)"
+# A step the session guides him through holds only while it is passed.
+rec --now step; has "c10 step" "## 👉 Needs you: one step (1 of 3)
+
+<<the step, in full>>
+"; hasnt "c10 step" "<<the options"
+rec; has "c10: back to the questions" "one decision (1 of 2)"
+# A successor's first message: whole table, explained again, nothing changed.
+rec; rec --version 9; has "c10 successor" "<<the options"; has "c10 successor" "| | Window"; hasnt "c10 successor" " * |"
+rec --full; has "c10 --full" "<<the options"; has "c10 --full" "| | Window"
+}
+
+part_changes() {
+# New and edited comments since the question, and since it was explained; a bot's isn't named.
+reset; intake; issue 1 OPEN; comment 1 50 "older" ; comment 1 40 "Question for the owner: a?"; Q=$LAST; comment 1 30 "a thought" somebody; N=$LAST; comment 1 20 "noise" "x[bot]"; B=$LAST
+comment 1 60 "edited later" owner 10; E=$LAST; label needs-owner 1; rec
+has c3 "New or edited since the question was asked:
+- $E (by owner, edited, 10 min ago)
+- $N (by somebody, new, 30 min ago)"; hasnt c3 "$B"
+rec; has c3 "Nothing new since"
+comment 1 -1 "more" somebody; rec; has "c3 new comment" "New or edited since it was last explained:
+- $LAST (by somebody, new"; has c3 "<<the options"; hasnt c3 "$N"
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; rec; rec
+edit 1 ".comments.nodes[0].lastEditedAt = \"$(at -1)\""; rec; has "c3 edited question" "<<the options"
+
+# A changed row: the whole table, with the mark on that row only. A peek changes nothing.
+reset; intake; author a-one 1 spec prompt; author a-two 2 spec working; issue 1 OPEN; issue 2 OPEN; rec; hasnt "c9 first" " * |"
+sed 's/x/x/' "$panes/working" > "$FIX/pane_2"; run; hasnt "c10 peek" "* |"; has "c10 peek" "| | Window"
+rec; row a-one | grep -q "| a-one \* |" && ok || no "c9: a changed row is marked" "$OUT"; row a-two | grep -q "\*" && no "c9: an unchanged row is marked" "$OUT" || ok
+rec; has c9 "Nothing new"
+# --listed and --redo.
+issue 5 OPEN; issue 6 OPEN; label triage-applied 5; rec; has "s4 triage" "- Triage applied, to check: $U/issues/5 (Bug, Low)"
+run --listed; [ "$OUT" = "triage $U/issues/5" ] && ok || no "c10 --listed" "$OUT"
+label triage-applied 5 6; run; run --listed; hasnt "c10: a peek and --listed" "issues/6"
+rec; has c10 "issues/6"; rec --redo; has "c10 --redo" "issues/6"; has "c10 --redo" "| | Window"; rec --redo; has "c10 --redo twice" "issues/6"
+[ "$(jq -c '.before.listed.triage' "$S"/status/*.json)" = "[\"$U/issues/5\"]" ] && ok || no "c10: --redo keeps the message before" "$(cat "$S"/status/*.json)"
+[ "$(ls -l "$S"/status/*.json | cut -c1-10)" = "-rw-------" ] && ok || no "s5: the record's mode"
+# A tracker takes over the repo set's record.
+rec --tracker "$U/issues/99"; has "s5 takeover" "Nothing new"; [ "$(ls "$S"/status/*.json | wc -l | tr -d ' ')" = 2 ] && ok || no "s5: a record per tracker"
+# A damaged record.
+for f in "$S"/status/*.json; do echo '{' > "$f"; done; rec; has c11 "Couldn't read: the last message's record (damaged"; has c11 "| | Window"
+for f in "$S"/status/*.json; do echo '{' > "$f"; done; run --listed; [ "$RC" = 1 ] && ok || no "c11: --listed on a damaged record"
+# Decisions, on the issue and on its PRs.
+reset; intake; issue 4 OPEN "$(printf '.refs.nodes=[{source:{url:"%s/pull/8",author:{login:"owner"}}},{source:{url:"%s/pull/9",author:{login:"other"}}}]' $U $U)"; pr 8 b8 MERGED
+comment 4 9 "Decision within the agreement (author, standing decisions): x"; D1=$LAST; comment 4 8 "Decision within the agreement (author, standing decisions): y" other; D2=$LAST
+review 8 7 "" owner "Decision within the agreement (intake, standing decisions): z"; D3=$LAST; label decision-applied 4; rec
+has "s4 decision" "- Decision applied, to check: $D1"; has "s4 decision" "- Decision applied, to check: $D3"; hasnt "s4 decision" "$D2"
+run --listed; has "c10 --listed decision" "decision $U/issues/4 $D3"
+}
+
+part_questions() {
+q() { # what, expected open (yes|no)
+  run --json; printf '%s' "$OUT" | jq -e --arg q "$Q" 'any(.needs[]; .kind == "question" and .url == $q)' >/dev/null && st=yes || st=no; [ "$st" = "$2" ] && ok || no "c4: $1 should be open: $2" "$OUT"; }
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 1; q "a comment" yes
+answer 1 30 "$Q" said; q "an answered one" no; has "s4 labelled" '"kind": "labelled"'
+edit 1 ".comments.nodes[0].lastEditedAt = \"$(at 20)\""; q "one edited after the answer" yes
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 1
+comment 1 30 "$(printf 'x\n\nAnswers: %s\nPosted for the owner; agreed in session.' "$Q")" other; q "answered by another account" yes
+comment 1 29 "$(printf 'x\n\nAnswers: %s\nPosted for the owner; agreed in session.' "$Q")" owner 28; q "answered by an edited post" yes
+comment 1 27 "$(printf 'x\n\n> Answers: %s\nPosted for the owner; agreed in session.' "$Q")"; q "a quoted answer line" yes
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?" other; Q=$LAST; label needs-owner 1; q "another account's question" no
+comment 1 39 "> Question for the owner: a?"; Q=$LAST; q "a quoted one" no
+reset; intake; pr 7 b OPEN; review 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; q "a review" yes; answer 7 1 "$Q"; q "an answered review" no
+review 7 40 "" owner "Question for the owner: a?"; Q=$LAST; q "a review comment" yes; answer 7 1 "$Q"; q "an answered review comment" no
+reset; intake; issue 1 OPEN '.body="Question for the owner: a?"'; Q="$U/issues/1"; label needs-owner 1; run; has "c4 body" "(1 of 1)"; hasnt "c4 body" "labelled"; answer 1 1 "$Q"; run; has "c4 answered body" "one decision"; edit 1 '.labels.nodes=[]'; run; has "c4 answered body, no label" "✅ Needs you: nothing"
+# The tracker's body is bookkeeping, never a question.
+edit 1 '.comments.nodes=[]'; run --tracker "$U/issues/1"; has "c4 tracker body" "✅ Needs you: nothing"
+# Triage questions close on `triaged`, or when the owner's account reopened the issue; a switch-over question doesn't.
+for t in "triage proposal." "triage switch-over"; do
+  reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): $t"; Q=$LAST; label needs-owner 1; q "$t" yes
+  event 1 "{createdAt:\"$(at 50)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; q "$t, triaged before" yes
+  event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; case "$t" in *switch*) q "$t, triaged" yes ;; *) q "$t, triaged" no ;; esac
+done
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): triage proposal."; Q=$LAST; label needs-owner 1
+event 1 "{createdAt:\"$(at 30)\",actor:{login:\"other\"}}"; q "reopened by another" yes; event 1 "{createdAt:\"$(at 29)\",actor:{login:\"owner\"}}"; q "reopened by the owner" no
+# Closed items.
+reset; intake; issue 1 CLOSED; comment 1 40 "Question for the owner (intake): triage proposal."; Q=$LAST; label needs-owner 1; q "on a closed issue" no; hasnt c4 '"kind": "labelled"'
+comment 1 1 "Question for the owner: after closing?"; Q=$LAST; q "asked after closing" yes
+reset; intake; issue 1 CLOSED; comment 1 40 "Question for the owner (intake): triage switch-over"; Q=$LAST; label needs-owner 1; q "a switch-over question on a closed issue" yes
+reset; intake; pr 7 b MERGED '.closingIssuesReferences.nodes=[{state:"OPEN",closedAt:null}]'; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; q "on a merged PR whose issue is open" yes
+edit 7 ".closingIssuesReferences.nodes=[{state:\"CLOSED\",closedAt:\"$(at 9)\"}]"; q "on a merged PR whose issue is closed" no
+# Advisories.
+reset; intake; echo '[{"ghsa_id":"GHSA-aaaa-bbbb-cccc","html_url":"'$U'/security/advisories/GHSA-aaaa-bbbb-cccc"}]' > "$FIX/adv_r"; Q="$U/security/advisories/GHSA-aaaa-bbbb-cccc#advisory-comment-5"
+jq -n --arg u "$Q" --arg c "$(at 40)" '[{html_url:$u,body:"Question for the owner (intake): fix?",user:{login:"owner",type:"User"},created_at:$c,updated_at:$c}]' > "$FIX/advc_GHSA-aaaa-bbbb-cccc"; q "an advisory's" yes
+jq --arg q "$Q" --arg c "$(at 30)" '. + [{html_url:"x",body:"Yes.\n\nAnswers: \($q)\nPosted for the owner; said in session.",user:{login:"owner",type:"User"},created_at:$c,updated_at:$c}]' "$FIX/advc_GHSA-aaaa-bbbb-cccc" > "$FIX/x"; mv "$FIX/x" "$FIX/advc_GHSA-aaaa-bbbb-cccc"; q "an answered advisory's" no
+# More comments than one page.
+reset; intake; issue 1 OPEN; label needs-owner 1; comment 1 40 "Question for the owner: a?"; Q=$LAST; cp "$FIX/item_r_1" "$FIX/item_r_1.P2"; edit 1 '.comments = {pageInfo:{hasNextPage:true,endCursor:"P2"},nodes:[]}'; q "one on the second page" yes
+}
+
+part_rows() {
+reset; intake working; author a-one 1 spec-implementation working 100 b; issue 1 OPEN; author a-two 2 implementation prompt 100 b2; issue 2 OPEN; author a-old 3 spec prompt 900; author a-old 4 analysis prompt 50; issue 3 OPEN; issue 4 OPEN
+start a-other 10 "role: author" "profile: other" "item: $U/issues/9" "stop: spec"; window a-other prompt; window notes prompt; window 'we ird|x' prompt
+sed '/a-old/{x;s/^/x/;/^xx/{x;d;};x;}' "$FIX/windows" > "$FIX/w2"; mv "$FIX/w2" "$FIX/windows"; run
+is_row c5 a-one 🔵 "spec: working"; is_row c5 a-two 🟡 "implementation: at its prompt, its own step is next"; is_row "c5 reused name" a-old 🟡 "analysis: at its prompt, its own step is next"; is_row c5 intake 🔵 working
+has c5 "| a-old | $U/issues/4 |"; hasnt "c5 the caller" "| orchestrator"; hasnt "c5 another profile" "a-other"; has c5 "Not part of this run, as far as the script can tell: notes, we?ird?x"
+PR_WORKFLOW_PROFILE=other run; has "c5 profile" "| a-other |"; hasnt "c5 profile" "| a-one |"
+[ "$(printf '%s\n' "$OUT" | grep -c 'issues/999')" = 0 ] && ok || no "s3: a line before the Load line was read"
+
+# The case of 2026-12-04: merged, while the last line on the screen is still READY.
+reset; intake; author a-one 1 implementation prompt 100 b; issue 1 CLOSED; pr 7 b MERGED; run; is_row c6 a-one 🟡 "pull request: merged, the session is closing"; has c6 "| $U/pull/7 |"
+sed "s/a-one/a-one/" "$panes/working" > "$FIX/pane_2"; run; is_row c6 a-one 🔵 "pull request: merged, the session is closing"
+cp "$panes/done" "$FIX/pane_2"; run; is_row c7 a-one 🟢 "pull request: finished, its window is still open"
+# Between two PRs, and after a proposal, an open session isn't finished before it has ended.
+issue 1 OPEN; cp "$panes/prompt" "$FIX/pane_2"; run; is_row c7 a-one 🟡 "implementation: at its prompt, its own step is next"
+cp "$panes/done" "$FIX/pane_2"; run; is_row c7 a-one 🟢 "implementation: finished, its window is still open"
+comment 1 1 "Author status
+stop: implementation"; run; is_row "c7 more PRs to come" a-one ⚠️ "implementation: ended before its work was finished"
+
+# Windows that are gone.
+gone() { # expected text in OUT
+  reset; intake; author a-one 1 "$1" working 100 b; issue 1 OPEN; rec; close a-one; eval "$2"; rec; has "c7 gone: $1, $3" "$3"; }
+gone spec : "| ⚠️ | a-one * | $U/issues/1 | spec: closed before its work was finished |"
+rec; has "c7 stays" "Nothing new"; rec --full; is_row "c7 stays" a-one ⚠️ "spec: closed before its work was finished"
+gone spec 'comment 1 5 "Question for the owner: how?"; answer 1 4 "$LAST"' "closed before its work was finished"
+gone spec 'comment 1 5 "Question for the owner: proposed agreement."' "- Left the table: a-one (its work is finished)"
+rec --full; hasnt "c7 once" "Left the table"; hasnt "c7 once" "a-one"
+gone analysis 'comment 1 5 "Question for the owner: proposed analysis."' "- Left the table: a-one (its work is finished)"
+gone analysis 'comment 1 500 "Question for the owner: proposed analysis."' "analysis: closed before its work was finished"
+gone implementation 'pr 7 b MERGED' "- Left the table: a-one (its work is finished)"
+gone implementation 'pr 7 b OPEN' "pull request: closed before its work was finished"
+gone implementation 'author a-two 1 implementation working 1 b' "- Left the table: a-one (another session has its item)"
+gone implementation 'issue 1 CLOSED' "- Left the table: a-one (its work is finished)"
+# An intake that is gone.
+reset; run; is_row s3 intake ⚠️ "not running"
+}
+
+part_prs() {
+p() { # expected mark, words, then a command that changes the PR
+  reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; eval "$3"; run; is_row "c8 [$3]" a-one "$1" "pull request: $2"; }
+A="at its prompt, its own step is next"; I="waits for the intake"
+CR='{__typename:"CheckRun",name:"t",startedAt:"2026-01-01T00:00:00Z",checkSuite:{workflowRun:{workflow:{name:"w"}}},'
+CL='Review 1 (maintainer side) at `abc1234`: clean'; NC='Review 1 (maintainer side) at `abc1234`: not clean, two points'
+p 🟡 "$I" :
+p 🟡 "$A" 'edit 7 ".isDraft=true"'
+p 🟡 "$A" 'edit 7 ".commits.nodes[0].commit.committedDate=\"$(at 10)\""'
+p 🟡 "$I" 'edit 7 ".commits.nodes[0].commit.committedDate=\"$(at 10)\""; comment 7 9 "head \`abc1234\` ready: fixed"'
+p 🟡 "$A" 'comment 7 9 "head \`fff1234\` ready: fixed"'
+p 🟡 "$I" 'comment 7 9 "head \`fff1234\` ready: x"; comment 7 8 "head \`abc1234\` ready: y"'
+p 🟡 "$A" 'comment 7 9 "head \`abc1234\` ready: y"; comment 7 8 "not ready: a thread"'
+p 🟡 "$I" 'comment 7 9 "head \`abc1234\` ready: y"; comment 7 8 "not ready: a thread" other'
+p 🟡 "$A" 'edit 7 ".mergeStateStatus=\"DIRTY\""'
+p 🟡 "$A" 'edit 7 ".mergeStateStatus=\"BEHIND\""'
+p 🟡 "$I" 'edit 7 ".mergeStateStatus=\"UNKNOWN\""'
+p 🟡 "$A" 'edit 7 ".mergeStateStatus=\"DIRTY\""; jq ".data.repository.issueOrPullRequest.mergeStateStatus=\"UNKNOWN\"" "$FIX/item_r_7" > "$FIX/item_r_7.once"'
+p 🟡 "$A" 'check 7 "$CR status:\"COMPLETED\",conclusion:\"FAILURE\"}"'
+p 🟡 "$I" 'check 7 "$CR status:\"COMPLETED\",conclusion:\"FAILURE\"}"; check 7 "$CR status:\"COMPLETED\",conclusion:\"SUCCESS\"} | .startedAt=\"2026-01-02T00:00:00Z\""'
+p 🟡 "$I" 'check 7 "{__typename:\"StatusContext\",context:\"the-gate\",state:\"FAILURE\",createdAt:\"2026-01-01T00:00:00Z\"}"'
+p 🟡 "$A" 'check 7 "{__typename:\"StatusContext\",context:\"x\",state:\"ERROR\",createdAt:\"2026-01-01T00:00:00Z\"}"'
+p 🟡 "$I" 'check 7 "$CR status:\"QUEUED\",conclusion:null}"'
+p 🟡 "waits for CI" 'check 7 "$CR status:\"QUEUED\",conclusion:null}"; review 7 5 "$CL"'
+p 🟡 "waits for CI" 'check 7 "$CR status:\"COMPLETED\",conclusion:\"ACTION_REQUIRED\"}"; review 7 5 "$CL"'
+p 🟡 "waits for CI, a check was cancelled" 'check 7 "$CR status:\"COMPLETED\",conclusion:\"CANCELLED\"}"; review 7 5 "$CL"'
+p 🟡 "$I" 'review 7 5 "$CL"'
+p 🟡 "$A" 'review 7 5 "$NC"'
+p 🟡 "$A" 'review 7 5 "**Review 2 (maintainer side) at \`abc1234\`: not clean.** More"'
+p 🟡 "$I" 'review 7 5 "$NC" other'
+p 🟡 "$I" 'review 7 5 "I think it is not clean"'
+p 🟡 "$I" 'review 7 90 "$NC"'
+p 🟡 "$I" 'review 7 9 "$NC"; comment 7 5 "head \`abc1234\` ready: replied"'
+p 🔴 "waits for your answer" 'comment 7 5 "Question for the owner: x?"'
+# A fork's PR, and another account's, with the same branch name.
+reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; for e in '.isCrossRepository=true' '.author.login="other"'; do jq ".data.repository.pullRequests.nodes[0] |= ($e)" "$FIX/branch_r_b" > "$FIX/x"; cp "$FIX/branch_r_b" "$FIX/keep"; mv "$FIX/x" "$FIX/branch_r_b"
+run; is_row "c8 $e" a-one 🟡 "implementation: $A"; mv "$FIX/keep" "$FIX/branch_r_b"; done
+# The agreement moves a spec-implementation on; an older one counts only for a continuing author.
+reset; intake; author a-one 1 spec-implementation prompt 100 b; issue 1 OPEN; comment 1 50 "Question for the owner: proposed agreement."; answer 1 40 "$LAST"; run; is_row s3 a-one 🟡 "implementation: $A"
+reset; intake; author a-one 1 spec-implementation prompt 10 b; issue 1 OPEN; comment 1 50 "Question for the owner: proposed agreement."; answer 1 40 "$LAST"; run; is_row s3 a-one 🟡 "spec: $A"
+echo "continue: yes" >> "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"; run; is_row s3 a-one 🟡 "implementation: $A"
+# Take-over: the old PR until the stand-in has its own. No branch and no checkout.
+reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: implementation" "branch: b" "take-over: $U/pull/8"; window a-one prompt; issue 1 OPEN; pr 8 zz OPEN; run; has s3 "| $U/pull/8 |"
+reset; intake; author a-one 1 implementation prompt; issue 1 OPEN; run; is_row s3 a-one ⚠️ "implementation: couldn't be read"
+}
+
+part_screens() {
+s() { # pane, expected state
+  local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
+s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"
+reset; intake; author a-one 1 spec dialog; author a-two 2 spec odd-footer; issue 1 OPEN; issue 2 OPEN; run
+is_row c8 a-one 🔴 "spec: waits for you at a prompt in its window"; is_row c8 a-two ⚠️ "spec: couldn't be read"
+has c2 "## 👉 Needs you: one step (1 of 1, more may be hidden)
+
+<<the step, in full>>
+In window a-one: a prompt waits for you there"; has c11 "Couldn't read: window a-two (its screen shows"
+# Commits that aren't pushed, and a refused push. A real repository, never the user's configuration.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+g() { git -C "$tmp/co" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
+git init -q --bare "$tmp/up.git"; git init -q "$tmp/co"; g checkout -b b; g commit --allow-empty -m 1; g remote add origin "$tmp/up.git"
+sess() { reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: spec" "checkout: $tmp/co"; window a-one "$1"; issue 1 OPEN; run; }
+sess prompt; is_row c8 a-one 🟡 "spec: at its prompt, its own step is next, branch not pushed"
+g push -u origin b; sess prompt; is_row c8 a-one 🟡 "spec: at its prompt, its own step is next"
+sess push-refused; is_row "s4: nothing waits for the push" a-one 🟡 "spec: at its prompt, its own step is next"
+g commit --allow-empty -m 2; sess working; is_row c8 a-one 🔵 "spec: working"
+sess push-refused; is_row c8 a-one 🔴 "spec: waits for you to unlock the SSH agent, 1 commit not pushed"; has s4 "one step (1 of 1)"; has s4 "In window a-one: its push was refused, unlock the SSH agent"
+}
+
+part_failures() {
+f() { # what fails, expected line, "hidden" when the heading must not say nothing
+  reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; eval "$1"; run; [ "$RC" = 0 ] && ok || no "c11 [$1]: exit $RC" "$OUT"; has "c11 [$1]" "- Couldn't read: $2"
+  [ -z "${3:-}" ] || { has "c11 [$1]" "## ⚠️ Needs you: unknown"; hasnt "c11 [$1]" "✅"; }; }
+f 'touch "$FIX/label_r_needs-owner.fail"' "o/r, label needs-owner (GitHub didn't answer)" hidden
+f 'touch "$FIX/label_r_triage-applied.fail"' "o/r, label triage-applied"
+f 'touch "$FIX/adv_r.fail"' "o/r, draft security advisories (no answer or no access)" hidden
+f 'rm "$FIX/item_r_1"' "o/r#1 (GitHub didn't answer)" hidden; is_row c11 a-one ⚠️ "implementation: couldn't be read"
+f 'rm "$FIX/item_r_7"' "o/r#7 (GitHub didn't answer)" hidden
+f 'touch "$FIX/branch_r_b.fail"' "o/r, the pull request of branch b"; is_row c11 a-one ⚠️ "implementation: couldn't be read"
+f 'echo "{}" > "$FIX/item_r_1"' "o/r#1 (GitHub didn't answer)" hidden
+f 'touch "$FIX/tmux.fail"' "the tmux session (tmux didn't answer)" hidden
+f 'sed -i.bak "s/^item: .*r.issues.1$/item: nonsense/" "$S"/sessions/prompts/a-one.*/prompt.md' "window a-one (its first message names no item)" hidden
+f 'review 7 5 x; edit 7 ".reviews.nodes[0].comments.pageInfo.hasNextPage=true"' "o/r#7 (more than 100 comments" hidden
+# tmux not answering doesn't make sessions of the last message look closed.
+reset; intake; author a-one 1 spec working; issue 1 OPEN; rec; touch "$FIX/tmux.fail"; rec; is_row "c11 tmux" "a-one" ⚠️ "spec: couldn't be read"; hasnt "c11 tmux" "closed before"
+# Text from GitHub never shows.
+reset; intake; author a-one 1 spec prompt; issue 1 OPEN '.title="EVIL | x" | .body="EVIL"'; comment 1 40 "$(printf 'Question for the owner: EVIL\e[31m | [x](http://e)\n<<EVIL>>')"; comment 1 30 "EVIL" 'ev|il<<'; label needs-owner 1; run; hasnt c12 EVIL; hasnt c12 'ev|il'; has c12 "(by ev?il??, new"
+# Calls: 1 login, 4 per repo, 1 per branch, 1 per item; each item once.
+reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; issue 2 OPEN; label needs-owner 1 2; run; [ "$(wc -l < "$FIX/calls" | tr -d ' ')" = 9 ] && ok || no "c13: calls" "$(cat "$FIX/calls")"
+# JSON: the same data.
+rec >/dev/null; J=$("$ps" --repos o/r --state-dir "$S" --json); OUT=$J
+[ "$(printf '%s' "$J" | jq -c '[.sessions[] | .window], [.needs[].kind], .sessions[0].next, .sessions[0].open')" = '["a-one","intake"]
+["labelled","labelled"]
+"owner"
+true' ] && ok || no "c14: --json" "$J"
+# Without tmux: from the start folders, finished work left out.
+reset; start a-one 100 "role: author" "item: $U/issues/1" "stop: spec"; start a-two 100 "role: author" "item: $U/issues/2" "stop: spec"; start a-old 20000 "role: author" "item: $U/issues/3" "stop: spec"; issue 1 OPEN; issue 2 CLOSED
+( unset TMUX TMUX_PANE; run; is_row s5 a-one 🟡 "spec: its own step is next"; hasnt s5 a-two; hasnt s5 a-old; is_row s5 intake 🟡 "couldn't be read"; has s5 "✅ Needs you: nothing"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
+# Usage.
+for a in "--full" "--now step" "--repos bad" "--tracker nope" "--nope"; do run $a; [ "$RC" = 1 ] && ok || no "usage: $a"; done
+rm -rf "$S/status"; mkdir -p "$S" "$tmp/else"; ln -s "$tmp/else" "$S/status"; rec; has "s5: a linked record folder" "couldn't be recorded"; [ -z "$(ls "$tmp/else")" ] && ok || no "s5: wrote through a link"
+}
+
+# The parts are independent; each runs in its own process with its own folders.
+if [ $# -gt 0 ]; then "part_$1"; echo "pr-status tests ($1): $pass passed, $fail failed"; [ "$fail" = 0 ]; exit; fi
+rc=0
+for p in message changes questions rows prs screens failures; do bash "$0" "$p" > "$tmp/out.$p" 2>&1 & done; wait
+for p in message changes questions rows prs screens failures; do cat "$tmp/out.$p"; tail -1 "$tmp/out.$p" | grep -q 'passed, 0 failed$' || rc=1; done
+exit $rc

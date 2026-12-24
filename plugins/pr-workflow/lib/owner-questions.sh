@@ -19,7 +19,7 @@ OWNER_JQ='
     | if $e.login == $owner and $e.edited == null and ($t[1] == m_agreed or $t[1] == m_said)
          and ($t[0] | test("^Answers: https://github\\.com/[^ \t\u000b\f]+$"))
       then ($t[0] | ltrimstr("Answers: ")) else null end;
-  def first_line: (.body // "") | split("\n")[0] | sub("\r$"; "");
+  def first_line: (.body // "") | split("\n")[0] // "" | sub("\r$"; "");
   def is_question($owner): .login == $owner and (first_line | test("^Question for the owner( \\(intake\\))?:"));
   def is_switchover: first_line | test("^Question for the owner \\(intake\\): *triage switch-over");
   def is_triage: (first_line | test("^Question for the owner \\(intake\\): *triage\\b"; "i")) and (is_switchover | not);
