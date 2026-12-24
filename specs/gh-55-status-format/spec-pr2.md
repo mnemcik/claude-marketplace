@@ -176,8 +176,8 @@ To read a review's result, its first line gets a fixed start in `pr-intake`:
 ``Review <n> (maintainer side) at `<sha7>`: clean`` or `…: not clean`. Only reviews by the owner's account with that start
 count. Any other review is ignored, so one written before the update reads as `waits for the intake`.
 
-**The row's mark**, the first that applies: 🔴 the owner is next · 🟢 the work is finished · ⚠️ closed, or ended with its
-work unfinished, or something couldn't be read · 🔵 `working` · 🟡 anything else.
+**The row's mark**, the first that applies: 🔴 the owner is next · 🟢 finished and ended (above) · ⚠️ closed, or ended with
+its work unfinished, or something couldn't be read · 🔵 `working` · 🟡 anything else.
 
 **The state text** is `<stage>: <words>`, from this list only:
 
