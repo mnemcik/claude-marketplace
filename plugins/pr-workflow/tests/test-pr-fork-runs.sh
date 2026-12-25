@@ -40,10 +40,10 @@ E
 chmod +x "$tmp/bin/gh"
 H=abcdef1234567890abcdef1234567890abcdef12 M=1234567890abcdef1234567890abcdef12345678
 settings() { jq -nc '{pluginConfigs: {"pr-workflow@m": {options: {author_repos: "o/r", intake_repos: "o/r, o/s", author_login: "au-app[bot]", author_app_client_id: "a", author_app_key_file: "/a", push_app_client_id: "p", push_app_key_file: "/p", fork_owner: "forks", owner_login: "me"}}}}' > "$tmp/cfg/settings.json"; }
-pr() { jq -nc --arg h "$H" --arg m "$M" '{state: "open", user: {login: "au-app[bot]", type: "Bot"}, base: {repo: {full_name: "o/r"}}, head: {sha: $h, repo: {full_name: "forks/r", fork: true}}, mergeable: true, merge_commit_sha: $m}' | jq -c "${2:-.}" > "$FIX/${1:-pr}"; }
+pr() { jq -nc --arg h "$H" --arg m "$M" '{state: "open", user: {login: "au-app[bot]", type: "Bot"}, base: {repo: {full_name: "o/r"}}, head: {sha: $h, ref: "topic", repo: {full_name: "forks/r", fork: true}}, mergeable: true, merge_commit_sha: $m}' | jq -c "${2:-.}" > "$FIX/${1:-pr}"; }
 runs() { # FILE [id status conclusion event repo]…
   local f=$1 a='[]'; shift
-  while [ $# -gt 0 ]; do a=$(jq -c --argjson i "$1" --arg s "$2" --arg c "$3" --arg e "$4" --arg r "$5" --arg h "$H" '. + [{id: $i, name: "CI", status: $s, conclusion: (if $c == "-" then null else $c end), event: $e, head_sha: $h, head_repository: {full_name: $r}}]' <<< "$a"); shift 5; done
+  while [ $# -gt 0 ]; do a=$(jq -c --argjson i "$1" --arg s "$2" --arg c "$3" --arg e "$4" --arg r "$5" --arg h "$H" '. + [{id: $i, name: "CI", status: $s, conclusion: (if $c == "-" then null else $c end), event: $e, head_sha: $h, head_branch: "topic", head_repository: {full_name: $r}}]' <<< "$a"); shift 5; done
   jq -nc --argjson a "$a" '{total_count: ($a | length), workflow_runs: $a}' > "$FIX/$f"
 }
 wf() { mkdir -p "$FIX/wf"; printf '%b' "$2" > "$FIX/wf/$1"; }
@@ -68,7 +68,14 @@ reset; runs runs 1 $W; echo 'POST' > "$FIX/fail"; run approve o/r 5; t "a refuse
 # The same commit on somebody else's pull request.
 reset; runs runs 4 completed action_required pull_request outsider/r 1 $W; run approve o/r 5; t "only the fork's runs" 0 "ok: 1 runs"; approved "only the fork's" "1 "
 reset; runs runs 4 completed action_required pull_request outsider/r; run approve o/r 5; t "somebody else's run doesn't count" 2 "no run appeared"; approved "somebody else's" ""
+# The same commit on another pull request from the fork: an earlier one, whose work goes on from another branch.
+other() { jq '.workflow_runs[0].head_branch = "old-topic"' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; }
+reset; runs runs 4 $W 1 $W; other; run approve o/r 5; t "only this branch's runs" 0 "ok: 1 runs"; approved "only this branch's" "1 "
+reset; runs runs 4 $W; other; run approve o/r 5; t "another branch's run doesn't count" 2 "no run appeared"; approved "another branch's" ""
+reset; runs runs 4 completed success pull_request forks/r; other; run check o/r 5; t "check: another branch's run doesn't count" 2 "has no run yet"
+reset; pr pr '.head.ref = null'; run check o/r 5; t "a pull request without a branch" 1 "can't read the branch"
 # A push meanwhile.
+reset; runs runs 1 completed success pull_request forks/r; pr pr.2 '.head.sha = "ffffff1234567890abcdef1234567890abcdef12"'; run check o/r 5; t "check: the head moved" 2 "moved from abcdef1 to ffffff1"
 reset; pr pr.2 '.head.sha = "ffffff1234567890abcdef1234567890abcdef12"'; PR_FORK_RUNS_WAIT=60 run approve o/r 5; t "the head moved" 1 "moved from abcdef1 to ffffff1"
 
 # Whose pull request: nobody else's, and nothing is started for them.
@@ -98,7 +105,8 @@ reset; runs runs 1 completed success pull_request outsider/r; run check o/r 5; t
 reset; runs runs 1 $W; run check o/r 5; approved "check starts nothing" ""
 
 for c in approve check; do
-  reset; runs runs 1 completed success pull_request forks/r 2 $W; jq '.workflow_runs[1].head_repository = null' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a run that names no repository" 1 "which repository these come from: 2"
+  reset; runs runs 1 completed success pull_request forks/r 2 $W; jq '.workflow_runs[1].head_repository = null' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a run that names no repository" 1 "which repository and branch these come from: 2"
+  reset; runs runs 1 completed success pull_request forks/r 2 $W; jq '.workflow_runs[1].head_branch = null' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a run that names no branch" 1 "which repository and branch these come from: 2"; approved "$c: no branch" ""
   reset; runs runs 1 completed success pull_request forks/r; jq '.total_count = 5' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a list that isn't complete" 1 "can't list the runs"
 done
 reset; runs runs 1 completed success pull_request forks/r; runs more 2 $W; jq '.total_count = 2' "$FIX/runs" > "$FIX/x"; jq '.total_count = 2' "$FIX/more" >> "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run check o/r 5; t "a run on the second page" 2 "run 2 (CI) waits"
@@ -117,8 +125,9 @@ reset; rm -r "$FIX/wf"; echo 'commits/' > "$FIX/fail"; run check o/r 5; t "no wo
 reset; rm "$FIX/wf/ci.yml"; none "an empty folder"
 reset; wf ci.yml 'on:\n  push:\njobs:\n  a:\n    if: github.event_name == '"'"'pull_request'"'"'\n'; none "named in a job only"
 reset; wf ci.yml '# pull_request\non: push # not pull_request\njobs: 1\n'; none "named in a comment only"
+reset; wf ci.yml 'on:\n  # don'"'"'t run on pull_request\n  push:\n    branches: ["main"]\njobs: 1\n'; none "a comment line with a quote"
 reset; wf ci.yml 'on:\n  pull_request_target:\n  pull_request_review:\njobs: 1\n'; none "other events with that beginning"
-for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: *all\n' 'on:\n  - *one\n' 'name: no trigger found\n'; do
+for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: *all\n' 'on:\n  - *one\n' 'on: [push,\npull_request]\njobs: 1\n' 'on: {push: {branches: ["a #b"]}, pull_request: {}}\n' "on: {push: {branches: ['a #b']}, pull_request: {}}\n" 'on: "pull\\\\x5frequest"\n' 'on: "pull_\n  request"\n' 'on: ["push", "a\n#b", pull_request]\n' 'name: no trigger found\n'; do
   reset; wf ci.yml "$x"; run check o/r 5; t "a trigger: $x" 2 "has no run yet"; done
 reset; wf a.yml 'on: push\n'; wf b.yaml 'on: pull_request\n'; run check o/r 5; t "in the second file" 2 "has no run yet"
 reset; wf notes.md 'on: pull_request\n'; rm "$FIX/wf/ci.yml"; none "not a workflow file"

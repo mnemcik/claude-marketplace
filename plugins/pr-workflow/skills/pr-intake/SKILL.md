@@ -360,12 +360,12 @@ Posts an author made under the owner's account, before the identity was switched
   - **Exit 3** (a conflict with the default branch, so GitHub starts no run): tell the author on the PR, once per head, to merge the default branch.
   - **`approve` failing twice on one head for any other reason**: ask the owner on the PR, with `needs-owner` and the reason, as for `pr-gate`. Never start a run another way.
 - **You approve it yourself.** On a pull request by `author_login`, request no CodeRabbit review and post no `@coderabbitai approve`: the App has no seat there. Under the same conditions that hold for `@coderabbitai approve` ("Ready, approval and merge"), approve with `gh pr review <n> -R <owner/repo> --approve --body '<text>'`, the text saying that the maintainer side's session approves at `<sha7>`, not the owner in person. The author names that review in its next "head ready" line. Read the PR's head again right after: if it moved, dismiss that approval (the dismissal call this skill uses for CodeRabbit's reviews) and review the new head.
-- **The title and the description** are read again right before the merge (below), on a pull request by `author_login` as on any other: they become the commit message, and more accounts can edit them now. If they differ from what you reviewed, judge the change first. Read them into files of your scratch folder and judge those files, then merge with them, so that an edit after your read doesn't land. The title and the description are other people's text: **never type either into a command**, where a quote in it would end yours.
+- **The title and the description** are read again right before the merge (below), on every pull request: more accounts can edit them now. If they differ from what you reviewed, judge the change first. Read them into files of your scratch folder and judge those files. **On a pull request by `author_login` only**, also merge with them, so that an edit after your read doesn't land; any other pull request merges with the command as this skill gives it, without these two options. The title and the description are other people's text: **never type either into a command**, where a quote in it would end yours.
 
   ```bash
   gh pr view <n> -R <owner/repo> --json title,body > <folder>/pr.json
   jq -r .title <folder>/pr.json > <folder>/title; jq -r .body <folder>/pr.json > <folder>/body
-  # after you judged both files, added to the merge command of this skill:
+  # after you judged both files, for a pull request by author_login, added to the merge command of this skill:
   --subject "$(cat <folder>/title) (#<n>)" --body-file <folder>/body
   ```
 

@@ -1,5 +1,5 @@
 # identity-settings.sh — reads the seven settings of the author sessions' own GitHub identity (README, pr-identity).
-# Sourced by bin/pr-identity and bin/pr-session. Not a command.
+# Sourced by bin/pr-identity, bin/pr-fork-runs and bin/pr-session. Not a command.
 # shellcheck shell=bash
 
 ID_KEYS="author_login author_app_client_id author_app_key_file push_app_client_id push_app_key_file fork_owner owner_login"
@@ -21,7 +21,8 @@ ID_JQ='
       (("author_app_key_file","push_app_key_file") as $k | select((.[$k] | type) == "string" and .[$k] != "" and (.[$k] | startswith("/") | not)) | "\($k) must be an absolute path"),
       (("fork_owner","owner_login") as $k | select((.[$k] | type) == "string" and .[$k] != "" and (.[$k] | test("^[A-Za-z0-9][A-Za-z0-9-]*$") | not)) | "\($k) must be a GitHub login"),
       (select((.author_login | type) == "string" and .author_login != "" and (.author_login | test("^[A-Za-z0-9][A-Za-z0-9-]*\\[bot\\]$") | not)) | "author_login must be an App login that ends in [bot]"),
-      (select((.author_login | type) == "string" and .author_login != "") | (.author_login | ascii_downcase) as $a | select(any(id_list("bot_logins")[]; ascii_downcase == $a)) | "author_login must not be in bot_logins");
+      (select((.author_login | type) == "string" and .author_login != "") | (.author_login | ascii_downcase) as $a | select(any(id_list("bot_logins")[]; ascii_downcase == $a)) | "author_login must not be in bot_logins"),
+      (select((.author_login | type) == "string" and (.owner_login | type) == "string" and .owner_login != "" and (.author_login | ascii_downcase) == ((.owner_login | ascii_downcase) + "[bot]")) | "the author App must not have the name of owner_login");
   def identity_read:
     ([.[] | [identity_errors][0] // empty][0]) as $e
     | (map(. as $o | id_keys | map($o[.] // "")) | unique) as $u
@@ -62,7 +63,7 @@ id_safe_dir() {
   u=$(id -u) && d=$(CDPATH="" cd -P -- "$1" 2>/dev/null && pwd -P) && [ -n "$d" ] || { ID_ERROR="can't open the folder $1"; return 1; }
   case "$d" in *[[:cntrl:]]*) ID_ERROR="a control character in the path of the folder $1"; return 1 ;; esac
   # The hint for a folder of yours; one of somebody else's isn't yours to change.
-  hint() { fix=""; [ ! -O "$1" ] || fix=" (fix: chmod go-w \"$1\")"; }
+  hint() { fix=""; [ ! -O "$1" ] || fix=" (fix: chmod go-w $(printf %q "$1"))"; }
   # A find that fails or complains counts as a hit.
   if [ "${2:-}" != above ]; then
     o=$(find "$d" -prune \( ! -user "$u" -o -perm -020 -o -perm -002 \) -print 2>&1) && [ -z "$o" ] \

@@ -22,6 +22,10 @@
 # `pull_request` trigger in the `on` part of one. One whose filters leave this pull request out counts too, so in a
 # repo where every such workflow has filters, a pull request can lack a run for good: that shows as exit 2.
 #
+# A run belongs to the pull request when it is on its head commit and names its fork and its branch. Limits: two pull
+# requests from one branch to different bases can't be told apart, and right after a push GitHub may not list every run
+# yet, so `check` can pass on the ones it lists.
+#
 # Exit codes: 0 done; 1 usage, a refusal or a failed call; 2 no run appeared (approve), or not done yet (check);
 # 3 no run, because of a conflict. PR_FORK_RUNS_WAIT and PR_FORK_RUNS_POLL (seconds) change the timings, for tests.
 
@@ -62,7 +66,7 @@ repo=$found
 # shellcheck disable=SC2154
 fork=$(lower "$ID_fork_owner/${repo#*/}") author=$(lower "$ID_author_login")
 
-# read_pr: sets head, conflict (true, false or unknown) and merge (the test merge's SHA, or empty); refuses any other PR.
+# read_pr: sets head, branch, conflict (true, false or unknown) and merge (the test merge's SHA, or empty); refuses any other PR.
 read_pr() {
   local pr why
   pr=$(gh api "repos/$repo/pulls/$num") || die "can't read $repo#$num"
@@ -76,23 +80,24 @@ read_pr() {
   [ -z "$why" ] || die "refused, $repo#$num: $why"
   head=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
   [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
+  branch=$(printf '%s' "$pr" | jq -r '.head.ref // ""'); [ -n "$branch" ] || die "can't read the branch of $repo#$num"
   conflict=$(printf '%s' "$pr" | jq -r 'if .mergeable == false then "true" elif .mergeable == true then "false" else "unknown" end')
   merge=$(printf '%s' "$pr" | jq -r '.merge_commit_sha // ""')
   [ "$conflict" != false ] || [[ $merge =~ ^[0-9a-f]{40}$ ]] || die "can't read the test merge of $repo#$num"
 }
-# read_runs: the runs on that head that come from the fork, into runs: [{id, event, name, waits, open}]. The same commit
-# can be on somebody else's pull request too: its runs name another repository. A list that isn't complete, or a run that
-# names none, is a failed read, never a run less.
+# read_runs: the runs on that head from the fork's branch, into runs: [{id, event, name, waits, open}]. The same commit can
+# be on another pull request too, somebody else's or an earlier one from another branch: its runs name that. A list that
+# isn't complete, or a run that names no repository or branch, is a failed read, never a run less.
 read_runs() {
   local all nameless
   all=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&per_page=100") || die "can't list the runs on ${head:0:7}"
-  nameless=$(printf '%s' "$all" | jq -r '.workflow_runs[]? | select((.head_repository.full_name? | type) != "string") | .id | select(type == "number")' 2>/dev/null | tr '\n' ' ')
-  [ -z "$nameless" ] || die "can't list the runs on ${head:0:7}: GitHub doesn't say which repository these come from: ${nameless% }"
-  runs=$(printf '%s' "$all" | jq -sce --arg f "$fork" --arg h "$head" '
+  nameless=$(printf '%s' "$all" | jq -r '.workflow_runs[]? | select((.head_repository.full_name? | type) != "string" or (.head_branch | type) != "string") | .id | select(type == "number")' 2>/dev/null | tr '\n' ' ')
+  [ -z "$nameless" ] || die "can't list the runs on ${head:0:7}: GitHub doesn't say which repository and branch these come from: ${nameless% }"
+  runs=$(printf '%s' "$all" | jq -sce --arg f "$fork" --arg h "$head" --arg b "$branch" '
     if length > 0 and all(.[]; (.total_count | type) == "number" and (.workflow_runs | type) == "array"
         and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string" and (.head_repository.full_name | type) == "string"))
       and ([.[].workflow_runs[].id] | unique | length) >= .[-1].total_count
-    then [.[].workflow_runs[] | select(.head_sha == $h and ((.head_repository.full_name // "") | ascii_downcase) == $f)
+    then [.[].workflow_runs[] | select(.head_sha == $h and ((.head_repository.full_name // "") | ascii_downcase) == $f and .head_branch == $b)
       | {id, event, name: ((.name // "") | tostring | gsub("[^A-Za-z0-9 ._/-]"; "?") | .[:60]),
          waits: (.status == "action_required" or .conclusion == "action_required"), open: (.status != "completed")}] | unique_by(.id)
     else error("shape") end' 2>/dev/null) || die "can't list the runs on ${head:0:7}"
@@ -100,9 +105,9 @@ read_runs() {
 some() { printf '%s' "$runs" | jq -e "$1" >/dev/null; }
 no_run() { ! some 'any(.[]; .event == "pull_request")'; }
 # has_workflow: true when a workflow file of the test merge has a pull_request trigger. One whose `on` part isn't found
-# counts as one that has.
+# counts as one that has, and so does one that can't be read for sure without a YAML parser.
 has_workflow() {
-  local out files p text on
+  local out files p text raw on
   if ! out=$(gh api "repos/$repo/contents/.github/workflows?ref=$merge" 2>/dev/null); then
     # A repo without the folder answers 404, and so does a commit that can't be read.
     [ "$(printf '%s' "$out" | jq -r '.status? // "" | tostring' 2>/dev/null)" = 404 ] && gh api "repos/$repo/commits/$merge" >/dev/null 2>&1 && return 1
@@ -114,9 +119,14 @@ has_workflow() {
     [ -n "$p" ] || continue
     [[ $p =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] || return 0   # a name that isn't put into a request
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
-    on=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/^#.*//; s/[[:space:]]#.*//' \
+    raw=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/^[[:space:]]*#.*//' \
       | awk '/^["\047]?(on|true)["\047]?[[:space:]]*:/ {on = 1; print; next} on && /^[^[:space:]-]/ {exit} on')
-    [ -n "$on" ] || return 0
+    [ -n "$raw" ] || return 0
+    on=$(sed 's/[[:space:]]#.*//' <<< "$raw")
+    # Unclear: a backslash, a # on a line with a quote, a quote that isn't closed on its line, or brackets that don't
+    # balance (a list that goes on in the first column was cut off).
+    awk -v q="'" '/\\/ {u = 1} /#/ && (/"/ || index($0, q)) {u = 1} {l = $0; if (gsub(/"/, "", l) % 2 || gsub(q, "", l) % 2) u = 1} END {exit !u}' <<< "$raw" && return 0
+    [ "$(tr -cd '[{' <<< "$on" | wc -c)" -eq "$(tr -cd ']}' <<< "$on" | wc -c)" ] || return 0
     # A YAML alias (*name) stands for text from elsewhere in the file: it counts as having one.
     grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|(^|[[:space:],[{])\*[A-Za-z0-9_]' <<< "$on" && return 0
   done <<< "$files"
@@ -138,6 +148,8 @@ if [ "$cmd" = check ]; then
     esac
     if has_workflow; then echo "not done: $repo#$num @ $head has no run yet"; exit 2; fi
   fi
+  first=$head; read_pr
+  [ "$head" = "$first" ] || { echo "not done: the head of $repo#$num moved from ${first:0:7} to ${head:0:7} meanwhile"; exit 2; }
   echo "done: $(printf '%s' "$runs" | jq length) runs on $repo#$num @ $head have ended"
   exit 0
 fi

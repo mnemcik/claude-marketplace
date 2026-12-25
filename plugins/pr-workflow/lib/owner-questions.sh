@@ -15,6 +15,7 @@ who_check() {
   [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*\[bot\]$ ]] || die "--author must be an App's login, which ends in [bot]"
   [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || die "--owner must be a GitHub login"
   author_l=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]'); owner_l=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  [ "$author_l" != "${owner_l}[bot]" ] || die "the App of --author must not have the name of --owner"   # GraphQL calls both the same
 }
 
 # jq definitions. An entry is {kind: body|comment|review|review-comment, url, body, login, bot, created, edited}, and

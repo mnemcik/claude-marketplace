@@ -294,6 +294,9 @@ ask "Question for the owner: a?"; comment 1 30 "$(printf 'Yes.\n\nAnswers: %s\nP
 ask "Question for the owner: a?" au-app User; open_q "$A" no "a person with the App's name"
 ask "Question for the owner (intake): a?"; open_q "$A" no "the App in the intake's form"
 ask "Question for the owner: a?"; run --author ""; hasnt "id: an empty --author" "issuecomment-$CID"
+# An App with the owner's own name is never the owner.
+ask "Question for the owner: a?" owner Bot; open_q "" no "a question by an App with the owner's name"
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 1; answer 1 30 "$Q"; app 1 owner; open_q "" yes "one answered by an App with the owner's name"
 # The pull request comes from the fork, and its head-ready line, status comment and records are the App's.
 forkpr() { reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; edit 7 '.author = {login: "au-app", __typename: "Bot"}'
   jq -c --arg t "${1:-Bot}" '.data.repository.pullRequests.nodes[0] |= (.isCrossRepository = true | .author = {login: "au-app", __typename: $t})' "$FIX/branch_r_b" > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; }

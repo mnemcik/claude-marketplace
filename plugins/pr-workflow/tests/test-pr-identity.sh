@@ -143,7 +143,7 @@ part_settings() {
     user "$(with ".$k += \"\\n\"")"; run check; t "$k with a newline" 1 "$k must be a string without control characters"
   done
   for v in '.author_login = "au-app"=ends in [bot]' '.author_app_client_id = "a b"=may hold only' '.push_app_key_file = "k.pem"=must be an absolute path' '.fork_owner = "a/b"=must be a GitHub login' \
-           '.bot_logins = "x, AU-APP[bot]"=must not be in bot_logins' '.fork_owner = "O"=must be another account' '.intake_repos = "p/r3"=under one account' '.intake_repos = "o/r3/x"=has a bad entry' '.author_repos = "" | .intake_repos = ""=are empty'; do
+           '.bot_logins = "x, AU-APP[bot]"=must not be in bot_logins' '.owner_login = "Au-App"=must not have the name of owner_login' '.fork_owner = "O"=must be another account' '.intake_repos = "p/r3"=under one account' '.intake_repos = "o/r3/x"=has a bad entry' '.author_repos = "" | .intake_repos = ""=are empty'; do
     user "$(with "${v%=*}")"; run check; t "$v" 1 "${v##*=}"
   done
   jq -nc --argjson o "$S" '{pluginConfigs: {"pr-workflow@m": {options: $o}, "pr-workflow@n": {options: ($o + {owner_login:"you"})}}}' > "$tmp/cfg/settings.json"; run check; t "two entries that differ" 1 "entries differ"
@@ -294,7 +294,7 @@ part_names() {
   mkdir "$tmp/safe"; for s in "$tmp/safe/none/../../open/up" "$tmp/safe/a"$'\n'"b"; do XDG_STATE_HOME=$s run run -- "$tmp/probe"; t "a path that leads elsewhere" 1 "a .. or a control character"; done; is "nothing is made for it" "$(ls -A "$tmp/safe" "$tmp/open" | tr '\n' ' ')" "$tmp/open: in  $tmp/safe: "
   chmod 1777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "with the sticky bit" "$rc" 7
   # `check` finds the same, says how to repair it, and makes and changes nothing.
-  chmod 777 "$tmp/open"; mkdir -p "$tmp/new"; XDG_STATE_HOME="$tmp/open/in" run check; t "check: others can write above the state folder" 1 "above $tmp/open/in/pr-workflow/identity, isn't yours or root's, or group or others can write to it (fix: chmod go-w \"$tmp/open\")"; has "check: the verdict" "$out" "isn't set up as agreed"
+  chmod 777 "$tmp/open"; mkdir -p "$tmp/new"; XDG_STATE_HOME="$tmp/open/in" run check; t "check: others can write above the state folder" 1 "above $tmp/open/in/pr-workflow/identity, isn't yours or root's, or group or others can write to it (fix: chmod go-w $(printf %q "$tmp/open"))"; has "check: the verdict" "$out" "isn't set up as agreed"
   XDG_STATE_HOME="$tmp/new" run check; t "check: no state folder yet" 0 "ok: "; is "check makes none" "$(ls -A "$tmp/new")" ""
   mkdir -p "$tmp/new/pr-workflow"; : > "$tmp/new/pr-workflow/identity"; XDG_STATE_HOME="$tmp/new" run check; t "check: a file in its place" 1 "it isn't a folder of yours"
   rm "$tmp/new/pr-workflow/identity"; ln -s "$tmp/open" "$tmp/new/pr-workflow/identity"; XDG_STATE_HOME="$tmp/new" run check; t "check: a link in its place" 1 "it isn't a folder of yours"

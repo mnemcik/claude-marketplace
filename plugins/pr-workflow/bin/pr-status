@@ -140,12 +140,12 @@ q_fields='
 # shellcheck disable=SC2016
 q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owner:$o,name:$r){issueOrPullRequest(number:$n){__typename
   ... on Issue{url body state createdAt closedAt lastEditedAt author{login __typename} labels(first:100){nodes{name}}
-    timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login}} ... on ReopenedEvent{createdAt actor{login}}}}
+    timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login __typename}} ... on ReopenedEvent{createdAt actor{login __typename}}}}
     closedByPullRequestsReferences(first:50,includeClosedPrs:true){pageInfo{hasNextPage} nodes{url}}
     refs:timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{source{... on PullRequest{url author{login __typename}}}}}}
     comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{...C}}}
   ... on PullRequest{url body state createdAt closedAt mergedAt lastEditedAt isDraft headRefOid mergeStateStatus author{login __typename} labels(first:100){nodes{name}}
-    timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login}} ... on ReopenedEvent{createdAt actor{login}}}}
+    timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login __typename}} ... on ReopenedEvent{createdAt actor{login __typename}}}}
     closingIssuesReferences(first:100){pageInfo{hasNextPage} nodes{state closedAt}}
     commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename
       ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}}
@@ -153,10 +153,12 @@ q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owne
     reviews(first:50,after:$v){pageInfo{hasNextPage endCursor} nodes{...R}}}}}}'"$q_fields"
 # The author App ($author, "" for none). GraphQL names it without the [bot], and a person could register that name: it is
 # the App only where GitHub also says Bot.
-j_app='def app: $author != "" and .__typename == "Bot" and ((.login // "") | ascii_downcase) + "[bot]" == ($author | ascii_downcase);'
+j_app='def name: if .login == null then null elif .__typename == "Bot" then .login + "[bot]" else .login end;
+  def app: $author != "" and .__typename == "Bot" and ((.login // "") | ascii_downcase) + "[bot]" == ($author | ascii_downcase);'
+# A login as REST gives it, so that an App with the owner's name is never taken for the owner: `name`, in the same text.
 # One page to an item's facts. The entries of further pages are appended.
 j_item="$j_app"'
-  def who: {login: (.author.login // null), bot: (.author.__typename == "Bot"), by_author: ((.author // {}) | app)};
+  def who: {login: ((.author // {}) | name), bot: (.author.__typename == "Bot"), by_author: ((.author // {}) | app)};
   def whole: if (.url | type) == "string" then . else error("shape") end;
   def entry($k; $at): whole | if ($at | type) == "string" and (.body | type) == "string" then . else error("shape") end | {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
   def pages: (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean";
@@ -166,9 +168,9 @@ j_item="$j_app"'
   | (.commits.nodes[0].commit) as $k
   | {url, is_pr: (.__typename == "PullRequest"), state, body: (.body // ""), created: .createdAt, closed: .closedAt, edited: .lastEditedAt,
      labels: [.labels.nodes[].name | if type == "string" then . else error("shape") end],
-     events: [.timelineItems.nodes[] | select(.createdAt != null) | {type: (if has("label") then "labeled" else "reopened" end), label: (.label.name // ""), login: (.actor.login // null), at: .createdAt}],
+     events: [.timelineItems.nodes[] | select(.createdAt != null) | {type: (if has("label") then "labeled" else "reopened" end), label: (.label.name // ""), login: ((.actor // {}) | name), at: .createdAt}],
      closing: [(.closingIssuesReferences.nodes // [])[] | if (.state | type) == "string" then . else error("shape") end | {state, closed: .closedAt}],
-     prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and (.author.login == $owner or ((.author // {}) | app))) | .url] | unique),
+     prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and ((.author // {}) | name == $owner or app)) | .url] | unique),
      draft: .isDraft, head: .headRefOid, merge: .mergeStateStatus, merged: .mergedAt, last_commit: $k.committedDate,
      checks: [($k.statusCheckRollup.contexts.nodes // [])[] | if .__typename == "CheckRun"
        then {name, workflow: (.checkSuite.workflowRun.workflow.name // ""), at: .startedAt, state: (if .status == "COMPLETED" then .conclusion else .status end)}
@@ -240,7 +242,7 @@ q_branch='query($o:String!,$r:String!,$b:String!,$endCursor:String){repository(o
 fetch_branch() { # REPO BRANCH FILE
   local out
   out=$(gh api graphql --paginate -f query="$q_branch" -f o="${1%%/*}" -f r="${1#*/}" -f b="$2" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg owner "$owner" --arg author "$author" \
-      "$j_app"'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" and (.isCrossRepository | type) == "boolean" then . else error("shape") end | select((.isCrossRepository == false and .author.login == $owner) or ((.author // {}) | app)) | {url, state, created: .createdAt}]' 2>/dev/null) \
+      "$j_app"'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" and (.isCrossRepository | type) == "boolean" then . else error("shape") end | select((.isCrossRepository == false and ((.author // {}) | name) == $owner) or ((.author // {}) | app)) | {url, state, created: .createdAt}]' 2>/dev/null) \
     && [ -n "$out" ] || { failed "$1, the pull request of branch $(printf '%s' "$2" | tr -c 'A-Za-z0-9._/-' '?')" "GitHub didn't answer"; return; }
   printf '%s\n' "$out" > "$3"
 }

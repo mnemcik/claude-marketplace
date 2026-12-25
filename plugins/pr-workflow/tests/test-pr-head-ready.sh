@@ -305,7 +305,7 @@ setup; viewer 'au-app[bot]'; add_review 7 me User APPROVED "The session approves
 run post o/r 5 --ack 7 "${who[@]}" "$tmp/body.md"; expect "and takes one" 0 "posted: "
 for u in someone 'pu-app[bot]' au-app; do setup; viewer "$u"; run post o/r 5 "${who[@]}" "$tmp/body.md"; expect "gh works as $u" 1 "gh works as $u here"; not_posted "as $u"; done
 setup; run post o/r 5 "${who[@]}" "$tmp/body.md"; expect "no viewer" 1 "can't read the authenticated login"; not_posted "no viewer"
-for a in "--author au-app[bot]" "--owner me" "--author au-app --owner me" "--author x[bot] --owner me[bot]" "--author"; do setup; run check o/r 5 $a; expect "bad: $a" 1 "--"; done
+for a in "--author au-app[bot]" "--owner me" "--author au-app --owner me" "--author x[bot] --owner me[bot]" "--author Me[bot] --owner me" "--author"; do setup; run check o/r 5 $a; expect "bad: $a" 1 "--"; done
 
 echo "pr-head-ready: $pass passed, $fail failed"
 [ "$fail" = 0 ]

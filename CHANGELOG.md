@@ -264,6 +264,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 - **Added:** `pr-owner-post trusted` says whether only you touched a comment of yours: it fails when another account edited it last or deleted a comment on the item after it. It prints the text it checked. The roles run it before they act on what you wrote, when the identity is configured.
 - **Added:** `--author` and `--owner` for `pr-head-ready` and `pr-owner-post`, and `--author` for `pr-status`, so that they count the author App's posts as an author's. Without them nothing changes, except that `pr-owner-post post` now refuses under any App.
 - **Changed:** `pr-identity check` also fails when the state folder can't be used, and names the command that repairs a folder others can write to. Before, only the author's start found it.
+- **Changed:** `pr-head-ready` needs the plugin's `lib/` folder next to its `bin/`, as `pr-owner-post` and `pr-status` do: a copy of the script alone no longer runs.
 - **Changed:** `pr-status` counts unpushed commits against the branch a clone pushes to, when that is another remote than the one it fetches from.
 - **Fixed:** the text of 0.25.0 said that nothing changes while the settings are empty. One thing does: an author's start command names the settings that `pr-session` read.
 

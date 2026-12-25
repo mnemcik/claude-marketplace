@@ -238,7 +238,9 @@ GitHub starts no workflow run after an author session's push to a fork until som
 
 Right after a push there may be no run yet: in a repo with a workflow for pull requests, `approve` waits up to two minutes for one and fails (exit 2) when none appears. `check` exits 0 once no run on the head waits or is still going and, in such a repo, there is one; it doesn't say that the runs passed. Exit 3 from either: there is no run because the pull request has a conflict with its base, and GitHub starts none until the author merges the base.
 
-**Limit:** a workflow counts when its `on` part names `pull_request`. In a repo where every such workflow has filters (`branches`, `paths`), a pull request they leave out never gets a run, so both commands keep exiting 2 for it.
+A run belongs to the pull request when it is on its head commit and names its fork and its branch.
+
+**Limits:** two pull requests from one branch to different bases can't be told apart. Right after a push GitHub may not list all of its runs yet, and `check` goes by the ones it lists. A workflow counts when its `on` part names `pull_request`, or can't be read for sure. In a repo where every such workflow has filters (`branches`, `paths`), a pull request they leave out never gets a run, so both commands keep exiting 2 for it.
 
 ### pr-usage
 
@@ -304,7 +306,7 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 
 The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, and the Apps' client IDs and key paths), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
 
-In a permission mode that checks each action (auto mode), three of the intake's steps can need your own authorisation, which the plugin never adds: setting the gate (`pr-gate post`; its allow rule is below), resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. For the two CodeRabbit steps the choices are, from narrowest:
+In a permission mode that checks each action (auto mode), these of the intake's steps can need your own authorisation, which the plugin never adds (with an author identity also the two in "Setting it up", step 7): setting the gate (`pr-gate post`; its allow rule is below), resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. For the two CodeRabbit steps the choices are, from narrowest:
 - a line in the intake workspace's `CLAUDE.md` stating the standing rule (project-scoped; whether the auto-mode check accepts it as enough for these actions isn't documented, so check it);
 - an entry in `autoMode.allow` in your user settings, scoped to the intake repos and to CodeRabbit's reviews and threads (see Claude Code's auto-mode docs);
 - a `permissions.allow` rule for the dismissal endpoint (it matches any reviewer's review, so it is the widest).
