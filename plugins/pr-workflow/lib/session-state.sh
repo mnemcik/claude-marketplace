@@ -12,12 +12,11 @@ PAT_IDLE='⏵⏵|⏸ |\? for shortcuts'
 PAT_PUSH='Permission denied \(publickey\)|agent refused operation'
 # The timer line Claude Code closes each message of a session with, and the bullet a message starts with. Below the
 # timer it can draw a recap and notices, which are not the session's words.
-# Both stand at the very left; what a message quotes is indented. The bullet differs between systems.
+# The timer and the recap stand at the very left; what a message quotes is indented. The bullet differs between systems.
 PAT_TIMER='^(✻|✽|✶|✳|✢) .* for [0-9]'
 PAT_MESSAGE='^[[:space:]]*(⏺|●)'
 PAT_RECAP='^※ '
-PAT_NUMBERED='^[[:space:]│]*(❯ )?[0-9]+\. '
-PAT_CLAUDE='^(claude|node|[0-9]+\.[0-9]+\.[0-9]+.*)$'
+PAT_CLAUDE='^(claude|node|[0-9]+[.][0-9]+[.][0-9]+.*)$'
 PAT_SHELL='^-?(ba|z|da|fi)?sh$'
 
 file_time() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
@@ -26,6 +25,18 @@ file_time() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
 start_field() {
   awk -v k="$2: " '/^Load the `pr-workflow:pr-[a-z]+` skill and follow it\.$/ {on=1; v=""; next}
     on && index($0, k) == 1 {v = substr($0, length(k) + 1)} END {print v}' "$1"
+}
+
+# start_unread PROMPTS WINDOW: true when a first message of that window name is there but can't be read.
+start_unread() {
+  local d
+  case "$2" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  for d in "$1/$2".??????; do
+    [ -d "$d" ] || continue
+    [ -x "$d" ] || return 0
+    [ ! -e "$d/prompt.md" ] || [ -r "$d/prompt.md" ] || return 0
+  done
+  return 1
 }
 
 # start_file PROMPTS WINDOW: the newest first message of that exact window name, or nothing.
@@ -47,12 +58,12 @@ screen_state() {
   text=$(grep -v '^[[:space:]]*$')
   # Below the input box: the status line, Claude Code's own footer, and a list of agents under it.
   below=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '$0 ~ p {b=""; on=1; next} on {b = b $0 "\n"} END {printf "%s", b}')
-  # In a dialog the lowest `❯` stands on a choice, not in an input box. The choices can quote any text, so the footer is
-  # what stands below the last of them; when it says something else than a dialog's footer does, the screen isn't clear.
+  # In a dialog the lowest `❯` stands on a choice, not in an input box. The choices can quote any text, so Claude Code's own
+  # footer is only what stands below a rule under them (an input box ends with one, with a list typed into it too).
   footer=$below
   if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE"; then
-    choice=1; footer=$(awk -v p="$PAT_NUMBERED" '$0 ~ p {b=""; next} {b = b $0 "\n"} END {printf "%s", b}' <<< "$below")
-    if printf '%s\n' "$text" | tail -6 | grep -qiF "$PAT_CANCEL" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; then
+    choice=1; footer=$(awk 'on {print} /^─/ {on=1}' <<< "$below")
+    if grep -qiF "$PAT_CANCEL" <<< "$below" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; then
       if grep -Eq "$PAT_IDLE|$PAT_WORKING" <<< "$footer"; then echo unknown; else echo dialog; fi
       return
     fi
@@ -76,10 +87,10 @@ $([ "$choice" = 1 ] || tail -5 <<< "$text")"; then echo working; return; fi
 pick_pane() { awk -v p="$PAT_CLAUDE" '{all++; one = $0; c = $3; if ($2 != 1 && c ~ p) {n++; hit = $0}} END {if (all == 1) print one; else if (n == 1) print hit}'; }
 
 # dialog_sum: a checksum of the whole screen a dialog is on, so that the next one in the same window counts as new. What runs
-# on while it is open doesn't change it: spinner lines, a countdown ("in 1:24"), a running time in brackets, a token count.
+# on while it is open doesn't change it: spinner lines, the countdown ("blocked in 1:24"), a running time in brackets or in a list of agents, a token count.
 dialog_sum() {
-  grep -v '^[[:space:]]*$' | grep -Ev '^[[:space:]]*(✻|✽|✶|✳|✢|·|\*) .*(…|\.\.\.)' \
-    | sed -E 's/ in [0-9]+:[0-9][0-9]([^0-9:]|$)/ in \1/g; s/\(([0-9]+h )?([0-9]+m )?[0-9]+s( · [^)]*)?\)//g; s/(↑|↓) [0-9.]+k? tokens//g' | cksum | tr ' ' '-'
+  grep -v '^[[:space:]]*$' | grep -Ev '^(✻|✽|✶|✳|✢|·|\*) .*(…|\.\.\.)' \
+    | sed -E 's/blocked in [0-9]+:[0-9][0-9]([^0-9:]|$)/blocked in \1/g; /^ *(◯|⏺|●) /s/([0-9]+h )?([0-9]+m )?[0-9]+s( |$)//g; s/\(([0-9]+h )?([0-9]+m )?[0-9]+s( · [^)]*)?\)//g; s/(↑|↓) [0-9.]+k? tokens//g' | cksum | tr ' ' '-'
 }
 
 # repo_of DIR: owner/repo of the folder's origin on GitHub, or nothing.

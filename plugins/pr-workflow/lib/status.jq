@@ -17,6 +17,8 @@ def lc: ascii_downcase;
 | def key: lc | sub("/(issues|pull)/(?<n>[0-9]+)$"; "/n/\(.n)");
   ($F.items | map({key: (.url | key), value: .}) | from_entries) as $items
 | def item($u): if $u == null then null else $items[$u | key] end;
+  # A session's item and every PR of its branches, as keys.
+  def its: [([.item, .pr] + (.prs // []))[] | select(. != null) | key];
   # When an item counts as closed since, or null while its questions count. An open one never is. A merged or closed PR goes
   # by the issues it implements, $by (those of its sessions) and the ones it closes; with none known, its questions count.
   def closed_at($it; $by):
@@ -87,7 +89,7 @@ def lc: ascii_downcase;
       end
     | . as $g
     | ([$needs[] | select((.window != null and .window == $s.window)
-         or (.window == null and .item != null and ((.item | key) == ($s.item // "" | key) or ($s.pr != null and (.item | key) == ($s.pr | key)))))]) as $mine
+         or (.window == null and .item != null and ((.item | key) as $k | any($s | its[]; . == $k))))]) as $mine
     | ([$mine[] | select(.kind == "question")] | length > 0) as $asked
     | (if $s.gone then (if $g.unread then ["⚠️", "couldn't be read"] else ["⚠️", "closed before its work was finished"] end)
        elif any($mine[]; .kind == "dialog") then ["🔴", "waits for you at a prompt in its window"]
@@ -111,7 +113,7 @@ def lc: ascii_downcase;
   # --- what waits on the owner --------------------------------------------------------------------------------------
   # The issues each PR of a session's branches implements: every one of them, not only the session's current PR.
   (reduce ($F.sessions[] | .item as $i | select($i != null) | ([.pr] + (.prs // []))[] | select(. != null) | {k: key, i: $i}) as $x ({}; .[$x.k] += [$x.i])) as $by
-  | ($F.sessions | map(select(.gone | not) | [.item, .pr][] | select(. != null) | key)) as $live
+  | ($F.sessions | map(select(.gone | not) | its[])) as $live
   | [ ($F.sessions[] | select(.gone | not) | . as $s
         | (select(.session == "dialog") | {kind: "dialog", key: "dialog:\($s.window)", window: $s.window, screen: $s.screen}),
           (select(.push and .session != "working") | {kind: "push", key: "push:\($s.window)", window: $s.window})),

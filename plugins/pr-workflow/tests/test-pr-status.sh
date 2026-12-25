@@ -17,12 +17,12 @@ mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'E'
 #!/bin/bash
 [ "$1" = api ] || exit 1; shift
-o="" r="" n="" b="" c="" v="" path=""
+o="" r="" n="" b="" c="" v="" path="" all=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -f|-F) case "$2" in o=*) o=${2#o=} ;; r=*) r=${2#r=} ;; n=*) n=${2#n=} ;; b=*) b=${2#b=} ;; c=*) c=${2#c=} ;; v=*) v=${2#v=} ;; esac; shift 2 ;;
     --jq) shift 2 ;;
-    --paginate) shift ;;
+    --paginate) all=1; shift ;;
     *) path=$1; shift ;;
   esac
 done
@@ -31,7 +31,8 @@ out() { if [ -f "$1.fail" ]; then exit 1; elif [ -f "$1" ]; then cat "$1"; elif 
 case "$path" in
   user) echo owner ;;
   graphql)
-    if [ -n "$b" ]; then out "$FIX/branch_${r}_$b" '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}'
+    if [ -n "$b" ] && [ -z "$all" ] && [ -f "$FIX/branch_${r}_$b" ]; then jq -s '.[0]' "$FIX/branch_${r}_$b"   # one page
+    elif [ -n "$b" ]; then out "$FIX/branch_${r}_$b" '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}'
     elif [ -n "$c" ]; then out "$FIX/item_${r}_$n.$c"
     elif [ -f "$FIX/item_${r}_$n.once" ]; then cat "$FIX/item_${r}_$n.once"; rm "$FIX/item_${r}_$n.once"
     else out "$FIX/item_${r}_$n"; [ ! -f "$FIX/slow" ] || sleep 3; fi ;;
@@ -268,6 +269,7 @@ reset; intake; pr 7 b MERGED; comment 7 40 "Question for the owner: a?"; Q=$LAST
 # An earlier PR of a session's branch goes by the session's issue, whatever it closes itself.
 reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b MERGED "$CLOSES"; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; pr 8 b OPEN
 jq -s '.[0].data.repository.pullRequests.nodes += .[1] | .[0]' "$FIX/branch_r_b" <(jq '[.data.repository.pullRequests.nodes[0] | .url |= sub("8$"; "7") | .state = "MERGED"]' "$FIX/branch_r_b") > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; q "on an earlier merged PR of an open issue" yes
+run; is_row "c8 a question on an earlier PR" a-one 🔴 "pull request: waits for your answer"
 # A long body still counts.
 reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): Triage Switch-over"; Q=$LAST; label needs-owner 1; event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; q "a switch-over question in other letters" yes
 # Advisories.
@@ -365,6 +367,8 @@ p 🔴 "waits for your answer" 'comment 7 5 "Question for the owner: x?"'
 # A fork's PR, and another account's, with the same branch name.
 reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; for e in '.isCrossRepository=true' '.author.login="other"'; do jq ".data.repository.pullRequests.nodes[0] |= ($e)" "$FIX/branch_r_b" > "$FIX/x"; cp "$FIX/branch_r_b" "$FIX/keep"; mv "$FIX/x" "$FIX/branch_r_b"
 run; is_row "c8 $e" a-one 🟡 "implementation: $A"; mv "$FIX/keep" "$FIX/branch_r_b"; done
+# The branch's own PR behind a page of a fork's.
+reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; { jq '.data.repository.pullRequests.nodes[0].isCrossRepository=true' "$FIX/branch_r_b"; cat "$FIX/branch_r_b"; } > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; run; is_row "c8 second page" a-one 🟡 "pull request: $I"
 # The agreement moves a spec-implementation on; an older one counts only for a continuing author.
 reset; intake; author a-one 1 spec-implementation prompt 100 b; issue 1 OPEN; comment 1 50 "Question for the owner: proposed agreement."; answer 1 40 "$LAST"; run; is_row s3 a-one 🟡 "implementation: $A"
 comment 1 60 "x"; Q=$(jq -r '.data.repository.issueOrPullRequest.comments.nodes[0].url' "$FIX/item_r_1"); answer 1 5 "$Q" said; run; is_row "s3 a later said" a-one 🟡 "implementation: $A"
@@ -379,11 +383,12 @@ part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
 s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s done-after-recap ended; s done-recap-sign-inside ended; s done-no-timer ended; s done-then-recap-then-more "at prompt"; s done-then-more-no-timer "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
-s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer unknown; s choice-unknown-footer unknown
+s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
 # What runs on while a prompt is open doesn't make it a new one; another command or address does.
 d() { # what, sed edit, same|other
   local a b; a=$(. "$here/lib/session-state.sh"; dialog_sum < "$panes/dialog-busy"); b=$(sed -E "$2" "$panes/dialog-busy" | (. "$here/lib/session-state.sh"; dialog_sum)); [ "$a" = "$b" ] && b=same || b=other; [ "$b" = "$3" ] && ok || no "c9: a prompt with $1 is $b, not $3"; }
 d "another running time" 's/1m 17s/2m 3s/' same; d "another token count" 's/5\.0k/6.1k/' same; d "another spinner line" 's/✽ Working…/✻ Thinking…/' same; d "another countdown" 's/1:24/0:59/' same
+d "an agent's running time" 's/3m 11s/3m 12s/' same; d "another time in the command" 's/10:30/11:45/' other; d "another listed file" 's/rm old/drop all/' other
 d "another port" 's/0\.1:80/0.1:81/' other; d "another command" 's/curl/wget/' other
 # A split window: the pane Claude Code runs in counts, and with none or two of them nothing is claimed.
 reset; intake; author a-one 1 spec dialog; issue 1 OPEN; split a-one prompt zsh; run; is_row "s3 split" a-one 🔴 "spec: waits for you at a prompt in its window"; [ "$(printf '%s\n' "$OUT" | grep -c '| a-one ')" = 1 ] && ok || no "s3: one row for a split window" "$OUT"
@@ -397,6 +402,8 @@ In window a-one: a prompt waits for you there"; has c11 "Couldn't read: window a
 # A long screen, with SIGPIPE ignored as some terminals start programs: nothing but the message is printed.
 sed -n 2p "$panes/push-refused" > "$FIX/pane_2"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do cat "$FIX/pane_2" "$FIX/pane_2" > "$FIX/x"; mv "$FIX/x" "$FIX/pane_2"; done; cat "$panes/working" >> "$FIX/pane_2"
 E=$( (trap '' PIPE; "$ps" --repos o/r --state-dir "$S" 2>&1 >/dev/null) ); [ -z "$E" ] && ok || no "something on stderr" "$E"
+# awk says nothing about the patterns (gawk warns about an escape it doesn't know).
+command -v gawk >/dev/null && { mkdir -p "$tmp/g"; ln -sf "$(command -v gawk)" "$tmp/g/awk"; E=$(PATH="$tmp/g:$PATH" "$ps" --repos o/r --state-dir "$S" 2>&1 >/dev/null); [ -z "$E" ] && ok || no "gawk warns" "$E"; }
 # Commits that aren't pushed, and a refused push. A real repository, never the user's configuration.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 g() { git -C "$tmp/co" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
@@ -406,6 +413,7 @@ sess prompt; is_row c8 a-one 🟡 "spec: at its prompt, its own step is next, br
 g push -u origin b; sess prompt; is_row c8 a-one 🟡 "spec: at its prompt, its own step is next"
 sess push-refused; is_row "s4: nothing waits for the push" a-one 🟡 "spec: at its prompt, its own step is next"
 g commit --allow-empty -m 2; sess working; is_row c8 a-one 🔵 "spec: working"
+reset; intake; author a-one 1 spec push-refused 100 b; issue 1 OPEN; run; has "c11 a refused push" "Couldn't read: window a-one (a push was refused there"; has "c11 a refused push" "## ⚠️ Needs you: unknown"
 sess push-refused; is_row c8 a-one 🔴 "spec: waits for you to unlock the SSH agent, 1 commit not pushed"; has s4 "one step (1 of 1)"; has s4 "In window a-one: its push was refused, unlock the SSH agent"
 }
 
@@ -426,6 +434,10 @@ f 'review 7 5 x; edit 7 ".reviews.nodes[0].comments.pageInfo.hasNextPage=true"' 
 f 'pr 8 zz OPEN; start a-two 100 "role: author" "item: $U/issues/1" "stop: implementation"; window a-two prompt' "window a-two (neither its checkout nor its first message names a branch)" hidden
 f 'echo "take-over: nope" >> "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its take-over line" hidden
 f 'edit 7 ".closingIssuesReferences.pageInfo.hasNextPage=true"' "o/r#7 (more than 100 comments" hidden
+f 'mv "$S/sessions/prompts" "$S/away"' "the start folders (" hidden
+# Root reads everything, so these two only run for another user.
+[ "$(id -u)" = 0 ] || { f 'chmod 000 "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its start folder can't be read)" hidden
+  f 'D=$(ls -d "$S"/sessions/prompts/a-one.*); chmod 000 "$D"' "window a-one (its start folder can't be read)" hidden; chmod 700 "$D"; }
 # A label list of what to check hides no question, and neither do a PR's further linked PRs.
 f 'touch "$FIX/label_r_decision-applied.fail"' "o/r, label decision-applied"; has "c11 a list to check" "✅ Needs you: nothing"
 f 'label decision-applied 1; edit 1 ".refs.pageInfo.hasPreviousPage=true"' "o/r#1 (more linked pull requests"; has "c11 a list to check" "✅ Needs you: nothing"

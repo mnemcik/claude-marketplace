@@ -259,6 +259,7 @@ add_session() {
      {window: $w, item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
 }
+[ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ] || failed "the start folders" "$prompts isn't there or can't be read"
 if [ -n "${TMUX:-}" ]; then
   manual=false
   tses=$(tmux display -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) && [ -n "$tses" ] \
@@ -267,6 +268,7 @@ if [ -n "${TMUX:-}" ]; then
   if [ "$seen_tmux" = 1 ]; then
     while IFS=$'\t' read -r wid name; do
       [ -n "$wid" ] && [ "$wid" != "$self" ] || continue
+      ! start_unread "$prompts" "$name" || failed "window $(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?')" "its start folder can't be read"
       f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
       if [ -n "$f" ] && [ "$(start_field "$f" profile)" != "$profile" ]; then continue; fi
       case "$role" in
@@ -278,7 +280,13 @@ if [ -n "${TMUX:-}" ]; then
           if [ "$role" = intake ]; then jq -nc --arg w "$name" --arg s "$st" --arg scr "$scr" '{window: $w, session: $s, screen: $scr}' >> "$T/intakes"; continue; fi
           add_session "$f" "$name" "$st" false "$scr"
           # A refused push matters only while commits wait for it.
-          if grep -Eq "$PAT_PUSH" <<< "$text" && tail -1 "$T/sessions" | jq -e '.unpushed != null and .unpushed != "0"' >/dev/null; then push=true; fi
+          if grep -Eq "$PAT_PUSH" <<< "$text"; then
+            case "$(tail -1 "$T/sessions" | jq -r '.unpushed // ""')" in
+              0) ;;
+              '') [ "$st" = working ] || failed "window $name" "a push was refused there, and it isn't clear whether commits still wait for it" ;;
+              *) push=true ;;
+            esac
+          fi
           [ "$push" = false ] || { sed '$d' "$T/sessions" > "$T/s2"; tail -1 "$T/sessions" | jq -c '.push = true' >> "$T/s2"; mv "$T/s2" "$T/sessions"; } ;;
         orchestrator) ;;
         *) printf '%s\n' "$name" >> "$T/others" ;;
