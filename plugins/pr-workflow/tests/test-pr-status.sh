@@ -46,7 +46,7 @@ cat > "$tmp/bin/tmux" <<'E'
 #!/bin/bash
 [ ! -f "$FIX/tmux.fail" ] || exit 1
 case "$1" in
-  display) case "$*" in *session_id*) echo '$1' ;; *window_id*) echo '@0' ;; esac ;;
+  display) case "$*" in *session_id*) echo '$1' ;; *window_id*) echo '@0' ;; *pid*) cat "$FIX/server" 2>/dev/null || echo 100 ;; esac ;;
   list-panes) cat "$FIX/windows" ;;
   capture-pane) shift; while [ $# -gt 0 ]; do [ "$1" = -t ] && cat "$FIX/pane_${2#%}"; shift; done ;;
 esac
@@ -444,6 +444,10 @@ rm -r "$S"; run; has "c11 a wrong --state-dir" "Couldn't read: the start folders
 # A window that got another name is still open; once closed, it is closed.
 reset; intake; author a-one 1 spec dialog; issue 1 OPEN; rec; sed -i.bak 's/	a-one$/	my-note/' "$FIX/windows"; rec; is_row "c7 renamed" a-one ⚠️ "spec: couldn't be read"; has "c7 renamed" "## ⚠️ Needs you: unknown"; hasnt "c7 renamed" "closed before"
 close my-note; rec; is_row "c7 renamed, then closed" a-one ⚠️ "spec: closed before its work was finished"
+# After a restart of tmux the same id is another window.
+reset; intake; author a-one 1 spec prompt; issue 1 OPEN; rec; echo 200 > "$FIX/server"; sed -i.bak 's/	a-one$/	my-note/' "$FIX/windows"; rec; is_row "c7 a new server" a-one ⚠️ "spec: closed before its work was finished"; hasnt "c7 a new server" "Couldn't read"
+# Renamed to a name that has a start folder of its own.
+reset; intake; author a-one 1 spec dialog; issue 1 OPEN; issue 2 OPEN; start a-two 900 "role: author" "item: $U/issues/2" "stop: spec"; rec; sed -i.bak 's/	a-one$/	a-two/' "$FIX/windows"; rec; hasnt "c7 renamed to a known name" "closed before"; is_row "c7 renamed to a known name" a-one ⚠️ "spec: couldn't be read"
 # Without tmux, an old folder without a first message is history; a new one isn't.
 reset; mkdir "$S/sessions/prompts/a-old.zzzzzz"; touch_at "$S/sessions/prompts/a-old.zzzzzz" 90000; ( unset TMUX TMUX_PANE; run; hasnt "c11 an old empty folder" "Couldn't read"; touch "$S/sessions/prompts/a-old.zzzzzz"; run; has "c11 a new empty folder" "Couldn't read: window a-old ("; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
 f 'edit 1 ".comments.nodes=[null]"' "o/r#1 (GitHub didn't answer)" hidden

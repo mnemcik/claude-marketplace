@@ -240,7 +240,7 @@ done
 if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
 
 # --- the sessions -----------------------------------------------------------------------------------------------------
-wid=""; prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
+wid="" server=""; prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
 iso() { jq -nr --argjson t "$1" '$t | todate'; }
 : > "$T/sessions"; : > "$T/others"; : > "$T/intakes"; manual=true seen_tmux=0
 # add_session FILE WINDOW STATE PUSH DIALOG: an author's row facts from its first message.
@@ -257,7 +257,7 @@ add_session() {
   # With no branch at all, the PR can't be found.
   [ -n "$br" ] || case "$(start_field "$f" checkout)/$(start_field "$f" stop)" in /analysis|/spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" ;; esac
   jq -nc --arg w "$2" --arg item "$item" --arg stop "$(start_field "$f" stop)" --arg cont "$(start_field "$f" continue)" --arg start "$(iso "$(file_time "$f")")" \
-    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg wid "${wid:-}" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
+    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg wid "${wid:+$wid.$server}" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
     'def n: if . == "" then null else . end;
      {window: $w, wid: ($wid | n), item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
@@ -273,6 +273,7 @@ fi
 if [ -n "${TMUX:-}" ]; then
   manual=false
   tses=$(tmux display -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) && [ -n "$tses" ] \
+    && server=$(tmux display -p -t "${TMUX_PANE:-}" '#{pid}' 2>/dev/null) && [ -n "$server" ] \
     && self=$(tmux display -p -t "${TMUX_PANE:-}" '#{window_id}' 2>/dev/null) \
     && all_panes=$(tmux list-panes -s -t "$tses" -F '#{window_id} #{pane_id} #{pane_dead} #{pane_current_command}	#{window_name}' 2>/dev/null) && seen_tmux=1
   if [ "$seen_tmux" = 1 ]; then
@@ -280,8 +281,9 @@ if [ -n "${TMUX:-}" ]; then
       [ -n "$wid" ] && [ "$wid" != "$self" ] || continue
       f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
       check_start "$name" "$f"
-      # An open window nobody can tell the session of isn't closed, under this name or the one it had.
-      [ -n "$role" ] || printf '%s\n' "$name" "$wid" >> "$T/unclear"
+      # An open window nobody can tell the session of isn't closed, under this name or the one it had. A new tmux server
+      # gives the same ids again, so the server's process id goes with them.
+      [ -n "$role" ] || printf '%s\n' "$name" "$wid.$server" >> "$T/unclear"
       if [ -n "$f" ] && [ "$(start_field "$f" profile)" != "$profile" ]; then continue; fi
       case "$role" in
         author|intake)
@@ -321,7 +323,7 @@ jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tm
   . as $open
   | [ .[] | . as $s | ([$old[] | select(.window == $s.window and .item == $s.item) | .branches[]] ) as $b | .branches |= (. + $b | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)) ]
     + (if $manual then [] else [ $old[] | . as $o | select($open | any(.window == $o.window and .item == $o.item) | not)
-        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unclear | split("\n") | index($o.window) == null and ($o.wid == null or index($o.wid) == null)) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
+        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unclear | split("\n") | index($o.window) == null and ($o.wid == null or index($o.wid) == null)) and (any($open[]; .wid != null and .wid == $o.wid and .window != $o.window) | not) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
   || die "can't put the sessions together"
 
 # The PR of each session.
