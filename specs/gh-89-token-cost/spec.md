@@ -4,7 +4,8 @@
 - **Analysis:** [analysis.md](analysis.md) (measurements, options, criteria)
 - **Decided:** the four decisions as recommended, in one pull request, size M
   (https://github.com/mnemcik/claude-marketplace/issues/89#issuecomment-8048617298)
-- **Agreed:** not yet
+- **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/89#issuecomment-8067203148 (this file as blob `cf13118`,
+  before this line was filled in)
 - **Not part of this:** the rest of a session's start (#123), a limit on review rounds (#115), #88's rule on repeated
   advisory questions, and its worker. The owner changes `context_budget_tokens` to 450,000 himself after the release.
 

@@ -7,16 +7,23 @@
 #   pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME
 #              [--item URL] [--stop analysis|spec|implementation|spec-implementation]
 #              [--contract URL] [--checkout DIR] [--add-dir DIR]... [--branch NAME]
-#              [--tracker URL] [--take-over PR_URL] [--continue] [--profile NAME] [--plugin-id ID]
-#              [--state-dir DIR] [--print]
+#              [--tracker URL] [--take-over PR_URL] [--continue] [--full-start] [--profile NAME]
+#              [--plugin-id ID] [--state-dir DIR] [--print]
 #
 # The session runs `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`
 # in DIR. Its first message is DIR/.claude/pr-workflow/preamble.md (if present), the
 # line "Load the `pr-workflow:pr-<role>` skill and follow it.", and one `key: value`
 # line per argument given (--continue, an author's fallback continuation of an ended
 # author's branch and PRs, needs --role author and --branch and adds "continue: yes"
-# last). The settings accept messages from other sessions and
-# deny delegating to the role agents as subagents. --checkout and each --add-dir must be
+# last). A "start: lean" or "start: full" line is always there. The settings accept
+# messages from other sessions and deny delegating to the role agents as subagents.
+#
+# Lean start (#89): the settings also turn off what no role uses (claude.ai connectors,
+# artifacts, workflows, three tools, 16 built-in skills), and the command has --no-chrome,
+# so a session starts with about 26,000 tokens less. It holds for that session only.
+# --full-start leaves all of that out, for an item that needs a browser or a connector.
+#
+# --checkout and each --add-dir must be
 # an absolute path (valid UTF-8) to an existing directory; each is resolved once (links,
 # ..) and refused if too wide (/, the home folder or an ancestor of it, an ancestor of
 # --dir). The resolved paths (the checkout first, then the others in the order given)
@@ -55,7 +62,7 @@
 
 set -u
 export LC_ALL=C
-role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover="" cont=0
+role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover="" cont=0 full=0
 profile="" plugin_id=""
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
@@ -77,6 +84,7 @@ while [ $# -gt 0 ]; do
     --tracker) need "$@"; tracker=$2; shift 2 ;;
     --take-over) need "$@"; takeover=$2; shift 2 ;;
     --continue) cont=1; shift ;;
+    --full-start) full=1; shift ;;
     --profile) need "$@"; profile=$2; shift 2 ;;
     --plugin-id) need "$@"; plugin_id=$2; shift 2 ;;
     --state-dir) need "$@"; state_dir=$2; shift 2 ;;
@@ -435,6 +443,11 @@ fi
 
 # The settings.
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
+# The lean set (#89), the same for every role: today's settings above plus what no role
+# uses. This is its only copy; the flag that goes with it is --no-chrome, below.
+if [ "$full" = 0 ]; then
+  settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)","ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]},"disableClaudeAiConnectors":true,"enableArtifact":false,"disableWorkflows":true,"skillOverrides":{"dataviz":"off","claude-api":"off","update-config":"off","keybindings-help":"off","loop":"off","schedule":"off","run":"off","eval-builder":"off","plugin-authoring":"off","fewer-permission-prompts":"off","claude-approvals":"off","claude-in-chrome":"off","ship-local":"off","steward":"off","init":"off","workflow-authoring":"off"}}'
+fi
 if [ ${#folders[@]} -gt 0 ]; then
   settings=$(jq -nc --argjson base "$settings" '$base | .permissions.additionalDirectories = $ARGS.positional' --args "${folders[@]}") \
     || die "can't build the settings (is jq installed?)"
@@ -474,11 +487,14 @@ prompt="$run_dir/prompt.md"
   for kv in "item:$item" "stop:$stop" "contract:$contract" "checkout:$checkout" "branch:$branch" "tracker:$tracker" "take-over:$takeover"; do
     if [ -n "${kv#*:}" ]; then echo "${kv%%:*}: ${kv#*:}"; fi
   done
+  # The last start: line counts: the preamble above may hold one of its own.
+  if [ "$full" = 1 ]; then echo "start: full"; else echo "start: lean"; fi
   if [ "$cont" = 1 ]; then echo "continue: yes"; fi
   if [ -n "$watch" ]; then echo "predecessor-watch: $watch"; fi
 } > "$prompt" || die "can't write $prompt"
 
 args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
+[ "$full" = 0 ] && args+=(--no-chrome)
 envp=""; [ -n "$profile" ] && envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") "
 
 if [ "$manual" = 1 ]; then
