@@ -153,9 +153,10 @@ q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owne
     reviews(first:50,after:$v){pageInfo{hasNextPage endCursor} nodes{...R}}}}}}'"$q_fields"
 # The author App ($author, "" for none). GraphQL names it without the [bot], and a person could register that name: it is
 # the App only where GitHub also says Bot.
-j_app='def name: if .login == null then null elif .__typename == "Bot" then .login + "[bot]" else .login end;
+j_app='def name: if .login == null then null elif (.__typename | type) != "string" then error("shape") elif .__typename == "Bot" then .login + "[bot]" else .login end;
   def app: $author != "" and .__typename == "Bot" and ((.login // "") | ascii_downcase) + "[bot]" == ($author | ascii_downcase);'
-# A login as REST gives it, so that an App with the owner's name is never taken for the owner: `name`, in the same text.
+# A login as REST gives it, so that an App with the owner's name is never taken for the owner: `name`, in the same text. A query
+# that doesn't ask for the type is a failed read.
 # One page to an item's facts. The entries of further pages are appended.
 j_item="$j_app"'
   def who: {login: ((.author // {}) | name), bot: (.author.__typename == "Bot"), by_author: ((.author // {}) | app)};

@@ -147,4 +147,24 @@ for a in "" "start o/r 5" "approve o/r" "approve o/r 5 6" "approve or 5" "approv
 run --help; t "help" 0 "Usage:"
 [ -x "$fr" ] && ok || no "not executable"
 
+# A step that fails is a failed read, never a "no": a jq that fails where its arguments hold $FIX/jqfail.
+real=$(command -v jq); mkdir -p "$tmp/jq"
+printf '#!/bin/bash\n[ ! -f "$FIX/jqfail" ] || case "$*" in *"$(cat "$FIX/jqfail")"*) exit 2 ;; esac\nexec "%s" "$@"\n' "$real" > "$tmp/jq/jq"; chmod +x "$tmp/jq/jq"
+jqfail() { printf '%s' "$1" > "$FIX/jqfail"; local p=$PATH; PATH="$tmp/jq:$PATH"; run "$2" o/r 5; PATH=$p; }
+for c in approve check; do
+  reset; jqfail 'pull_request([^' $c; t "a search that fails ($c)" 1 "can't search .github/workflows/ci.yml"
+  reset; jqfail 'any(.[]; .event ==' $c; t "a look for the event that fails ($c)" 1 "can't look through the runs"
+  reset; jqfail '.mergeable ==' $c; t "a mergeable that can't be read ($c)" 1 "can't read whether"
+  reset; jqfail '.merge_commit_sha' $c; t "a test merge that can't be read ($c)" 1 "can't read the test merge"
+done
+reset; runs runs 1 $W; jqfail '.waits or .open' check; t "a look for open runs that fails" 1 "can't look through the runs"
+reset; runs runs 1 $W 2 completed success pull_request forks/r; jqfail 'select(.waits) | .id' approve; t "a list of waiting runs that fails" 1 "can't look through the runs"; approved "none started" ""
+# A large file, and no folder for temporary files.
+reset; wf ci.yml 'on: pull_request\n'; head -c 300000 /dev/zero | tr '\0' '#' >> "$FIX/wf/ci.yml"; TMPDIR=/nonexistent run check o/r 5; t "a large workflow file" 2 "has no run yet"
+# A run that names an empty branch or repository names none.
+for x in '.head_branch = ""' '.head_repository.full_name = ""'; do for c in approve check; do
+  reset; runs runs 6 completed success pull_request forks/r; jq -c ".workflow_runs[0] |= ($x)" "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "a run with $x ($c)" 1 "GitHub doesn't say which repository and branch these come from: 6"; done; done
+# A name that goes on after a backslash and a Unicode line break.
+for x in '\302\205' '\342\200\250' '\342\200\251'; do reset; wf ci.yml "on: \"pull_\\\\${x}request\"\n"; run check o/r 5; t "a name broken by $x" 2 "has no run yet"; done
+
 echo "pr-fork-runs tests: $pass passed, $fail failed"; [ "$fail" = 0 ]

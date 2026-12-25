@@ -81,8 +81,8 @@ read_pr() {
   head=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
   [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
   branch=$(printf '%s' "$pr" | jq -r '.head.ref // ""'); [ -n "$branch" ] || die "can't read the branch of $repo#$num"
-  conflict=$(printf '%s' "$pr" | jq -r 'if .mergeable == false then "true" elif .mergeable == true then "false" else "unknown" end')
-  merge=$(printf '%s' "$pr" | jq -r '.merge_commit_sha // ""')
+  conflict=$(printf '%s' "$pr" | jq -r 'if .mergeable == false then "true" elif .mergeable == true then "false" else "unknown" end') && [ -n "$conflict" ] || die "can't read whether $repo#$num can be merged"
+  merge=$(printf '%s' "$pr" | jq -r '.merge_commit_sha // ""') || die "can't read the test merge of $repo#$num"
   [ "$conflict" != false ] || [[ $merge =~ ^[0-9a-f]{40}$ ]] || die "can't read the test merge of $repo#$num"
 }
 # read_runs: the runs on that head from the fork's branch, into runs: [{id, event, name, waits, open}]. The same commit can
@@ -91,37 +91,45 @@ read_pr() {
 read_runs() {
   local all nameless
   all=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&per_page=100") || die "can't list the runs on ${head:0:7}"
-  nameless=$(printf '%s' "$all" | jq -r '.workflow_runs[]? | select((.head_repository.full_name? | type) != "string" or (.head_branch | type) != "string") | .id | select(type == "number")' 2>/dev/null | tr '\n' ' ')
+  nameless=$(printf '%s' "$all" | jq -r '.workflow_runs[]? | select([.head_repository.full_name?, .head_branch] | length != 2 or any(.[]; type != "string" or . == "")) | .id | select(type == "number")' 2>/dev/null | tr '\n' ' ')
   [ -z "$nameless" ] || die "can't list the runs on ${head:0:7}: GitHub doesn't say which repository and branch these come from: ${nameless% }"
   runs=$(printf '%s' "$all" | jq -sce --arg f "$fork" --arg h "$head" --arg b "$branch" '
     if length > 0 and all(.[]; (.total_count | type) == "number" and (.workflow_runs | type) == "array"
-        and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string" and (.head_repository.full_name | type) == "string"))
+        and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string" and all(.head_repository.full_name, .head_branch; type == "string" and . != "")))
       and ([.[].workflow_runs[].id] | unique | length) >= .[-1].total_count
     then [.[].workflow_runs[] | select(.head_sha == $h and ((.head_repository.full_name // "") | ascii_downcase) == $f and .head_branch == $b)
       | {id, event, name: ((.name // "") | tostring | gsub("[^A-Za-z0-9 ._/-]"; "?") | .[:60]),
          waits: (.status == "action_required" or .conclusion == "action_required"), open: (.status != "completed")}] | unique_by(.id)
     else error("shape") end' 2>/dev/null) || die "can't list the runs on ${head:0:7}"
 }
-some() { printf '%s' "$runs" | jq -e "$1" >/dev/null; }
+# some FILTER: is it true of the runs? Only a clear yes or no counts: a jq that fails is no "no".
+some() {
+  local r
+  r=$(printf '%s' "$runs" | jq "$1") || die "can't look through the runs on ${head:0:7}"
+  case "$r" in true) return 0 ;; false) return 1 ;; *) die "can't look through the runs on ${head:0:7}" ;; esac
+}
 no_run() { ! some 'any(.[]; .event == "pull_request")'; }
 # has_workflow: true when a workflow file of the test merge names the event pull_request, anywhere in it: telling a
 # trigger from another mention would need a YAML parser, and a missed one would let `check` pass without a run. The other
 # patterns are the usual ways to write the name in a quoted string without its letters in a row.
 has_workflow() {
-  local out files p text
+  local out files p text hit
   if ! out=$(gh api "repos/$repo/contents/.github/workflows?ref=$merge" 2>/dev/null); then
     # A repo without the folder answers 404, and so does a commit that can't be read.
     [ "$(printf '%s' "$out" | jq -r '.status? // "" | tostring' 2>/dev/null)" = 404 ] && gh api "repos/$repo/commits/$merge" >/dev/null 2>&1 && return 1
     die "can't list the workflows of $repo"
   fi
-  files=$(printf '%s' "$out" | jq -r 'if type == "array" then .[] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path else error("shape") end' 2>/dev/null) \
+  # A name that isn't put into a request reads as "?".
+  files=$(printf '%s' "$out" | jq -r 'if type == "array" then .[] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path
+      | if test("\\A\\.github/workflows/[A-Za-z0-9._-]+\\z") then . else "?" end else error("shape") end' 2>/dev/null) \
     || die "unexpected answer about the workflows of $repo"
-  while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    [[ $p =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] || return 0   # a name that isn't put into a request
+  case "$files" in *'?'*) return 0 ;; esac
+  # No here-strings and no grep here: one that can't start or fails looks like "not found".
+  for p in $files; do
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
-    grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|\\[xuU]|"[a-z_]*\\$' <<< "$(printf '%s' "$text" | tr '\r' '\n')" && return 0
-  done <<< "$files"
+    hit=$(printf '%s' "$text" | jq -Rs 'test("(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|\\\\[xuU]|\"[a-z_]*\\\\([^ -~]|$)")' 2>/dev/null) || die "can't search $p"
+    case "$hit" in true) return 0 ;; false) ;; *) die "can't search $p" ;; esac
+  done
   return 1
 }
 conflicts() { echo "no run on $repo#$num @ $head: it has a conflict with its base, and GitHub starts none until the author merges the base"; exit 3; }
@@ -155,7 +163,8 @@ while :; do
   first=$head
   read_runs
   new=0
-  for id in $(printf '%s' "$runs" | jq -r '.[] | select(.waits) | .id'); do
+  ids=$(printf '%s' "$runs" | jq -r '.[] | select(.waits) | .id') || die "can't look through the runs on ${head:0:7}"
+  for id in $ids; do
     case "$started" in *" $id "*) continue ;; esac   # GitHub can show it as waiting for a moment longer
     gh api --method POST "repos/$repo/actions/runs/$id/approve" >/dev/null || die "can't start run $id on $repo#$num ($n started before it)"
     started="$started$id " n=$((n + 1)) new=1
