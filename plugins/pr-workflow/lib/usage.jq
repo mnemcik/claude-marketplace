@@ -3,7 +3,10 @@
 # tables:      all records (jq -s) to the Markdown output. Definitions: specs/gh-89-token-cost/spec.md, section 4.
 
 # Commands that write to GitHub or git, recognised by their words. The one list of them.
-def opts: "([ \\t]+-[^ \\t\\n]+([ \\t]+(\"[^\"\\n]*\"|'[^'\\n]*'|[^- \\t\\n][^ \\t\\n]*))?)*[ \\t]+";
+# Options between the words; only the named ones take the next word as their value. Each text can match in one way only
+# (a value never starts with "-", a quote never counts as a bare character), or many options would take forever.
+def word: "(\"[^\"\\n]*\"|'[^'\\n]*'|[^\"' \\t\\n])+";
+def opts: "([ \\t]+(-[cCR]|--(repo|hostname|git-dir|work-tree|namespace|config-env))[ \\t]+(?!-)" + word + "|[ \\t]+-" + word + ")*[ \\t]+";
 def writing_words:
   "(^|[^A-Za-z0-9_.-])("
   + "git" + opts + "(commit|push)"
@@ -13,15 +16,18 @@ def writing_words:
   + "|pr-(head-ready|gate|owner-post)[\"']?[ \\t]+post"
   + ")($|[^A-Za-z0-9_-])";
 # gh api writes with a method other than GET, with fields or --input and no method, or with a GraphQL mutation.
+# The mutation's text may stand in a variable, so the whole command is searched for it.
 def api_writes:
-  [splits("(^|[^A-Za-z0-9_.-])gh[ \\t]+api(?=[ \\t])")][1:]
+  test("(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)") as $mutation
+  | [splits("(^|[^A-Za-z0-9_.-])gh[ \\t]+api(?=[ \\t])")][1:]
   | any(.[];
-      if test("^[^|;&\\n]*graphql") then test("(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)")
-      else (gsub("\"(\\\\.|[^\"\\\\])*\"|'[^']*'"; "Q") | gsub("\\\\\\n"; " ") | split("\n")[0] // "" | [splits("[|;&]")][0] // "") as $call
+      if test("^[^|;&\\n]*graphql") then $mutation
+      else (gsub("(?<o>-X|--method)(?<s>[ =]*)[\"'](?<m>[A-Za-z]+)[\"']"; "\(.o)\(.s)\(.m)")
+          | gsub("\"(\\\\.|[^\"\\\\])*\"|'[^']*'"; "Q") | [splits("[|;&\\n]")][0] // "") as $call
         | if ($call | test("[ \\t](-X|--method)[ =]?[A-Za-z\"']")) then $call | test("[ \\t](-X|--method)[ =]?GET\\b"; "i") | not
           else $call | test("[ \\t](-f|-F|--field|--raw-field|--input)([ =]|[A-Za-z])") end
       end);
-def writes: test(writing_words) or api_writes;
+def writes: gsub("\\\\\\n"; " ") | test(writing_words) or api_writes;
 
 def size: (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0);
 def write_cost: (.cache_creation_input_tokens // 0) as $all | (.cache_creation.ephemeral_5m_input_tokens // 0) as $m5
@@ -34,11 +40,19 @@ def acts: # a tool call that counts as an action of its turn
   .name as $n | (["Agent", "Skill", "Edit", "Write", "NotebookEdit", "SendMessage"] | index($n)) != null
   or ($n == "Bash" and ((.input.command // "") | tostring | writes or test("(^|[^A-Za-z0-9_.-])pr-session[ \\t]")));
 
+# A line whose fields don't have the types read below counts as broken, so it can't stop the rest of its log.
+def object_or_none: . == null or type == "object";
+def counts_ok: object_or_none and (. == null or all(.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens, .output_tokens,
+    .ephemeral_5m_input_tokens; . == null or type == "number"));
+def sane: type == "object" and all(.message, .attachment; object_or_none)
+  and (.message.usage | counts_ok and (. == null or (.cache_creation | counts_ok)))
+  and all(.message.content | arrays | .[] | objects | select(.type == "tool_use"); .input | object_or_none);
+
 def log_record:
   reduce (inputs | try fromjson catch "broken") as $d
     ({broken: 0, role: null, t0: null, cwd: null, start: null, reqs: {}, order: [], turns: [], reviewers: 0, rounds: 0, budget: null,
       write_id: null, other_model: false, asked: false};
-    if ($d | type) != "object" then .broken += 1
+    if ($d | sane | not) then .broken += 1
     else
       (if .t0 == null and ($d.timestamp | type) == "string" then .t0 = $d.timestamp else . end)
       | (if .cwd == null and ($d.cwd | type) == "string" then .cwd = $d.cwd else . end)
@@ -75,7 +89,7 @@ def log_record:
                 end
             end
         elif $d.type == "attachment" and .budget == null and $d.attachment.hookEvent? == "PostToolBatch" then
-          .budget = ([($d.attachment | (.stdout?, .content?) | if type == "array" then join("\n") else . end | strings)
+          .budget = ([($d.attachment | (.stdout?, .content?) | if type == "array" then ([.[] | strings] | join("\n")) else . end | strings)
             | capture("pr-workflow: context at [0-9]+ tokens, [0-9]+% of the (?<b>[0-9]+)-token budget") | .b | tonumber] | first)
         else . end
     end)
@@ -140,4 +154,4 @@ def tables($since; $until):
     "",
     "Sizes are tokens. Cost is in input tokens, at the price ratios of Claude Opus 5.5 and 5.6: input 1, cache write 2 (1 hour) or 1.25 (5 minutes), cache read 0.05, output 5."
       + (([$all[] | select(.other_model)] | length) as $o | if $o > 0 then " \($o) counted sessions also used another model, counted at the same ratios." else "" end),
-    "Left out: \(.short) sessions with five requests or fewer. Couldn't read: \(.unreadable) logs, \(.broken) lines.";
+    "Left out: \(.short) sessions with five requests or fewer. Couldn't read: \(.unreadable) logs or log folders, \(.broken) lines.";

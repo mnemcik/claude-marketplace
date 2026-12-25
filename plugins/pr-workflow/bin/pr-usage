@@ -1,6 +1,6 @@
 #!/bin/bash
 # pr-usage — what the PR flow's sessions used and cost, per role, from Claude Code's local session logs. Read-only: no
-# network, no file written. Part of the pr-workflow plugin.
+# network, and files only in a temporary folder it removes. Part of the pr-workflow plugin.
 #
 # Usage:
 #   pr-usage --since YYYY-MM-DD [--until YYYY-MM-DD] [--dir DIR]
@@ -9,13 +9,14 @@
 # (default: the current folder; that folder exactly), and have more than five requests, with their subagents. Prints two
 # Markdown tables: per role, and for the intakes that started lean (pr-session, #89) and reached the stop level.
 #
-# Prints only numbers, role names, dates and fixed words: no text, path, name or ID from a session. A log or a line that
+# Prints only numbers, role names, dates and fixed words: no text, path, name or ID from a session. A log, a log folder or a line that
 # can't be read is counted in the last line. The logs are Claude Code's own (${CLAUDE_CONFIG_DIR:-~/.claude}/projects);
 # their format is internal to it (checked on 2.1.358).
 # Exit codes: 0 printed, also when no session was found; 1 usage error, no jq, or no logs folder.
 
 set -u
 export LC_ALL=C
+unset CDPATH
 die() { echo "pr-usage: $*" >&2; exit 1; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 since="" until="" dir=.
@@ -40,13 +41,15 @@ dir=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || die "--dir isn't a folder you ca
 lib=$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd) || die "missing the plugin's lib folder"
 [ -f "$lib/usage.jq" ] || die "missing the plugin's lib/usage.jq"
 logs="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects"
-[ -d "$logs" ] && [ -r "$logs" ] && [ -x "$logs" ] || die "no folder with session logs that can be read"
+logs=$(cd -P -- "$logs" 2>/dev/null && pwd -P) && [ -r "$logs" ] || die "no folder with session logs that can be read"
 
 tmp=$(mktemp -d) || die "can't create a temporary folder"
 trap 'rm -rf "$tmp"' EXIT
+export TMPDIR="$tmp" # bash 3.2 keeps here-strings in files there
+mkdir "$tmp/out" "$tmp/err" || die "can't write to the temporary folder"
 # record SUB FILE: one line of JSON; a log that can't be read gives {"unreadable":true}.
 record() {
-  { [ -r "$2" ] && jq -c -n -R -L "$lib" --argjson sub "$1" 'include "usage"; log_record' < "$2" 2>/dev/null; } || echo '{"unreadable":true}'
+  { [ -r "$2" ] && jq -c -n -R -L "$lib" --argjson sub "$1" 'include "usage"; log_record' 2>/dev/null < "$2"; } 2>/dev/null || echo '{"unreadable":true}'
 }
 # session FILE: the main log's record with its subagents' cost, or nothing when it isn't one of ours.
 session() {
@@ -57,7 +60,7 @@ session() {
   [ -n "$c" ] || return 0
   # The start folder may be gone or be reached through a link: compare both ways.
   if [ "$c" != "$dir" ]; then s=$(cd -P -- "$c" 2>/dev/null && pwd -P) || return 0; [ "$s" = "$dir" ] || return 0; fi
-  subs=$(find "${1%.jsonl}/subagents" -type f -name '*.jsonl' 2>/dev/null | while IFS= read -r f; do record true "$f"; done)
+  subs=$([ ! -d "${1%.jsonl}/subagents" ] || find "${1%.jsonl}/subagents" -type f -name '*.jsonl' 2>"$tmp/err/$2" | while IFS= read -r f; do record true "$f"; done)
   jq -c -s '.[0] as $m | .[1:] as $s | $m | del(.cwd)
     | .sub_cost = ([$s[].cost // 0] | add // 0) | .sub_unreadable = ([$s[] | select(.unreadable)] | length)
     | .broken += ([$s[].broken // 0] | add // 0) | .other_model = (.other_model or any($s[]; .other_model == true))' <<< "$r"$'\n'"$subs"
@@ -66,14 +69,16 @@ session() {
 i=0
 while IFS= read -r f; do
   if [ -r "$f" ]; then
-    grep -Eq '"agentSetting":[[:space:]]*"(pr-workflow:)?pr-(author|intake|orchestrator)"' "$f" || continue
+    grep -Eq '"agentSetting":[[:space:]]*"(pr-workflow:)?pr-(author|intake|orchestrator)"' "$f" 2>/dev/null
+    [ $? -ne 1 ] || continue # 2 (it can't be read) goes on, to be counted
   fi
   i=$((i + 1))
-  session "$f" > "$tmp/$i" &
+  session "$f" "$i" > "$tmp/out/$i" &
   [ $((i % 4)) -ne 0 ] || wait
-done < <(find "$logs" -mindepth 2 -maxdepth 2 -type f -name '*.jsonl' -newermt "$since 00:00:00Z" 2>/dev/null)
+done < <(find "$logs" -mindepth 2 -maxdepth 2 -type f -name '*.jsonl' -newermt "$since 00:00:00Z" 2>"$tmp/err/0")
 wait
-find "$tmp" -type f -exec cat {} + | jq -r -s -L "$lib" --arg since "$since" --arg until "$until" 'include "usage";
+folders=$(find "$tmp/err" -type f -exec cat {} + | grep -c '^find: ')
+find "$tmp/out" -type f -exec cat {} + | jq -r -s -L "$lib" --argjson folders "$folders" --arg since "$since" --arg until "$until" 'include "usage";
   {counted: [.[] | select(.unreadable != true and .requests > 5)], short: ([.[] | select(.unreadable != true and .requests <= 5)] | length),
-   unreadable: (([.[] | select(.unreadable)] | length) + ([.[].sub_unreadable // 0] | add // 0)), broken: ([.[].broken // 0] | add // 0)}
+   unreadable: (([.[] | select(.unreadable)] | length) + ([.[].sub_unreadable // 0] | add // 0) + $folders), broken: ([.[].broken // 0] | add // 0)}
   | tables($since; $until)' || die "can't build the tables"

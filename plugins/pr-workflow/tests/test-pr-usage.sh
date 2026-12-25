@@ -110,7 +110,7 @@ has "c7 table 2: sessions with a round" '| Sessions with a review round | 1 | 0 
 has "c7 table 2: rounds" '| Review rounds in those, mean | 1.00 | – |'
 has "other model" '1 counted sessions also used another model'
 hasnt "other model isn't named" claude-other
-has "c9 broken line, short session" "Left out: 1 sessions with five requests or fewer. Couldn't read: 0 logs, 1 lines."
+has "c9 broken line, short session" "Left out: 1 sessions with five requests or fewer. Couldn't read: 0 logs or log folders, 1 lines."
 hasnt "c8 marker" "$M"; hasnt "c8 path" "$tmp"
 whole=$OUT
 # The folder: the current one by default, and through a link.
@@ -119,14 +119,49 @@ run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/link"; [ "$OUT" = "$whole"
 # Without --until, later days count; the first day is included, the last one too.
 run --since 2026-03-02 --dir "$tmp/ws"; has "no --until" '| Sessions (lean, full, not stated) | 1 (0, 0, 1) | 4'
 run --since 2026-03-04 --until 2026-03-04 --dir "$tmp/ws"; has "one day" '| 1 (0, 0, 1) | 0 (0, 0, 0) | 0 (0, 0, 0) |'; has "nobody lean" "None yet."
-run --since 2027-01-01 --dir "$tmp/ws"; rc "no session" 0; has "no session" "No session found."; has "no session: the last line" "Couldn't read: 0 logs, 0 lines."
+run --since 2027-01-01 --dir "$tmp/ws"; rc "no session" 0; has "no session" "No session found."; has "no session: the last line" "Couldn't read: 0 logs or log folders, 0 lines."
+# The limits of the definitions, one intake on its own day: 100,000 + 100,000 (55 minutes later, not more: no idle rewrite)
+# + 102,500 (half of it read: none) + 200 + 100,500 (the one idle rewrite, 100,000) + 80,000 (40,000 written, not more) = 483,200.
+DAY=2026-04-01
+{ role pr-workflow:pr-intake; user 08:00:00 'start: lean'; asst 08:00:01 g1 100000 0 0 0; asst 08:55:01 g2 0 50000 0 0; asst 09:56:00 g3 0 50000 50000 0
+  filler 2; asst 10:57:00 g4 0 50000 10000 0; user 11:58:00 '<task-notification> x' | jq -c '.isMeta = true'; asst 11:58:01 g5 0 40000 0 0
+  asst 11:58:02 g6 900000 0 0 0 | jq -c '.isSidechain = true'; asst 11:58:03 g7 900000 0 0 0 '[]' '<synthetic>'
+  notice 450000 | jq -c '.attachment.hookEvent = "SessionStart"'
+  jq -nc '{type: "attachment", attachment: {type: "hook_additional_context", hookEvent: "PostToolBatch", content: [{a: 1}]}}'; } > "$P/g.jsonl"
+run --since $DAY --until $DAY --dir "$tmp/ws"
+has "limits: one session" '| 0 (0, 0, 0) | 1 (1, 0, 0) | 0 (0, 0, 0) |'; has "limits: cost" '| Cost per session, median, thousands | – | 483 | – |'
+has "limits: largest" '| Largest, median | – | 100,000 | – |'; has "limits: idle" '| 0 (–) | 1 (21%) | 0 (–) |'
+has "limits: quiet" 'estimate | 0 (–) | 0 (0%) | 0 (–) |'; has "limits: another hook's notice" "None yet."; has "limits: lines" "0 logs or log folders, 0 lines."
+rm "$P/g.jsonl"
+# CDPATH doesn't change what a relative --dir means.
+mkdir -p "$tmp/cd/ws"; OUT=$(cd "$tmp" && CDPATH="$tmp/cd" "$BASH" "$pu" --since 2026-03-02 --until 2026-03-03 --dir ws 2>&1); [ "$OUT" = "$whole" ] && ok || no "CDPATH" "$OUT"
+
 # c9: logs that can't be read (root reads everything, so only as another user).
 if [ "$(id -u)" != 0 ]; then
   chmod 000 "$P/d.jsonl" "$P/a/subagents/agent-1.jsonl"
   run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"; rc c9 0
-  has "c9 two unreadable" "Couldn't read: 2 logs, 1 lines."; has "c9 the rest counts" '| 3 (2, 0, 1) |'; hasnt "c9 no path" "$tmp"
+  has "c9 two unreadable" "Couldn't read: 2 logs or log folders, 1 lines."; has "c9 the rest counts" '| 3 (2, 0, 1) |'; hasnt "c9 no path" "$tmp"
   chmod 600 "$P/d.jsonl" "$P/a/subagents/agent-1.jsonl"
+  mkdir "$tmp/cfg/projects/closed"; chmod 000 "$tmp/cfg/projects/closed" "$P/a/subagents/deep"
+  run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"
+  has "c9 folders that can't be read" "Couldn't read: 2 logs or log folders, 1 lines."; hasnt "c9 folders: no path" "$tmp"
+  chmod 700 "$tmp/cfg/projects/closed" "$P/a/subagents/deep"; rmdir "$tmp/cfg/projects/closed"
 else echo "skip: unreadable logs (running as root)"; fi
+
+# A valid line with wrong types counts as broken; the rest of its log still counts.
+cp "$P/b.jsonl" "$tmp/b"
+for l in '{"type":"assistant","message":{"id":"x","usage":{"input_tokens":"'$M'"}}}' '{"type":"assistant","message":"'$M'"}' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":"'$M'"}]}}' '["'$M'"]' \
+  '{"type":"attachment","attachment":"'$M'"}' '{"type":"assistant","message":{"usage":"'$M'"}}' '{"type":"assistant","message":{"usage":{"cache_creation":7}}}'; do echo "$l"; done >> "$P/b.jsonl"
+run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"
+[ "$OUT" = "${whole/, 1 lines./, 8 lines.}" ] && ok || no "c9 wrong types" "$OUT"; cp "$tmp/b" "$P/b.jsonl"
+# A log that goes away between the search and the read: counted, and its path isn't shown.
+mkdir "$tmp/gone"; printf '#!/bin/bash\n%q "$@"\n[ "$2" != -mindepth ] || echo %q\n' "$(command -v find)" "$P/vanished.jsonl" > "$tmp/gone/find"; chmod +x "$tmp/gone/find"
+OUT=$(PATH="$tmp/gone:$PATH" "$BASH" "$pu" --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws" 2>&1)
+has "c9 vanished log" "Couldn't read: 1 logs or log folders, 1 lines."; hasnt "c8 vanished log: no path" "$tmp"
+# The logs folder may be a link.
+mkdir "$tmp/linked"; ln -s "$tmp/cfg/projects" "$tmp/linked/projects"
+CLAUDE_CONFIG_DIR="$tmp/linked" run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"; [ "$OUT" = "$whole" ] && ok || no "a linked logs folder" "$OUT"
 
 # Usage errors.
 run; rc "no --since" 1
@@ -139,10 +174,16 @@ mkdir "$tmp/nojq"; for c in dirname sed; do ln -s "$(command -v $c)" "$tmp/nojq/
 OUT=$(PATH="$tmp/nojq" "$BASH" "$pu" --since 2026-03-02 2>&1); RC=$?; rc "no jq" 1; has "no jq" "needs jq"
 
 # The list of writing commands.
+many=$(printf ' -c "a b"%.0s' $(seq 60))
 w() { # want command
   local g; g=$(jq -nr -L "$here/lib" --arg c "$2" 'include "usage"; $c | writes')
   [ "$g" = "$1" ] && ok || no "writes($2) = $g, want $1"; }
+w false "git$many status"; w true "git$many push"
+w true $'git \\\n  commit -m x'; w true $'gh pr \\\n  create'; w true 'q="mutation {x}"; gh api graphql -f query="$q"'
 while IFS= read -r c; do w true "$c"; done <<'E'
+gh pr -R "$o"/r comment 1
+git -c user.name="A B" commit -m x
+gh --repo=o/r issue close 1
 git commit -qm x
 cd /x && git push
 git -C /a/b push origin HEAD
@@ -171,6 +212,9 @@ while IFS= read -r c; do w false "$c"; done <<'E'
 git status
 git log --oneline
 git stash push
+git --no-pager stash push
+git --no-pager log --grep push
+gh api -X "GET" repos/x -f a=b
 gh pr view 1
 gh pr list
 gh issue view 1 --comments
