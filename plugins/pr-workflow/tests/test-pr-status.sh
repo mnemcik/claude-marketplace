@@ -31,6 +31,7 @@ out() { if [ -f "$1.fail" ]; then exit 1; elif [ -f "$1" ]; then cat "$1"; elif 
 case "$path" in
   user) echo owner ;;
   graphql)
+    [ ! -f "$FIX/kill" ] || kill -9 $(ps -o ppid= -p "$PPID")
     if [ -n "$b" ] && [ -z "$all" ] && [ -f "$FIX/branch_${r}_$b" ]; then jq -s '.[0]' "$FIX/branch_${r}_$b"   # one page
     elif [ -n "$b" ]; then out "$FIX/branch_${r}_$b" '{"data":{"repository":{"pullRequests":{"nodes":[]}}}}'
     elif [ -n "$c" ]; then out "$FIX/item_${r}_$n.$c"
@@ -384,7 +385,7 @@ part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
 s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s done-after-recap ended; s done-recap-sign-inside ended; s done-no-timer ended; s done-then-recap-then-more "at prompt"; s done-then-more-no-timer "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
-s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-no-number-after-done unknown; s choice-over-rule unknown; s choice-over-rule-idle unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
+s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-no-number-after-done unknown; s idle-typed-cursor "at prompt"; s choice-over-rule unknown; s choice-over-rule-idle unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
 # What runs on while a prompt is open doesn't make it a new one; another command or address does.
 d() { # what, sed edit, same|other
   local a b; a=$(. "$here/lib/session-state.sh"; dialog_sum < "$panes/dialog-busy"); b=$(sed -E "$2" "$panes/dialog-busy" | (. "$here/lib/session-state.sh"; dialog_sum)); [ "$a" = "$b" ] && b=same || b=other; [ "$b" = "$3" ] && ok || no "c9: a prompt with $1 is $b, not $3"; }
@@ -466,11 +467,36 @@ reset; window intake dialog; rec; is_row "c7 an intake without its folder" intak
 reset; start boss 300 "role: intake"; window boss prompt; rec; for f in "$S"/status/*.json; do jq -c 'del(.intakes)' "$f" > "$FIX/x" && cat "$FIX/x" > "$f"; done; rm -r "$S/sessions/prompts/boss".*; rec; is_row "c7 an older record" boss ⚠️ "couldn't be read"
 # A message written outside tmux keeps the ids.
 world; rm -r "$S/sessions/prompts/x-auth".*; rec; ( unset TMUX TMUX_PANE; rec ); rename a-one my-note; rec; is_row "c7 renamed after a message outside tmux" a-one ⚠️ "spec: couldn't be read"; hasnt "c7 renamed after a message outside tmux" "closed before"
+# A renamed window whose name a new session has now: both are there, also in the next message, until the old one is closed.
+world; cp "$panes/dialog" "$FIX/pane_2"; rec; rename a-one my-note; window a-one prompt
+for i in 1 2; do rec --full; has "c7 a second a-one, message $i" "| ⚠️ | a-one"; has "c7 a second a-one, message $i" "| 🟡 | a-one"; has "c7 a second a-one, message $i" "Needs you: unknown"; done
+close my-note; rec --full; is_row "c7 a second a-one, the first closed" a-one 🟡 "spec: at its prompt, its own step is next"; hasnt "c7 a second a-one, the first closed" "Couldn't read"
+world; cp "$panes/dialog" "$FIX/pane_1"; rec; rename intake intake-old; window intake prompt
+for i in 1 2; do rec --full; has "c7 a second intake, message $i" "| ⚠️ | intake"; has "c7 a second intake, message $i" "| 🟡 | intake"; has "c7 a second intake, message $i" "Needs you: unknown"; done
+close intake-old; rec --full; hasnt "c7 a second intake, the first closed" "⚠️ | intake"; has "c7 a second intake, the first closed" "Needs you: nothing"
+# An intake that got another intake's name is that one; one that was closed and started again is one row.
+world; rec; rename intake intake-2; rec; hasnt "c7 an intake renamed to an intake" "couldn't be read"; is_row "c7 an intake renamed to an intake" intake-2 🟡 "idle, watching"
+world; rec; close intake; window intake prompt; close a-one; window a-one prompt; rec; hasnt "c7 started again" "couldn't be read"; hasnt "c7 started again" "closed before"; has "c7 started again" "Needs you: nothing"
+# A message without tmux, or while it fails, loses no session: not an intake of another name, not an old author.
+for how in outside fails; do
+  reset; start intake-2 300 "role: intake"; window intake-2 dialog; author a-one 1 spec dialog 20000; issue 1 OPEN; rec
+  if [ $how = outside ]; then ( unset TMUX TMUX_PANE; rec; rec ); else : > "$FIX/tmux.fail"; rec; rec --full; is_row "c7 tmux $how" intake-2 ⚠️ "couldn't be read"; rm "$FIX/tmux.fail"; fi
+  cp -R "$FIX" "$tmp/fix2"; cp -R "$S" "$tmp/s2"; rename a-one my-note; rename intake-2 my-other; rec --full; c="c7 tmux $how, then renamed"
+  is_row "$c" a-one ⚠️ "spec: couldn't be read"; is_row "$c" intake-2 ⚠️ "couldn't be read"; has "$c" "Needs you: unknown"
+  rm -rf "$FIX" "$S"; mv "$tmp/fix2" "$FIX"; mv "$tmp/s2" "$S"; close a-one; rec; is_row "c7 tmux $how, then closed" a-one ⚠️ "spec: closed before its work was finished"
+done
 # A corrected item isn't a closed window; renamed there and back, only its own row stays open.
 world; rec; rm -r "$S/sessions/prompts/a-one".*; start a-one 90 "role: author" "item: $U/issues/2" "stop: spec"; rec; hasnt "c7 a corrected item" "closed"; hasnt "c7 a corrected item" "Couldn't read"; has "c7 a corrected item" "$U/issues/2"; hasnt "c7 a corrected item" "$U/issues/1"
 world; rec; rename a-one x-auth; rec; rename x-auth a-one; rec; is_row "c7 renamed and back" a-one 🟡 "spec: at its prompt, its own step is next"; hasnt "c7 renamed and back" "couldn't be read"
 # A list of windows that isn't complete closes nothing.
 world; rec; grep -v '^@0 ' "$FIX/windows" | grep -v 'a-one$' > "$FIX/w2"; mv "$FIX/w2" "$FIX/windows"; rec; hasnt "c7 an incomplete list" "closed before"; has "c7 an incomplete list" "Needs you: unknown"; has "c7 an incomplete list" "Couldn't read: the tmux session"
+# One window that couldn't be looked at: nothing is "not running" or closed.
+world; rec; mkdir "$tmp/jqw"; printf '#!/bin/bash\ncase "$*" in *"--arg n intake --arg k"*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v jq)" > "$tmp/jqw/jq"; chmod +x "$tmp/jqw/jq"
+( PATH="$tmp/jqw:$PATH"; rm -r "$S/sessions/prompts/intake".*; close a-one; rec; c="c7 a window not looked at"; has "$c" "Couldn't read: the tmux windows"; hasnt "$c" "not running"; hasnt "$c" "closed before"; has "$c" "Needs you: unknown"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
+# A read that is killed.
+reset; intake; issue 1 OPEN; label needs-owner 1; : > "$FIX/kill"; run; has "c11 a killed read" "Couldn't read: a GitHub read (it stopped"; has "c11 a killed read" "Needs you: unknown"
+# A damaged part before the last message.
+world; rec; rec --full; for f in "$S"/status/*.json; do jq -c '.before.intakes = [1]' "$f" > "$FIX/x" && cat "$FIX/x" > "$f"; done; rec --redo; has "c10 damaged before" "Couldn't read: the last message's record"
 # A read that neither answers nor fails is a failed one.
 reset; intake; issue 1 OPEN; label needs-owner 1; mkdir "$tmp/jqbin"; real=$(command -v jq)
 printf '#!/bin/bash\n[ "$*" != "-c .entries |= sort_by(.created)" ] || exit 1\nexec %s "$@"\n' "$real" > "$tmp/jqbin/jq"; chmod +x "$tmp/jqbin/jq"
@@ -523,7 +549,7 @@ f 'edit 7 ".closingIssuesReferences.nodes=[null]"' "o/r#7 (GitHub didn't answer)
 f 'touch "$FIX/label_r_decision-applied.fail"' "o/r, label decision-applied"; has "c11 a list to check" "✅ Needs you: nothing"
 f 'label decision-applied 1; edit 1 ".refs.pageInfo.hasPreviousPage=true"' "o/r#1 (more linked pull requests"; has "c11 a list to check" "✅ Needs you: nothing"
 # Whatever goes unread, an unread row alone keeps the heading from "nothing".
-J=$(. "$here/lib/owner-questions.sh"; jq -nr "$OWNER_JQ$(sed 's/^\. as \$F/{owner:"o",now:0,manual:false,tracker:"",gate:"",intakes:[],others:[],opt:{},sessions:[{window:"w",item:"https:\/\/github.com\/o\/r\/issues\/1",stop:"spec",start:"",branches:[],session:"working"}],items:[],advisories:[],applied:[],decided:[],failed:[],prev:null} as $F/' "$here/lib/status.jq") | .out"); OUT=$J; has "c11 no failure reported" "## ⚠️ Needs you: unknown"; has "c11 no failure reported" "Couldn't read: window w (its item or"
+J=$(. "$here/lib/owner-questions.sh"; jq -nr "$OWNER_JQ$(sed 's/^\. as \$F/{owner:"o",now:0,manual:false,tracker:"",gate:"",intakes:[],kept:{sessions:[],intakes:[]},others:[],opt:{},sessions:[{window:"w",item:"https:\/\/github.com\/o\/r\/issues\/1",stop:"spec",start:"",branches:[],session:"working"}],items:[],advisories:[],applied:[],decided:[],failed:[],prev:null} as $F/' "$here/lib/status.jq") | .out"); OUT=$J; has "c11 no failure reported" "## ⚠️ Needs you: unknown"; has "c11 no failure reported" "Couldn't read: window w (its item or"
 # A filter in the environment changes nothing.
 reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; j='[]' run; has "s5: j in the environment" "(1 of 1)"
 # Two repos whose names differ only in where the slash stands.

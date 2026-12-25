@@ -1,30 +1,43 @@
 # windows.jq: the one place that decides which session each tmux window is, and which session of the last message is closed.
-# Input: {seen, manual, name, windows, sessions, intakes, old: {sessions, intakes}}. Output: {sessions, intakes, others}.
+# Input: {seen, manual, name, windows, sessions, intakes, old: {sessions, intakes}}.
+# Output: {sessions, intakes, others, kept: {sessions, intakes}}.
 # Each window comes with one kind: "self", "author" or "intake" (each has a row in .sessions or .intakes), "orchestrator",
 # "foreign" (another profile's), "none" (no start folder) or "unclear" (its start folder can't be used).
-# A window's id tells more than its name. So a session of the last message is closed only when no window has its id,
-# whatever that window is called now, and none that nobody can tell the session of has its name. In any other case it is
-# "unknown", which is a failed read. The id holds the tmux server's process id too: a new server gives the same ids again.
+#
+# No session or intake of the last message gets lost. Each one is, the first that holds:
+# - the same as one of this run's rows (mates);
+# - kept for the next message, when this one is written without tmux, which knows its window's id;
+# - "unknown", a failed read, while a window can still be its own: one with its id, whatever that window is called now, or
+#   one with its name that nobody can tell the session of; and always when the windows couldn't all be read;
+# - closed.
+# A window's id tells more than its name. It holds the tmux server's process id too: a new server gives the same ids again.
 . as $F | $F.windows as $w | $F.old as $old
-| def nameless: .kind == "none" or .kind == "unclear";
+| def listed: . as $id | ($F.seen | not) or any($w[]; .id == $id);
+  def nameless: .kind == "none" or .kind == "unclear";
   def maybe($o): [$w[] | select(($o.wid != null and .id == $o.wid) or (nameless and .name == $o.window))];
   def an_intake: . == $F.name or (startswith($F.name + "-") and (.[($F.name | length) + 1:] | test("^[0-9]+$")));
-  def before($s): [$old.sessions[] | select(.window == $s.window and .item == $s.item)];
-  {sessions: (
-     [$F.sessions[] | . as $s | before($s) as $b
+  def one_id($o; $c): $o.wid != null and $o.wid == $c.wid;
+  # With the same name, but not the same id: only when one of the ids isn't known, or the earlier window is gone.
+  def one_name($o; $c): $o.window == $c.window and ($o.wid == null or $c.wid == null or ($o.wid | listed | not));
+  # The entries of $olds that $c is. One without an id is only one of them.
+  def mates($c; $olds; same): [$olds[] | select(same)] | if $c.wid == null then .[:1] else . end;
+  def of_session($c): mates($c; $old.sessions; (one_id(.; $c) and .window == $c.window) or (one_name(.; $c) and .item == $c.item));
+  def of_intake($c): mates($c; $old.intakes; one_id(.; $c) or one_name(.; $c));
+  (if $F.manual then [{window: $F.name, session: "unknown"}] else $F.intakes end) as $intakes
+| ($old.sessions - [$F.sessions[] | of_session(.)[]]) as $s_left | ($old.intakes - [$intakes[] | of_intake(.)[]]) as $i_left
+| {sessions: (
+     [$F.sessions[] | . as $s | of_session($s) as $m
        # An id stays with the session it was recorded for.
-       | .wid = ((if any($old.sessions[]; .wid != null and .wid == $s.wid and .window != $s.window) then null else .wid end) // $b[0].wid)
-       | .branches = (reduce (.branches[], $b[].branches[]) as $x ([]; if index($x) then . else . + [$x] end))]
+       | .wid = ((if any($old.sessions[]; one_id(.; $s) and .window != $s.window) then null else .wid end) // $m[0].wid)
+       | .branches = (reduce (.branches[], ($m[] | select(.item == $s.item) | .branches[])) as $x ([]; if index($x) then . else . + [$x] end))]
      + (if $F.manual then [] else
-         [$old.sessions[] | . as $o | select(any($F.sessions[]; .window == $o.window and .item == $o.item) | not) | maybe($o) as $m
-           # The same window with a corrected item has its row already.
-           | select(any($m[]; .kind == "author" and .name == $o.window) | not)
-           | . + {push: false, unpushed: null, unread: false}
-             + (if $F.seen and ($m | length) == 0 then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)),
+         [$s_left[] | . as $o | . + {push: false, unpushed: null, unread: false}
+           + (if $F.seen and (maybe($o) | length) == 0 then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)),
    intakes: (
-     [$F.intakes[] | . as $i | .wid = (.wid // [$old.intakes[] | select(.window == $i.window) | .wid][0])]
-     + (if $F.manual or ($F.seen | not) then [] else
-         ([$old.intakes[] | . as $o | select(any($F.intakes[]; .window == $o.window) | not) | maybe($o) as $m
-            | select(($m | length) > 0 and (any($m[]; .kind == "intake") | not)) | {window, wid: (.wid // $m[0].id), session: "unknown"}]
-          + [$w[] | select(nameless and (.name | an_intake)) | {window: .name, wid: .id, session: "unknown"}]) | unique_by(.window) end)),
-   others: [$w[] | select(nameless and (.name | an_intake | not)) | .name]}
+     [$intakes[] | . as $i | .wid = (.wid // of_intake($i)[0].wid)]
+     + (if $F.manual then [] else
+         ([$i_left[] | . as $o | maybe($o) as $m | select(($F.seen | not) or ($m | length) > 0) | {window, wid: (.wid // $m[0].id), session: "unknown"}]
+          + [$w[] | select(nameless and (.name | an_intake)) | {window: .name, wid: .id, session: "unknown"}]) | unique_by([.window, .wid]) end)
+     | if length == 0 and ($F.seen | not) then [{window: $F.name, wid: null, session: "unknown"}] else . end),
+   others: [$w[] | select(nameless and (.name | an_intake | not)) | .name],
+   kept: (if $F.manual then {sessions: [$s_left[] | select(.wid != null)], intakes: [$i_left[] | select(.wid != null)]} else {sessions: [], intakes: []} end)}

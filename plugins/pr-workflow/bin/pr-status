@@ -37,7 +37,7 @@ die() { echo "pr-status: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "needs jq"
 command -v gh >/dev/null || die "needs gh"
 lib=$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd) || die "missing the plugin's lib folder"
-for f in owner-questions.sh session-state.sh status.jq; do [ -f "$lib/$f" ] || die "missing $lib/$f"; done
+for f in owner-questions.sh session-state.sh windows.jq status.jq; do [ -f "$lib/$f" ] || die "missing $lib/$f"; done
 # shellcheck source=../lib/owner-questions.sh
 . "$lib/owner-questions.sh"
 # shellcheck source=../lib/session-state.sh
@@ -95,7 +95,7 @@ j_record='
     and (.now | opt) and (.explained | type == "object" and all(.[]; str))
     and (.listed | type == "object" and (.triage | list(str)) and (.decided | list(type == "object" and (.url | str) and (.decisions | list(str)))));
   def known: .intakes == null or (.intakes | list(type == "object" and (.window | str) and (.wid | opt)));
-  select(good and known and (.before == null or (.before | good)))'
+  select(good and known and (.before == null or (.before | good and known)))'
 if [ -e "$from" ] || [ -L "$from" ]; then
   if [ -f "$from" ] && [ ! -L "$from" ] && [ -O "$from" ] && prev=$(jq -ce "$j_record" "$from" 2>/dev/null) && [ -n "$prev" ]; then :
   else prev=null damaged=1; fi
@@ -315,9 +315,8 @@ if [ -n "${TMUX:-}" ]; then
       esac
     done <<< "$(awk -F'\t' '{split($1, a, " ")} !seen[a[1]]++ {print a[1] "\t" $2}' <<< "$all_panes")"
     [ "$(wc -l < "$T/windows" | tr -d ' ')" = "$(cut -d' ' -f1 <<< "$all_panes" | sort -u | wc -l | tr -d ' ')" ] || { seen_tmux=0; failed "the tmux windows" "not all of them could be looked at"; }
-  else failed "the tmux session" "tmux didn't answer"; jq -nc --arg w "$mine" '{window: $w, session: "unknown"}' > "$T/intakes"; fi
+  else failed "the tmux session" "tmux didn't answer"; fi
 else
-  jq -nc --arg w "$mine" '{window: $w, session: "unknown"}' > "$T/intakes"
   while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")" || :; done <<< "$(find "$prompts" -mindepth 1 -maxdepth 1 -name '*.??????' -mtime -7 2>/dev/null | sed 's#^.*/##; s/[.]......$//' | sort -u)"
   while IFS= read -r f; do
     [ -n "$f" ] && [ -r "$f" ] || continue
@@ -374,7 +373,7 @@ jq -nc --arg owner "$owner" --argjson now "$t_read" --argjson manual "$manual" -
   --slurpfile sessions "$T/sessions.json" --slurpfile items "$T/items.json" --slurpfile adv "$T/adv.json" --slurpfile applied "$T/applied.json" \
   --slurpfile decided "$T/decided.json" --slurpfile failed "$T/failed.json" --slurpfile prev "$T/prev.json" '
   def n: if . == "" then null else . end;
-  {owner: $owner, now: $now, manual: $manual, tracker: $tracker, gate: $gate, intakes: $account[0].intakes, others: $account[0].others,
+  {owner: $owner, now: $now, manual: $manual, tracker: $tracker, gate: $gate, intakes: $account[0].intakes, others: $account[0].others, kept: $account[0].kept,
    opt: {record: $record, version: ($version | n), now: ($pick | n), full: $full, explain: $explain, redo: $redo},
    sessions: $sessions[0], items: $items[0], advisories: $adv[0], applied: $applied[0], decided: $decided[0], failed: $failed[0], prev: (if $record then $prev[0] else null end)}' > "$T/facts.json" \
   || die "can't put the facts together"

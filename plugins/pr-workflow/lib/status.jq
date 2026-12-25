@@ -221,8 +221,8 @@ def lc: ascii_downcase;
             sessions: [$rows[] | {window, item, mark, state, stage: (.stage // null), next: (.next // null), session: (.session // null), open: ((.src.gone // false) | not), changed}],
             left: [$left[] | {window, why}], others: [$F.others[] | safe_name], triage_applied: $triage, decision_applied: $decided, failed: $failed},
      record: ({v: 1, time: (if $quiet then $P.time else $nowz end), sig: $sig, rows: $sig.rows,
-         intakes: [$F.intakes[] | {window, wid}],
-         sessions: [$rows[] | select(.src != null) | .src | {window, wid, item, stop, continue, start, repo, branches, pr, takeover}],
+         intakes: ([$F.intakes[] | {window, wid}] + $F.kept.intakes),
+         sessions: ([$rows[] | select(.src != null) | .src | {window, wid, item, stop, continue, start, repo, branches, pr, takeover}] + $F.kept.sessions),
          now: (if $F.opt.now == "step" or ($picked == null and $hidden) then $P.now elif $picked != null then $picked.key else null end),
          explained: ($keep + (if $explained_now and $top.at != null then {($top.key): ($now - 1 | todate)} else {} end)),
          listed: {triage: [$triage[].url], decided: $decided}}
