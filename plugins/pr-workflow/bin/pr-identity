@@ -298,6 +298,8 @@ helper() {
 state_root() {
   root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/identity"
   case "$root" in /*) ;; *) die "the state folder isn't an absolute path" ;; esac
+  # The part that doesn't exist yet is used as it is written, so it must lead nowhere else.
+  case "$root" in */../*|*[[:cntrl:]]*) die "the state folder's path has a .. or a control character in it" ;; esac
   # What exists of the path is checked before anything is made or changed there, and used by its real name.
   local d; d=$(dirname "$root"); while [ ! -d "$d" ]; do d=$(dirname "$d"); done
   id_safe_dir "$d" above || die "can't use the state folder: ${ID_ERROR/above $d/above $root}"

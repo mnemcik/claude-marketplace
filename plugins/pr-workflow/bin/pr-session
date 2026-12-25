@@ -539,7 +539,7 @@ if [ "$role" = author ]; then
     else unsets="$unsets $k"; envl="${envl}unset $k"$'\n'; fi
   done
   # In a subshell and without `env`, so that the owner's shell keeps its variables and an alias for claude still works.
-  if [ -n "$unsets" ]; then envp="(unset$unsets; $sets" endp=")"; else envp=$sets; fi
+  if [ -n "$unsets" ]; then envp="(unset$unsets && $sets" endp=")"; else envp=$sets; fi
 elif [ -n "$profile" ]; then
   envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
 fi
@@ -580,7 +580,7 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? run pr-identity check, then pr-identity run -- true; ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then

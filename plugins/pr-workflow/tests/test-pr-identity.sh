@@ -291,6 +291,7 @@ part_names() {
   # A folder above the state folder that others can write to; with the sticky bit it is fine.
   mkdir -p "$tmp/open/in"; chmod 777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; t "others can write above the state folder" 1 "the folder $tmp/open, above"; [ ! -e "$tmp/open/in/pr-workflow" ] && ok || no "made a folder there first"
   mkdir -p "$tmp/open/in/pr-workflow/identity"; chmod 755 "$tmp/open/in/pr-workflow/identity"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "nor is an existing one changed" "$(find "$tmp/open/in/pr-workflow/identity" -prune -perm 755)" "$tmp/open/in/pr-workflow/identity"
+  mkdir "$tmp/safe"; for s in "$tmp/safe/none/../../open/up" "$tmp/safe/a"$'\n'"b"; do XDG_STATE_HOME=$s run run -- "$tmp/probe"; t "a path that leads elsewhere" 1 "a .. or a control character"; done; is "nothing is made for it" "$(ls -A "$tmp/safe" "$tmp/open" | tr '\n' ' ')" "$tmp/open: in  $tmp/safe: "
   chmod 1777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "with the sticky bit" "$rc" 7
   ln -s "$tmp/open/in" "$tmp/tolink"; XDG_STATE_HOME="$tmp/tolink" run run -- "$tmp/probe"; is "a link above it" "$rc" 7; has "its real path is used" "$(cat "$OUT")" "dir=$tmp/open/in/"
   chmod 777 "$tmp/open"; XDG_STATE_HOME="$tmp/tolink" run run -- "$tmp/probe"; t "and checked" 1 "the folder $tmp/open, above"; till 10 gone
@@ -428,6 +429,7 @@ EOS
   export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
   TMUX=x PR_SESSION_WAIT=0 s "${a[@]}"; rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: set as checked" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"
   s "${a[@]}"; rm -f "$OUT"; other "$(printf '%s\n' "$out" | tail -n 1)"; is "the printed command: the same" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"
+  s "${a[@]}"; rm -f "$OUT"; other "readonly PR_WORKFLOW_PROFILE; $(printf '%s\n' "$out" | tail -n 1)"; [ ! -e "$OUT" ] && ok || no "started though a variable couldn't be unset"
   user '{}'; PR_SESSION_CLAUDE=claude s "${a[@]}"; rm -f "$OUT"; printf 'shopt -s expand_aliases\nalias claude=%q\n%s\n' "$tmp/bin/claude-stub" "$(printf '%s\n' "$out" | tail -n 1)" > "$tmp/typed"; other "bash '$tmp/typed'"; is "an alias for claude still works" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"; user "$S"
   mkdir -p "$HOME/.claude"; cp "$tmp/cfg/settings.json" "$HOME/.claude/"
   out=$(unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: unset as checked ($out)" "$(cat "$OUT")" "$tmp/home unset unset unset"
