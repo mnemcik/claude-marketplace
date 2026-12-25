@@ -1,0 +1,79 @@
+#!/bin/bash
+# pr-usage — what the PR flow's sessions used and cost, per role, from Claude Code's local session logs. Read-only: no
+# network, no file written. Part of the pr-workflow plugin.
+#
+# Usage:
+#   pr-usage --since YYYY-MM-DD [--until YYYY-MM-DD] [--dir DIR]
+#
+# Counts the sessions that ran as one of the plugin's role agents, started on these days (UTC, both included) in DIR
+# (default: the current folder; that folder exactly), and have more than five requests, with their subagents. Prints two
+# Markdown tables: per role, and for the intakes that started lean (pr-session, #89) and reached the stop level.
+#
+# Prints only numbers, role names, dates and fixed words: no text, path, name or ID from a session. A log or a line that
+# can't be read is counted in the last line. The logs are Claude Code's own (${CLAUDE_CONFIG_DIR:-~/.claude}/projects);
+# their format is internal to it (checked on 2.1.358).
+# Exit codes: 0 printed, also when no session was found; 1 usage error, no jq, or no logs folder.
+
+set -u
+export LC_ALL=C
+die() { echo "pr-usage: $*" >&2; exit 1; }
+need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
+since="" until="" dir=.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --since) need "$@"; since=$2; shift 2 ;;
+    --until) need "$@"; until=$2; shift 2 ;;
+    --dir) need "$@"; dir=$2; shift 2 ;;
+    -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument" ;;
+  esac
+done
+[ -n "$since" ] || die "--since YYYY-MM-DD is required"
+command -v jq >/dev/null || die "needs jq"
+for d in "$since" "$until"; do
+  [ -z "$d" ] && continue
+  [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+    && [ "$(jq -nr --arg d "$d" '$d + "T00:00:00Z" | try (fromdateiso8601 | todateiso8601[0:10]) catch ""')" = "$d" ] || die "not a date (YYYY-MM-DD)"
+done
+[ -z "$until" ] || [[ ! "$until" < "$since" ]] || die "--until is before --since"
+dir=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || die "--dir isn't a folder you can open"
+lib=$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd) || die "missing the plugin's lib folder"
+[ -f "$lib/usage.jq" ] || die "missing the plugin's lib/usage.jq"
+logs="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects"
+[ -d "$logs" ] && [ -r "$logs" ] && [ -x "$logs" ] || die "no folder with session logs that can be read"
+
+tmp=$(mktemp -d) || die "can't create a temporary folder"
+trap 'rm -rf "$tmp"' EXIT
+# record SUB FILE: one line of JSON; a log that can't be read gives {"unreadable":true}.
+record() {
+  { [ -r "$2" ] && jq -c -n -R -L "$lib" --argjson sub "$1" 'include "usage"; log_record' < "$2" 2>/dev/null; } || echo '{"unreadable":true}'
+}
+# session FILE: the main log's record with its subagents' cost, or nothing when it isn't one of ours.
+session() {
+  local r c s subs
+  r=$(record false "$1")
+  case "$r" in '{"unreadable":true}') printf '%s\n' "$r"; return ;; esac
+  c=$(jq -r --arg s "$since" --arg u "$until" 'select(.role != null and .day >= $s and ($u == "" or .day <= $u)) | .cwd // empty' <<< "$r")
+  [ -n "$c" ] || return 0
+  # The start folder may be gone or be reached through a link: compare both ways.
+  if [ "$c" != "$dir" ]; then s=$(cd -P -- "$c" 2>/dev/null && pwd -P) || return 0; [ "$s" = "$dir" ] || return 0; fi
+  subs=$(find "${1%.jsonl}/subagents" -type f -name '*.jsonl' 2>/dev/null | while IFS= read -r f; do record true "$f"; done)
+  jq -c -s '.[0] as $m | .[1:] as $s | $m | del(.cwd)
+    | .sub_cost = ([$s[].cost // 0] | add // 0) | .sub_unreadable = ([$s[] | select(.unreadable)] | length)
+    | .broken += ([$s[].broken // 0] | add // 0) | .other_model = (.other_model or any($s[]; .other_model == true))' <<< "$r"$'\n'"$subs"
+}
+# Four logs at a time; each writes its own file, so records never mix.
+i=0
+while IFS= read -r f; do
+  if [ -r "$f" ]; then
+    grep -Eq '"agentSetting":[[:space:]]*"(pr-workflow:)?pr-(author|intake|orchestrator)"' "$f" || continue
+  fi
+  i=$((i + 1))
+  session "$f" > "$tmp/$i" &
+  [ $((i % 4)) -ne 0 ] || wait
+done < <(find "$logs" -mindepth 2 -maxdepth 2 -type f -name '*.jsonl' -newermt "$since 00:00:00Z" 2>/dev/null)
+wait
+find "$tmp" -type f -exec cat {} + | jq -r -s -L "$lib" --arg since "$since" --arg until "$until" 'include "usage";
+  {counted: [.[] | select(.unreadable != true and .requests > 5)], short: ([.[] | select(.unreadable != true and .requests <= 5)] | length),
+   unreadable: (([.[] | select(.unreadable)] | length) + ([.[].sub_unreadable // 0] | add // 0)), broken: ([.[].broken // 0] | add // 0)}
+  | tables($since; $until)' || die "can't build the tables"
