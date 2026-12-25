@@ -73,8 +73,9 @@ profile="" plugin_id=""
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
+case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
 # shellcheck source=../lib/identity-settings.sh
-. "$(dirname "$0")/../lib/identity-settings.sh" || die "can't read the plugin's lib/identity-settings.sh"
+. "$here/../lib/identity-settings.sh" || die "can't read the plugin's lib/identity-settings.sh"
 # A value starting with -- is the next flag, not a value (--branch --continue).
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
