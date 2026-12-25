@@ -188,8 +188,8 @@ rec; has c9 "Nothing new"
 # A comment written while the script was reading is new to the next message.
 reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; rec; TR=$(jq -r .time "$S"/status/*.json)
 comment 1 0 "meanwhile" somebody; jq --arg t "$TR" '.data.repository.issueOrPullRequest.comments.nodes[-1].createdAt=$t' "$FIX/item_r_1" > "$FIX/x"; mv "$FIX/x" "$FIX/item_r_1"; rec; has "c3 meanwhile" "$LAST (by somebody, new"
-reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; touch "$FIX/slow"; T0=$(date -u +%s); rec; rm "$FIX/slow"
-comment 1 0 "meanwhile" somebody; jq --argjson t "$((T0 + 1))" '.data.repository.issueOrPullRequest.comments.nodes[-1].createdAt=($t | todate)' "$FIX/item_r_1" > "$FIX/x"; mv "$FIX/x" "$FIX/item_r_1"; rec; has "c3 while reading" "$LAST (by somebody, new"
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; touch "$FIX/slow"; rec; T1=$(date -u +%s); rm "$FIX/slow"   # the item's read takes 3 seconds: 2 before the end is after the start
+comment 1 0 "meanwhile" somebody; jq --argjson t "$((T1 - 2))" '.data.repository.issueOrPullRequest.comments.nodes[-1].createdAt=($t | todate)' "$FIX/item_r_1" > "$FIX/x"; mv "$FIX/x" "$FIX/item_r_1"; rec; has "c3 while reading" "$LAST (by somebody, new"
 # A prompt that was shown before is no news; the pick and what was explained survive a failed read and a bad --now.
 reset; intake; author a-one 1 spec dialog; issue 1 OPEN; rec; has "c9 step" "one step (1 of 1)"; rec; has "c9 step" "Nothing new since"; has "c9 step" "Needs you: one step (1 of 1)."
 sed -i.bak 's/look/look, blocked in 1:24/' "$FIX/pane_2"; rec; sed -i.bak 's/1:24/0:59/' "$FIX/pane_2"; rec; has "c9 a countdown" "Nothing new since"
