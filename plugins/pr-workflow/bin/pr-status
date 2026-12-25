@@ -325,12 +325,15 @@ else
     add_session "$f" "$name" unknown false ""
   done <<< "$(find "$prompts" -mindepth 2 -maxdepth 2 -name prompt.md -type f -mtime -7 2>/dev/null | sort)"
 fi
-# Which of them are the last message's sessions, and which of those are closed. A record from before "intakes" has only the
-# intake's row.
+# Which of them are the last message's sessions, and which of those are closed. With --redo that is the message before the
+# last, and what only the last one had seen. A record from before "intakes" has only the intake's row.
 jq -nc --argjson prev "$prev" --argjson redo "$redo" --argjson manual "$manual" --argjson seen "$seen_tmux" --arg name "$mine" --slurpfile w "$T/windows" --slurpfile s "$T/sessions" --slurpfile i "$T/intakes" '
-  (if $redo then $prev.before else $prev end) as $p | [($p.sessions // [])[].window] as $known
-  | {seen: ($seen == 1), $manual, $name, windows: $w, sessions: $s, intakes: $i, old: {sessions: ($p.sessions // []),
-     intakes: ($p.intakes // [($p.rows // [])[] | select(.item == null and .state != "not running" and (.window as $x | $known | index($x) == null)) | {window, wid: null}])}}' \
+  def ss: .sessions // [];
+  def ii: [ss[].window] as $known | .intakes // [(.rows // [])[] | select(.item == null and .state != "not running" and (.window as $x | $known | index($x) == null)) | {window, wid: null}];
+  def same($o): .window == $o.window and .item == $o.item and (.wid == $o.wid or .wid == null or $o.wid == null);
+  def and_new($late): . as $early | [$early[] | . as $e | .wid = (.wid // [$late[] | select(same($e)) | .wid][0])] + [$late[] | . as $l | select(any($early[]; same($l)) | not)];
+  (if $redo then $prev.before | {sessions: (ss | and_new($prev | ss)), intakes: (ii | and_new($prev | ii))} else $prev | {sessions: ss, intakes: ii} end) as $old
+  | {seen: ($seen == 1), $manual, $name, windows: $w, sessions: $s, intakes: $i, $old}' \
   | jq -c -f "$lib/windows.jq" > "$T/account.json" && jq -c .sessions "$T/account.json" > "$T/sessions.json" && [ -s "$T/sessions.json" ] || die "can't put the sessions together"
 
 # The PR of each session.

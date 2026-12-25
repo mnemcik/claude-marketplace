@@ -136,7 +136,9 @@ def lc: ascii_downcase;
   | (if $F.opt.now != null and (any($needs0[]; .key | lc == ($F.opt.now | lc)) | not) then ["--now \($F.opt.now | gsub("[^A-Za-z0-9:/._#-]"; "?"))"] else [] end) as $badpick
 
   # --- the table ----------------------------------------------------------------------------------------------------
-  | [$F.sessions[] | session_row(.; $needs) | select(($F.manual and .finished) | not)] as $all
+  | [$F.sessions[] | session_row(.; $needs)] as $every | [$every[] | select(($F.manual and .finished) | not)] as $all
+  # The record holds more than the table: a row that isn't shown, and what this run couldn't see, count again next time.
+  | ([$every[] | select($F.manual and .finished) | .src | select(.wid != null)] + $F.kept.sessions) as $unseen
   | ([$all[] | select(.src.gone | not) | .src.item // "" | key]) as $openitems
   | def leaves: if .src.gone | not then null elif .finished then "its work is finished" elif .src.item == null then "it is closed, and its item was never known"
         elif (.src.item | key) as $i | $openitems | index($i) != null then "another session has its item" else null end;
@@ -222,7 +224,7 @@ def lc: ascii_downcase;
             left: [$left[] | {window, why}], others: [$F.others[] | safe_name], triage_applied: $triage, decision_applied: $decided, failed: $failed},
      record: ({v: 1, time: (if $quiet then $P.time else $nowz end), sig: $sig, rows: $sig.rows,
          intakes: ([$F.intakes[] | {window, wid}] + $F.kept.intakes),
-         sessions: ([$rows[] | select(.src != null) | .src | {window, wid, item, stop, continue, start, repo, branches, pr, takeover}] + $F.kept.sessions),
+         sessions: ([$rows[] | select(.src != null) | .src | {window, wid, item, stop, continue, start, repo, branches, pr, takeover}] + [$unseen[] | {window, wid, item, stop, continue, start, repo, branches, pr, takeover}]),
          now: (if $F.opt.now == "step" or ($picked == null and $hidden) then $P.now elif $picked != null then $picked.key else null end),
          explained: ($keep + (if $explained_now and $top.at != null then {($top.key): ($now - 1 | todate)} else {} end)),
          listed: {triage: [$triage[].url], decided: $decided}}

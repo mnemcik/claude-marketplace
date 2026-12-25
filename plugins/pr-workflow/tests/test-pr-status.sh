@@ -476,7 +476,7 @@ for i in 1 2; do rec --full; has "c7 a second intake, message $i" "| ⚠️ | in
 close intake-old; rec --full; hasnt "c7 a second intake, the first closed" "⚠️ | intake"; has "c7 a second intake, the first closed" "Needs you: nothing"
 # An intake that got another intake's name is that one; one that was closed and started again is one row.
 world; rec; rename intake intake-2; rec; hasnt "c7 an intake renamed to an intake" "couldn't be read"; is_row "c7 an intake renamed to an intake" intake-2 🟡 "idle, watching"
-world; rec; close intake; window intake prompt; close a-one; window a-one prompt; rec; hasnt "c7 started again" "couldn't be read"; hasnt "c7 started again" "closed before"; has "c7 started again" "Needs you: nothing"
+world; rec; close intake; window intake prompt; close a-one; window a-one prompt; rec --full; hasnt "c7 started again" "couldn't be read"; hasnt "c7 started again" "closed before"; hasnt "c7 started again" "Left the table"; hasnt "c7 started again" "not running"; has "c7 started again" "Needs you: nothing"
 # A message without tmux, or while it fails, loses no session: not an intake of another name, not an old author.
 for how in outside fails; do
   reset; start intake-2 300 "role: intake"; window intake-2 dialog; author a-one 1 spec dialog 20000; issue 1 OPEN; rec
@@ -485,6 +485,17 @@ for how in outside fails; do
   is_row "$c" a-one ⚠️ "spec: couldn't be read"; is_row "$c" intake-2 ⚠️ "couldn't be read"; has "$c" "Needs you: unknown"
   rm -rf "$FIX" "$S"; mv "$tmp/fix2" "$FIX"; mv "$tmp/s2" "$S"; close a-one; rec; is_row "c7 tmux $how, then closed" a-one ⚠️ "spec: closed before its work was finished"
 done
+# So does a message outside tmux that doesn't show a session, because its work counts as finished.
+world; cp "$panes/dialog" "$FIX/pane_2"; comment 1 50 "Question for the owner: proposed agreement"; answer 1 40 "$LAST"; rec; ( unset TMUX TMUX_PANE; rec --full; hasnt "c7 finished, outside tmux" "a-one"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
+rename a-one my-note; rec --full; has "c7 finished, a message outside tmux, renamed" "Needs you: unknown"; has "c7 finished, a message outside tmux, renamed" "| a-one"; close my-note; rec --full; has "c7 finished, a message outside tmux, closed" "- Left the table: a-one (its work is finished)"
+# What only the message that --redo replaces had seen isn't lost either.
+reset; intake; issue 1 OPEN; rec; author a-one 1 spec dialog; rec; rename a-one my-note; for how in --redo --full; do rec $how; is_row "c10 $how, seen once" a-one ⚠️ "spec: couldn't be read"; has "c10 $how, seen once" "Needs you: unknown"; done
+reset; issue 1 OPEN; rec; intake dialog; rec; rename intake my-note; rec --redo; is_row "c10 --redo, an intake seen once" intake ⚠️ "couldn't be read"
+# One window is one row, whatever its names.
+reset; intake; rec; close intake; rm -r "$S/sessions/prompts/intake".*; window intake prompt; for i in 1 2; do rec --full; [ "$(row intake | grep -c .)" = 1 ] && ok || no "c7 one row for a new window, message $i" "$OUT"; done
+reset; intake; rec; rename intake intake-2; for i in 1 2; do rec --full; [ "$(printf '%s' "$OUT" | grep -c '| intake')" = 1 ] && ok || no "c7 one row for a renamed window, message $i" "$OUT"; done
+# The first message, with tmux failing.
+reset; intake; : > "$FIX/tmux.fail"; rec; is_row "c7 tmux fails at first" intake ⚠️ "couldn't be read"; hasnt "c7 tmux fails at first" "not running"
 # A corrected item isn't a closed window; renamed there and back, only its own row stays open.
 world; rec; rm -r "$S/sessions/prompts/a-one".*; start a-one 90 "role: author" "item: $U/issues/2" "stop: spec"; rec; hasnt "c7 a corrected item" "closed"; hasnt "c7 a corrected item" "Couldn't read"; has "c7 a corrected item" "$U/issues/2"; hasnt "c7 a corrected item" "$U/issues/1"
 world; rec; rename a-one x-auth; rec; rename x-auth a-one; rec; is_row "c7 renamed and back" a-one 🟡 "spec: at its prompt, its own step is next"; hasnt "c7 renamed and back" "couldn't be read"

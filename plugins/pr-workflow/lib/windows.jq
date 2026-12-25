@@ -36,8 +36,9 @@
    intakes: (
      [$intakes[] | . as $i | .wid = (.wid // of_intake($i)[0].wid)]
      + (if $F.manual then [] else
-         ([$i_left[] | . as $o | maybe($o) as $m | select(($F.seen | not) or ($m | length) > 0) | {window, wid: (.wid // $m[0].id), session: "unknown"}]
-          + [$w[] | select(nameless and (.name | an_intake)) | {window: .name, wid: .id, session: "unknown"}]) | unique_by([.window, .wid]) end)
+         ([$i_left[] | . as $o | maybe($o) as $m | select(($F.seen | not) or ($m | length) > 0)
+             | {window, wid: (if .wid != null and (.wid | listed) then .wid else $m[0].id end), session: "unknown"}]
+          + [$w[] | select(nameless and (.name | an_intake)) | {window: .name, wid: .id, session: "unknown"}]) | unique_by(.wid // .window) end)   # one row for each window
      | if length == 0 and ($F.seen | not) then [{window: $F.name, wid: null, session: "unknown"}] else . end),
    others: [$w[] | select(nameless and (.name | an_intake | not)) | .name],
    kept: (if $F.manual then {sessions: [$s_left[] | select(.wid != null)], intakes: [$i_left[] | select(.wid != null)]} else {sessions: [], intakes: []} end)}
