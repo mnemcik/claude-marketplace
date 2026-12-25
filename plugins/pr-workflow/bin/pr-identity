@@ -335,7 +335,7 @@ bypass_reason() {
   # Read whole before the search: a search that stops early could end git first and look like no match.
   out=$(g remote -v) || { echo "git can't list the remotes here"; return; }
   # Only a count of 0 means none: when the search can't even start, there is no count.
-  n=$(grep -Eic "[[:space:]]$login[:/]" <<< "$out")
+  n=$(grep -Eic "[[:space:]]${login}[:/]" <<< "$out")
   case $n in 0) ;; ''|*[!0-9]*) echo "the remotes here can't be searched"; return ;; *) echo "a remote here has a login in its address"; return ;; esac
   out=$(g config --name-only --list) || { echo "git can't read its settings"; return; }
   n=$(grep -Eic "^url\.$login([:/]|\.(push)?insteadof\$)" <<< "$out")
