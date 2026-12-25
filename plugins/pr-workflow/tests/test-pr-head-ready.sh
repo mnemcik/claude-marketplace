@@ -29,6 +29,7 @@ if [ "$method" = POST ]; then cat > "$FIX/posted.json"; f="$FIX/post.json"
 elif [ "$path" = graphql ]; then
   case "$query" in
     *reviewThreads*) f="$FIX/threads-${after:-first}.json" ;;
+    *viewer*) f="$FIX/viewer.json" ;;
     *'node(id'*) f="$FIX/node-$id-$after.json" ;;
     *) exit 1 ;;
   esac
@@ -274,6 +275,37 @@ run check o.x/r.y 5; [ "$rc" != 1 ] || ! printf '%s' "$out" | grep -q 'OWNER/REP
 setup; printf '{"state":"open","head":{"sha":"%s\\nzz"}}' "$H" > "$FIX/repos_o_r_pulls_5.json"; run check o/r 5; expect "head spanning lines" 1 "can't read the head"
 run check o/r 5 extra; expect "check extra args" 1 "only"
 run --help; expect "help" 0 "pr-head-ready check OWNER/REPO NUMBER"
+
+# The author identity (mnemcik/consigliere#456): --author and --owner.
+who=(--author 'au-app[bot]' --owner me)
+app() { jq -c --arg l "$2" --arg t "$3" '.comments.nodes[1].author = {__typename: $t, login: $l}' <<< "$(thread "$1" false User User)"; }   # a thread whose reply is by LOGIN, a TYPE
+viewer() { rm -f "$FIX/user.json"; echo "{\"data\":{\"viewer\":{\"login\":\"$1\"}}}" > "$FIX/viewer.json"; }   # gh api user fails for an App
+setup; viewer 'au-app[bot]'; threads_page first "[$(app T1 au-app Bot)]" false ""; run check o/r 5 "${who[@]}"; expect "the App's reply answers" 0 "clean"
+run check o/r 5 --author 'AU-App[bot]' --owner ME; expect "in another case" 0 "clean"
+run post o/r 5 "${who[@]}" "$tmp/body.md"; expect "the App posts" 0 "posted: "
+setup; viewer 'au-app[bot]'; threads_page first "[$(app T1 other-app Bot)]" false ""; run check o/r 5 "${who[@]}"; expect "another App's reply doesn't" 2 "open thread"
+setup; threads_page first "[$(app T1 au-app Bot)]" false ""; run check o/r 5; expect "without the options no App's does" 2 "open thread"
+run check o/r 5 --author '' --owner ''; expect "two empty values are none" 2 "open thread"
+setup; threads_page first "[$(jq -c 'del(.comments.nodes[1].author.login)' <<< "$(app T1 au-app Bot)")]" false ""; run check o/r 5 "${who[@]}"; expect "a bot without a login doesn't" 2 "open thread"
+setup; t1=$(thread T1 false User | jq -c '.comments.pageInfo = {hasNextPage: true, endCursor: "C1"}'); threads_page first "[$t1]" false ""
+echo '{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"author":{"__typename":"Bot","login":"au-app"}}]}}}}' > "$FIX/node-T1-C1.json"
+run check o/r 5 "${who[@]}"; expect "the App's reply on a later page" 0 "clean"; run check o/r 5; expect "and without the options" 2 "open thread"
+L='head `abcdef1` ready: x
+
+<!-- pr-head-ready acked: 7 -->'
+for u in 'au-app[bot]' me; do
+  setup; viewer 'au-app[bot]'; add_review 7 me User APPROVED "The session approves"; add_comment 50 "$u" "$L"; run check o/r 5 "${who[@]}"; expect "a mark by $u counts" 0 "clean"
+  run check o/r 5 --line 50 "${who[@]}"; expect "a line by $u counts" 0 "clean"
+done
+for u in someone au-app 'other[bot]'; do
+  setup; viewer me; add_review 7 me User APPROVED "The session approves"; add_comment 50 "$u" "$L"; run check o/r 5 "${who[@]}"; expect "a mark by $u doesn't" 2 "review needs an answer"
+  run check o/r 5 --line 50 "${who[@]}"; expect "a line by $u doesn't" 1 'no "head ready" comment by me or au-app[bot]'
+done
+setup; viewer 'au-app[bot]'; add_review 7 me User APPROVED "The session approves"; run post o/r 5 "${who[@]}" "$tmp/body.md"; expect "the approval's text needs an ack (B13)" 2 "pass --ack 7"
+run post o/r 5 --ack 7 "${who[@]}" "$tmp/body.md"; expect "and takes one" 0 "posted: "
+for u in someone 'pu-app[bot]' au-app; do setup; viewer "$u"; run post o/r 5 "${who[@]}" "$tmp/body.md"; expect "gh works as $u" 1 "gh works as $u here"; not_posted "as $u"; done
+setup; run post o/r 5 "${who[@]}" "$tmp/body.md"; expect "no viewer" 1 "can't read the authenticated login"; not_posted "no viewer"
+for a in "--author au-app[bot]" "--owner me" "--author au-app --owner me" "--author x[bot] --owner me[bot]" "--author"; do setup; run check o/r 5 $a; expect "bad: $a" 1 "--"; done
 
 echo "pr-head-ready: $pass passed, $fail failed"
 [ "$fail" = 0 ]

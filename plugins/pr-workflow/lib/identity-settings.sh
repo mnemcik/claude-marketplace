@@ -53,23 +53,26 @@ id_hidden() {
 # id_safe_dir DIR: true when the folder is yours and writable by you alone, and every folder above it is yours or root's
 # and not writable by group or others, unless sticky: nobody else can swap a part of the path. Sets ID_DIR, its path
 # without links, for all later use; or ID_ERROR. With "above" as second argument, DIR is only a folder on the way: it is
-# checked like those above it.
+# checked like those above it. Owner and mode bits only: an access list (ACL) that lets others write isn't seen, and
+# neither is a folder that holds a link on the way, because the check starts from the path without links.
 # shellcheck disable=SC2034
 id_safe_dir() {
-  local d o u
+  local d o u fix
   ID_DIR=""
   u=$(id -u) && d=$(CDPATH="" cd -P -- "$1" 2>/dev/null && pwd -P) && [ -n "$d" ] || { ID_ERROR="can't open the folder $1"; return 1; }
   case "$d" in *[[:cntrl:]]*) ID_ERROR="a control character in the path of the folder $1"; return 1 ;; esac
+  # The hint for a folder of yours; one of somebody else's isn't yours to change.
+  hint() { fix=""; [ ! -O "$1" ] || fix=" (fix: chmod go-w \"$1\")"; }
   # A find that fails or complains counts as a hit.
   if [ "${2:-}" != above ]; then
     o=$(find "$d" -prune \( ! -user "$u" -o -perm -020 -o -perm -002 \) -print 2>&1) && [ -z "$o" ] \
-      || { ID_ERROR="the folder $d isn't yours, or group or others can write to it"; return 1; }
+      || { hint "$d"; ID_ERROR="the folder $d isn't yours, or group or others can write to it$fix"; return 1; }
   fi
   ID_DIR=$d
   [ "${2:-}" = above ] || d=$(dirname "$d")
   while :; do
     o=$(find "$d" -prune \( ! -user "$u" ! -user 0 -o \( -perm -020 -o -perm -002 \) ! -perm -1000 \) -print 2>&1) && [ -z "$o" ] \
-      || { ID_ERROR="the folder $d, above $1, isn't yours or root's, or group or others can write to it"; ID_DIR=""; return 1; }
+      || { hint "$d"; ID_ERROR="the folder $d, above $1, isn't yours or root's, or group or others can write to it$fix"; ID_DIR=""; return 1; }
     [ "$d" != / ] || break
     d=$(dirname "$d")
   done

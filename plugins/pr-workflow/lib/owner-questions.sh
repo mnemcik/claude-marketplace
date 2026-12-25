@@ -1,11 +1,24 @@
-# owner-questions.sh — what counts as a post for the owner, and which marked questions are open.
-# Sourced by bin/pr-owner-post and bin/pr-status (skill pr-workflow:pr-orchestrator, section 2). Not a command.
+# owner-questions.sh — what counts as a post for the owner, which marked questions are open, and the two logins of the
+# author identity. Sourced by bin/pr-owner-post, bin/pr-head-ready and bin/pr-status (skill pr-workflow:pr-orchestrator,
+# section 2). Not a command.
 # shellcheck shell=bash disable=SC2034,SC2016
 
 M_AGREED='Posted for the owner; agreed in session.'
 M_SAID='Posted for the owner; said in session.'
 
-# jq definitions. An entry is {kind: body|comment|review|review-comment, url, body, login, bot, created, edited};
+# who_check AUTHOR OWNER: checks the values of --author and --owner (README, pr-identity): both or neither, two empty
+# ones count as neither. Sets author_l and owner_l, in lower case; dies (the caller's die) on anything else.
+who_check() {
+  author_l="" owner_l=""
+  [ -n "$1$2" ] || return 0
+  [ -n "$1" ] && [ -n "$2" ] || die "--author and --owner go together"
+  [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9-]*\[bot\]$ ]] || die "--author must be an App's login, which ends in [bot]"
+  [[ $2 =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || die "--owner must be a GitHub login"
+  author_l=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]'); owner_l=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+}
+
+# jq definitions. An entry is {kind: body|comment|review|review-comment, url, body, login, bot, created, edited}, and
+# by_author: true when the App of the author identity wrote it, which may ask a question and nothing more;
 # times are ISO 8601 in UTC, so they compare as strings.
 OWNER_JQ='
   def m_agreed: "Posted for the owner; agreed in session.";
@@ -20,7 +33,8 @@ OWNER_JQ='
          and ($t[0] | test("^Answers: https://github\\.com/[^ \t\u000b\f]+$"))
       then ($t[0] | ltrimstr("Answers: ")) else null end;
   def first_line: (.body // "") | split("\n")[0] // "" | sub("\r$"; "");
-  def is_question($owner): .login == $owner and (first_line | test("^Question for the owner( \\(intake\\))?:"));
+  def is_question($owner): (.login == $owner and (first_line | test("^Question for the owner( \\(intake\\))?:")))
+    or (.by_author == true and (first_line | test("^Question for the owner:")));
   def is_switchover: first_line | test("^Question for the owner \\(intake\\): *triage switch-over"; "i");
   def is_triage: (first_line | test("^Question for the owner \\(intake\\): *triage\\b"; "i")) and (is_switchover | not);
   # The questions among an item'"'"'s entries, each with `answered` (the last answering post, or null), `agreed` (one of them is an agreement) and `open`.

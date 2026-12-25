@@ -257,6 +257,16 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.26.0 — 2026-12-25 — the roles know the author sessions' own GitHub identity
+
+- **Added:** with the seven settings of 0.25.0 filled in, `pr-author`, `pr-intake` and `pr-orchestrator` follow rules for that identity: whose posts count (what the author App posts is an author's, never your word), pull requests from the fork, and the intake approving them itself instead of asking CodeRabbit. The README has the setup guide, how to change a key and how to switch it off ("pr-identity"). With the settings empty the roles work as before. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 2)
+- **Added:** `pr-fork-runs` starts the workflow runs that wait on an author session's pull request, and says whether they are done. It refuses anybody else's pull request.
+- **Added:** `pr-owner-post trusted` says whether only you touched a comment of yours: it fails when another account edited it last or deleted a comment on the item after it. The roles run it before they act on what you wrote, when the identity is configured.
+- **Added:** `--author` and `--owner` for `pr-head-ready` and `pr-owner-post`, and `--author` for `pr-status`, so that they count the author App's posts as an author's. Without them nothing changes, except that `pr-owner-post post` now refuses under any App.
+- **Changed:** `pr-identity check` also fails when the state folder can't be used, and names the command that repairs a folder others can write to. Before, only the author's start found it.
+- **Changed:** `pr-status` counts unpushed commits against the branch a clone pushes to, when that is another remote than the one it fetches from.
+- **Fixed:** the text of 0.25.0 said that nothing changes while the settings are empty. One thing does: an author's start command names the settings that `pr-session` read.
+
 ### 0.25.0 — 2026-12-25 — author sessions can get a GitHub identity of their own (off by default)
 
 - **Added:** `pr-identity` signs an author session in to GitHub as two GitHub Apps instead of the account `gh` is signed in as: one that works on pull requests and issues in the repos, and one that can push only to their forks. The session gets tokens that end after an hour and are renewed while it runs, never a key, and it never falls back to your account. `check`, `run`, `whoami`, `checkout` and `fork` are described in the README ("pr-identity"). ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 2)

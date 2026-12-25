@@ -1,0 +1,162 @@
+#!/bin/bash
+# pr-fork-runs — starts the workflow runs that wait for an approval on an author session's pull request, and says
+# whether that pull request's runs are done. Part of the pr-workflow plugin (skill pr-workflow:pr-intake; README).
+#
+# Usage:
+#   pr-fork-runs approve OWNER/REPO NUMBER    start what waits on the pull request's current head
+#   pr-fork-runs check OWNER/REPO NUMBER      has every run on that head ended, and is there one?
+#
+# Author sessions with a GitHub identity of their own (pr-identity) open pull requests from a fork, and GitHub then
+# starts no run after a push until somebody with write access approves it. Both commands refuse (exit 1) unless the
+# App of that identity opened the pull request, from the fork owner's fork of that repo: nobody else's runs are started
+# here, so an outside contributor's still get a look first. The settings are read as pr-identity reads them: from the
+# profile $PR_WORKFLOW_PROFILE names, else from the user settings.
+#
+# `approve`: right after a push there may be no run yet. When the repo has a workflow for pull requests, it waits up to
+# two minutes for one, and fails (exit 2) when none appears. Runs that started by themselves count as success.
+# `check`: exit 0 when no run on the head waits or is still going and, where the repo has a workflow for pull requests,
+# there is one. It doesn't say that the runs passed: that is what the pull request's checks show.
+# While a pull request has a conflict with its base GitHub starts no run: with none on the head, both say so (exit 3).
+#
+# "Has a workflow for pull requests" is read from the files GitHub would run, those of the pull request's test merge: a
+# `pull_request` trigger in the `on` part of one. One whose filters leave this pull request out counts too, so in a
+# repo where every such workflow has filters, a pull request can lack a run for good: that shows as exit 2.
+#
+# Exit codes: 0 done; 1 usage, a refusal or a failed call; 2 no run appeared (approve), or not done yet (check);
+# 3 no run, because of a conflict. PR_FORK_RUNS_WAIT and PR_FORK_RUNS_POLL (seconds) change the timings, for tests.
+
+set -u -o pipefail
+export LC_ALL=C
+die() { echo "pr-fork-runs: $*" >&2; exit 1; }
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
+for c in jq gh; do command -v $c >/dev/null || die "needs $c"; done
+lib="$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd)/identity-settings.sh"
+[ -f "$lib" ] || die "missing $lib"
+# shellcheck source=../lib/identity-settings.sh
+. "$lib"
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+int_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+
+cmd=${1:-}
+case "$cmd" in
+  approve|check) ;;
+  -h|--help) usage; exit 0 ;;
+  '') usage >&2; exit 1 ;;
+  *) die "unknown command $cmd (approve or check)" ;;
+esac
+[ $# = 3 ] || die "usage: pr-fork-runs $cmd OWNER/REPO NUMBER"
+repo=$2 num=$3
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "OWNER/REPO expected, got '$repo'"
+case "/$repo/" in */./*|*/../*) die "OWNER/REPO expected, got '$repo'" ;; esac
+[[ $num =~ ^[1-9][0-9]*$ ]] || die "NUMBER expected, got '$num'"
+identity_load "${PR_WORKFLOW_PROFILE:-}"
+case $? in
+  0) ;;
+  2) die "the author identity isn't configured (README, pr-identity), so there is no author's fork whose runs to start" ;;
+  *) die "$ID_ERROR" ;;
+esac
+found=""
+for r in "${ID_REPOS[@]}"; do [ "$(lower "$r")" = "$(lower "$repo")" ] && found=$r; done
+[ -n "$found" ] || die "$repo isn't one of the author or intake repos"
+repo=$found
+# shellcheck disable=SC2154
+fork=$(lower "$ID_fork_owner/${repo#*/}") author=$(lower "$ID_author_login")
+
+# read_pr: sets head, conflict (true, false or unknown) and merge (the test merge's SHA, or empty); refuses any other PR.
+read_pr() {
+  local pr why
+  pr=$(gh api "repos/$repo/pulls/$num") || die "can't read $repo#$num"
+  why=$(printf '%s' "$pr" | jq -r --arg a "$author" --arg f "$fork" --arg r "$(lower "$repo")" '
+    def l: (. // "") | tostring | ascii_downcase;
+    if .state != "open" then "it isn\u0027t open"
+    elif (.user.login | l) != $a or .user.type != "Bot" then "the author App didn\u0027t open it"
+    elif (.base.repo.full_name | l) != $r then "it belongs to another repo"
+    elif (.head.repo.full_name | l) != $f or .head.repo.fork != true then "it doesn\u0027t come from the fork \($f)"
+    else "" end') || die "unexpected answer about $repo#$num"
+  [ -z "$why" ] || die "refused, $repo#$num: $why"
+  head=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
+  [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
+  conflict=$(printf '%s' "$pr" | jq -r 'if .mergeable == false then "true" elif .mergeable == true then "false" else "unknown" end')
+  merge=$(printf '%s' "$pr" | jq -r '.merge_commit_sha // ""')
+  [ "$conflict" != false ] || [[ $merge =~ ^[0-9a-f]{40}$ ]] || die "can't read the test merge of $repo#$num"
+}
+# read_runs: the runs on that head that come from the fork, into runs: [{id, event, name, waits, open}]. The same commit
+# can be on somebody else's pull request too: its runs name another repository.
+read_runs() {
+  runs=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&per_page=100" | jq -sce --arg f "$fork" --arg h "$head" '
+    if length > 0 and all(.[]; (.workflow_runs | type) == "array" and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string"))
+    then [.[].workflow_runs[] | select(.head_sha == $h and ((.head_repository.full_name // "") | ascii_downcase) == $f)
+      | {id, event, name: ((.name // "") | tostring | gsub("[^A-Za-z0-9 ._/-]"; "?") | .[:60]),
+         waits: (.status == "action_required" or .conclusion == "action_required"), open: (.status != "completed")}] | unique_by(.id)
+    else error("shape") end' 2>/dev/null) || die "can't list the runs on ${head:0:7}"
+}
+some() { printf '%s' "$runs" | jq -e "$1" >/dev/null; }
+no_run() { ! some 'any(.[]; .event == "pull_request")'; }
+# has_workflow: true when a workflow file of the test merge has a pull_request trigger. One whose `on` part isn't found
+# counts as one that has.
+has_workflow() {
+  local out files p text on
+  if ! out=$(gh api "repos/$repo/contents/.github/workflows?ref=$merge" 2>/dev/null); then
+    # A repo without the folder answers 404, and so does a commit that can't be read.
+    [ "$(printf '%s' "$out" | jq -r '.status? // "" | tostring' 2>/dev/null)" = 404 ] && gh api "repos/$repo/commits/$merge" >/dev/null 2>&1 && return 1
+    die "can't list the workflows of $repo"
+  fi
+  files=$(printf '%s' "$out" | jq -r 'if type == "array" then .[] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path else error("shape") end' 2>/dev/null) \
+    || die "unexpected answer about the workflows of $repo"
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    [[ $p =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] || return 0   # a name that isn't put into a request
+    text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
+    on=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/^#.*//; s/[[:space:]]#.*//' \
+      | awk '/^["\047]?(on|true)["\047]?[[:space:]]*:/ {on = 1; print; next} on && /^[^[:space:]-]/ {exit} on')
+    [ -n "$on" ] || return 0
+    grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)' <<< "$on" && return 0
+  done <<< "$files"
+  return 1
+}
+conflicts() { echo "no run on $repo#$num @ $head: it has a conflict with its base, and GitHub starts none until the author merges the base"; exit 3; }
+
+if [ "$cmd" = check ]; then
+  read_pr; read_runs
+  if some 'any(.[]; .waits or .open)'; then
+    echo "not done: $repo#$num @ $head"
+    printf '%s' "$runs" | jq -r '.[] | select(.waits or .open) | "  - run \(.id) (\(.name)) \(if .waits then "waits for an approval" else "is still going" end)"'
+    exit 2
+  fi
+  if no_run; then
+    case "$conflict" in
+      true) conflicts ;;
+      unknown) echo "not done: $repo#$num @ $head has no run, and GitHub is still working out whether it can be merged"; exit 2 ;;
+    esac
+    if has_workflow; then echo "not done: $repo#$num @ $head has no run yet"; exit 2; fi
+  fi
+  echo "done: $(printf '%s' "$runs" | jq length) runs on $repo#$num @ $head have ended"
+  exit 0
+fi
+
+wait=$(int_or "${PR_FORK_RUNS_WAIT:-}" 120) poll=$(int_or "${PR_FORK_RUNS_POLL:-}" 5)
+end=$(($(date +%s) + wait)) started=" " n=0 first="" looked=0
+while :; do
+  read_pr
+  # A push meanwhile: this call is for one head, and the next one takes the new head.
+  [ -z "$first" ] || [ "$head" = "$first" ] || die "the head of $repo#$num moved from ${first:0:7} to ${head:0:7} meanwhile; run this again"
+  first=$head
+  read_runs
+  new=0
+  for id in $(printf '%s' "$runs" | jq -r '.[] | select(.waits) | .id'); do
+    case "$started" in *" $id "*) continue ;; esac   # GitHub can show it as waiting for a moment longer
+    gh api --method POST "repos/$repo/actions/runs/$id/approve" >/dev/null || die "can't start run $id on $repo#$num ($n started before it)"
+    started="$started$id " n=$((n + 1)) new=1
+  done
+  # After a start one more look: the runs of one push don't have to appear all at once.
+  if [ "$new" = 0 ] || [ "$(date +%s)" -ge "$end" ]; then
+    no_run || { echo "ok: $n runs started on $repo#$num @ $head, of $(printf '%s' "$runs" | jq length) there"; exit 0; }
+    [ "$conflict" != true ] || conflicts
+    if [ "$looked" = 0 ] && [ "$conflict" = false ]; then
+      has_workflow || { echo "ok: $n runs started on $repo#$num @ $head; the repo has no workflow for pull requests"; exit 0; }
+      looked=1
+    fi
+    [ "$(date +%s)" -lt "$end" ] || { echo "no run appeared on $repo#$num @ $head in $wait seconds"; exit 2; }
+  fi
+  sleep "$poll"
+done

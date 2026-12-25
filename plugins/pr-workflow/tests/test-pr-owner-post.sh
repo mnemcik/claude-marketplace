@@ -26,6 +26,8 @@ done
 echo "$method $path" >> "$FIX/calls"
 case "$*$path" in *labels*) echo "LABEL CALL" >> "$FIX/calls" ;; esac
 if [ "$method" = POST ]; then cat > "$FIX/posted.json"; f="$FIX/post.json"
+elif [ "$path" = graphql ] && [ -n "$jqf" ] && [ ${#ids[@]} = 0 ]; then f="$FIX/viewer.json"
+elif [ "$path" = graphql ] && [ ${#ids[@]} = 0 ]; then f="$FIX/trust.json"
 elif [ "$path" = graphql ]; then   # only the nodes asked for, as GitHub returns them
   jq '.data.nodes |= map(. as $n | select($ARGS.positional | index($n.id)))' "$FIX/graphql.json" --args ${ids[@]+"${ids[@]}"} < /dev/null > "$FIX/graphql.sent.json" || exit 1
   f="$FIX/graphql.sent.json"
@@ -421,6 +423,65 @@ check "a failed gh call exits 1" 1 $rc "$out" "can't list comments"
 out=$(post --token 'nonsense~' --agreed "$tmp/ans.md"); rc=$?
 check "bad token" 1 $rc "$out" "bad token"
 check "needs a marker flag" 1 "$(post --token "$TOK" "$tmp/ans.md" >/dev/null; echo $?)" ""
+
+# The author identity (mnemcik/consigliere#456): the App's comments are shown and checked, and it never posts.
+who=(--author 'au-app[bot]' --owner owner)
+setup false; add_comment 11 'au-app[bot]' Bot 2026-11-30T10:30:00Z "a revised proposal"; add_comment 12 'other[bot]' Bot 2026-11-30T10:31:00Z "noise"
+out=$("$BASH" "$op" show o/r 5 comment:10 "${who[@]}" 2>&1); rc=$?
+check "show prints the App's later comment" 0 $rc "$out" "| a revised proposal"
+check "and lists it" 0 0 "$(printf '%s\n' "$out" | grep -c '~c11$')" "1"
+check "another bot's isn't shown" 0 0 "$(printf '%s\n' "$out" | grep -c noise)" "0"
+out=$("$BASH" "$op" show "${who[@]}" o/r 5 comment:10 2>&1); check "options first" 0 $? "$out" "| a revised proposal"
+for o in "" "--author  --owner "; do   # without the options, and with two empty values, as before
+  if [ -z "$o" ]; then out=$("$BASH" "$op" show o/r 5 comment:10 2>&1); else out=$("$BASH" "$op" show o/r 5 comment:10 --author '' --owner '' 2>&1); fi
+  check "without an identity it isn't shown '$o'" 0 0 "$(printf '%s\n' "$out" | grep -c 'revised')" "0"
+done
+out=$(post "${who[@]}" --token "$TOK" --agreed "$tmp/ans.md"); check "an App's comment that wasn't shown refuses" 2 $? "$out" "not shown: comment by au-app[bot]"
+out=$(post "${who[@]}" --token "${TOK}c11" --agreed "$tmp/ans.md"); check "one that was shown doesn't" 0 $? "$out" "posted: "
+setup false; add_comment 11 'au-app[bot]' Bot 2026-11-30T11:30:00Z "after the show"
+out=$(post "${who[@]}" --token "$TOK" --agreed "$tmp/ans.md"); check "the App's newer comment refuses" 2 $? "$out" "newer comment by au-app[bot]"
+setup false; add_comment 11 'au-app[bot]' Bot 2026-11-30T11:30:00Z "$(printf 'yes\n\nAnswers: %s\nPosted for the owner; agreed in session.' "$U/issues/5#issuecomment-10")"
+out=$(post "${who[@]}" --token "$TOK" --ack comment:11 --agreed "$tmp/ans.md"); check "the App's text in that form is no post for the owner (AC8)" 2 $? "$out" "is not a post for the owner"
+setup false; rm "$FIX/user.json"; echo '{"data":{"viewer":{"login":"au-app[bot]"}}}' > "$FIX/viewer.json"
+for o in "" 1; do out=$(post ${o:+"${who[@]}"} --token "$TOK" --agreed "$tmp/ans.md"); check "the App can't post for the owner (B8) $o" 2 $? "$out" "REFUSED: gh works as au-app[bot]"; done
+out=$(post --token "$TOK" --agreed --dry-run "$tmp/ans.md"); check "nor try it" 2 $? "$out" "REFUSED"
+check "nothing posted" 0 0 "$(test -f "$FIX/posted.json" && echo posted || echo none)" "none"
+setup false; echo '{"login":"someone"}' > "$FIX/user.json"; out=$(post "${who[@]}" --token "$TOK" --agreed "$tmp/ans.md"); check "nor another account" 2 $? "$out" "not as the owner's account"
+out=$("$BASH" "$op" show o/r 5 comment:10 --author 'au-app[bot]' 2>&1); check "one option alone" 1 $? "$out" "go together"
+
+# trusted (AC9).
+trust() { # editedAt editor-json deletions-json [by] [kind]
+  setup true; local by=${4:-owner}
+  jq --arg u "$by" '.user = {login: $u}' "$FIX/repos_o_r_issues_comments_10.json" > "$FIX/x"; mv "$FIX/x" "$FIX/repos_o_r_issues_comments_10.json"
+  echo '{"id":20,"html_url":"'$U'/pull/5#pullrequestreview-20","pull_request_url":"x/pulls/5","body":"yes","submitted_at":"2026-11-30T10:00:00Z","node_id":"R_20","user":{"login":"'"$by"'"}}' > "$FIX/repos_o_r_pulls_5_reviews_20.json"
+  echo '{"id":30,"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"x/pulls/5","pull_request_review_id":20,"body":"yes","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"'"$by"'"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
+  page "$1" "$2" "$3" false > "$FIX/trust.json"
+}
+page() { jq -nc --arg e "$1" --argjson ed "$2" --argjson d "$3" --argjson m "$4" '{data:{node:{__typename:"IssueComment",lastEditedAt:(if $e == "" then null else $e end),editor:$ed},repository:{issueOrPullRequest:{timelineItems:{pageInfo:{hasNextPage:$m,endCursor:"x"},nodes:$d}}}}}'; }
+del() { jq -nc --arg at "$1" --argjson a "$2" '[{createdAt: $at, actor: $a, deletedCommentAuthor: {login: "owner"}}]'; }
+ow='{"login":"owner","__typename":"User"}'; ap='{"login":"au-app","__typename":"Bot"}'
+tr_() { out=$("$BASH" "$op" trusted o/r 5 "${@:-comment:10}" "${who[@]}" 2>&1); rc=$?; }
+for id in comment:10 10 "$U/issues/5#issuecomment-10" review:20 review-comment:30 "$U/pull/5#discussion_r30"; do
+  trust "" null '[]'; tr_ "$id"; check "trusted: untouched $id" 0 $rc "$out" "trusted: $U"
+  trust 2026-11-30T12:00:00Z "$ap" '[]'; tr_ "$id"; check "trusted: edited by the App $id" 2 $rc "$out" "it was last edited by au-app[bot] at 2026-11-30T12:00:00Z"
+  trust "" null "$(del 2026-11-30T12:00:00Z "$ap")"; tr_ "$id"; check "trusted: a comment deleted after $id" 2 $rc "$out" "au-app[bot] deleted a comment by owner on the item at 2026-11-30T12:00:00Z"
+done
+trust 2026-11-30T12:00:00Z "$ow" "$(del 2026-11-30T12:00:00Z "$ow")"; tr_; check "trusted: the owner's own edit and deletion" 0 $rc "$out" "trusted: "
+trust "" null "$(del 2026-11-30T09:59:59Z "$ap")"; tr_; check "trusted: a deletion before it" 0 $rc "$out" "trusted: "
+trust "" null "$(del 2026-11-30T10:00:00Z "$ap")"; tr_; check "trusted: in the same second" 2 $rc "$out" "deleted a comment"
+trust 2026-11-30T12:00:00Z null '[]'; tr_; check "trusted: edited by an account that is gone" 2 $rc "$out" "an account that no longer exists"
+trust "" null "$(del 2026-11-30T12:00:00Z null)"; tr_; check "trusted: deleted by an account that is gone" 2 $rc "$out" "an account that no longer exists deleted"
+trust 2026-11-30T12:00:00Z '{"login":"owner","__typename":"Bot"}' '[]'; tr_; check "trusted: an App with the owner's name" 2 $rc "$out" "owner[bot]"
+trust "" null '[]' 'au-app[bot]'; tr_; check "trusted: written by the App" 2 $rc "$out" "it was written by au-app[bot], not by owner"
+trust "" null '[]' OWNER; tr_; check "trusted: another case" 0 $rc "$out" "trusted: "
+trust "" null '[]'; { page "" null '[]' true; page "" null "$(del 2026-11-30T12:00:00Z "$ap")" false; } > "$FIX/trust.json"; tr_; check "trusted: on the second page" 2 $rc "$out" "deleted a comment"
+trust "" null '[]'; page "" null '[]' true > "$FIX/trust.json"; tr_; check "trusted: a page missing" 1 $rc "$out" "can't read its edits"
+for x in '{"errors":[1]}' '{"data":{"node":null}}' '{}' ''; do trust "" null '[]'; echo "$x" > "$FIX/trust.json"; tr_; check "trusted: an odd answer $x" 1 $rc "$out" "can't read its edits"; done
+trust "" null '[]'; jq '.data.repository.issueOrPullRequest.timelineItems.nodes = [null]' "$FIX/trust.json" > "$FIX/x"; mv "$FIX/x" "$FIX/trust.json"; tr_; check "trusted: a deletion that can't be read" 1 $rc "$out" "can't read its edits"
+trust "" null '[]'; rm "$FIX/trust.json"; tr_; check "trusted: no answer" 1 $rc "$out" "can't read its edits"
+trust "" null '[]'; tr_ body; check "trusted: not the body" 1 $rc "$out" "not the item's body"
+trust "" null '[]'; out=$("$BASH" "$op" trusted o/r 5 10 2>&1); check "trusted: without the options, the account gh works as" 0 $? "$out" "trusted: "
+trust "" null '[]'; out=$("$BASH" "$op" trusted o/r 6 10 2>&1); check "trusted: another item's comment" 1 $? "$out" "is on #5, not on #6"
 
 echo "pr-owner-post tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

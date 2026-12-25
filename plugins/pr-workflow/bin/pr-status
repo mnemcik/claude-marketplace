@@ -4,7 +4,7 @@
 #
 # Usage:
 #   pr-status [--record [--version V] [--full] [--now URL|step] [--explain] [--redo]] [--json]
-#             --repos OWNER/REPO[,…] [--tracker URL] [--gate NAME] [--state-dir DIR]
+#             --repos OWNER/REPO[,…] [--tracker URL] [--gate NAME] [--author LOGIN] [--state-dir DIR]
 #   pr-status --listed --repos OWNER/REPO[,…] [--tracker URL] [--state-dir DIR]
 #
 # The message has slots, "<<…>>", for what needs judgement; the session replaces each one and copies the rest as printed.
@@ -16,6 +16,8 @@
 # --explain   print the explanation slots again for a question that was explained before.
 # --redo      the last recorded message never reached the owner: start from the one before it.
 # --json      the same data as JSON. --gate is the gate status's name; it isn't counted as a check.
+# --author    the login, with its [bot], of the App that author sessions work as (pr-identity): its questions, "head ready"
+#             lines, status comments, decision records and pull requests count as an author's. Empty: there is none.
 # --listed    print the applied issues and decisions the last recorded message listed ("triage URL", "decision URL").
 #
 # Which sessions: the windows of this tmux session that pr-session started (their start folder under DIR/sessions/prompts),
@@ -43,7 +45,7 @@ for f in owner-questions.sh session-state.sh windows.jq status.jq; do [ -f "$lib
 # shellcheck source=../lib/session-state.sh
 . "$lib/session-state.sh"
 
-repos="" tracker="" gate="" version="" now="" root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow"
+repos="" tracker="" gate="" author="" version="" now="" root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow"
 given=0 record=false full=false explain=false redo=false json=0 listed=0
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
     --repos) need "$@"; repos="$repos,$2"; shift 2 ;;
     --tracker) need "$@"; tracker=$2; shift 2 ;;
     --gate) need "$@"; gate=$2; shift 2 ;;
+    --author) [ $# -ge 2 ] || die "--author needs a value"; author=$2; shift 2 ;;
     --version) need "$@"; version=$2; shift 2 ;;
     --now) need "$@"; now=$2; shift 2 ;;
     --state-dir) need "$@"; root=$2 given=1; shift 2 ;;
@@ -67,6 +70,7 @@ done
 if [ "$record" = false ] && { [ -n "$version" ] || [ -n "$now" ] || [ "$full" = true ] || [ "$explain" = true ] || [ "$redo" = true ]; }; then
   die "--version, --full, --now, --explain and --redo go with --record"
 fi
+[ -z "$author" ] || [[ "$author" =~ ^[A-Za-z0-9][A-Za-z0-9-]*\[bot\]$ ]] || die "bad --author (an App's login, which ends in [bot])"
 case "$version" in *[!A-Za-z0-9._+-]*) die "bad --version" ;; esac
 list=$(printf '%s' "$repos" | tr ',' '\n' | tr -d ' \t' | tr '[:upper:]' '[:lower:]' | sed '/^$/d' | sort -u)
 [ -n "$list" ] || die "--repos needs at least one owner/repo"
@@ -138,7 +142,7 @@ q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owne
   ... on Issue{url body state createdAt closedAt lastEditedAt author{login __typename} labels(first:100){nodes{name}}
     timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login}} ... on ReopenedEvent{createdAt actor{login}}}}
     closedByPullRequestsReferences(first:50,includeClosedPrs:true){pageInfo{hasNextPage} nodes{url}}
-    refs:timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{source{... on PullRequest{url author{login}}}}}}
+    refs:timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{source{... on PullRequest{url author{login __typename}}}}}}
     comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{...C}}}
   ... on PullRequest{url body state createdAt closedAt mergedAt lastEditedAt isDraft headRefOid mergeStateStatus author{login __typename} labels(first:100){nodes{name}}
     timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login}} ... on ReopenedEvent{createdAt actor{login}}}}
@@ -147,9 +151,12 @@ q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owne
       ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}}
     comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{...C}}
     reviews(first:50,after:$v){pageInfo{hasNextPage endCursor} nodes{...R}}}}}}'"$q_fields"
+# The author App ($author, "" for none). GraphQL names it without the [bot], and a person could register that name: it is
+# the App only where GitHub also says Bot.
+j_app='def app: $author != "" and .__typename == "Bot" and ((.login // "") | ascii_downcase) + "[bot]" == ($author | ascii_downcase);'
 # One page to an item's facts. The entries of further pages are appended.
-j_item='
-  def who: {login: (.author.login // null), bot: (.author.__typename == "Bot")};
+j_item="$j_app"'
+  def who: {login: (.author.login // null), bot: (.author.__typename == "Bot"), by_author: ((.author // {}) | app)};
   def whole: if (.url | type) == "string" then . else error("shape") end;
   def entry($k; $at): whole | if ($at | type) == "string" and (.body | type) == "string" then . else error("shape") end | {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
   def pages: (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean";
@@ -161,7 +168,7 @@ j_item='
      labels: [.labels.nodes[].name | if type == "string" then . else error("shape") end],
      events: [.timelineItems.nodes[] | select(.createdAt != null) | {type: (if has("label") then "labeled" else "reopened" end), label: (.label.name // ""), login: (.actor.login // null), at: .createdAt}],
      closing: [(.closingIssuesReferences.nodes // [])[] | if (.state | type) == "string" then . else error("shape") end | {state, closed: .closedAt}],
-     prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and .author.login == $owner) | .url] | unique),
+     prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and (.author.login == $owner or ((.author // {}) | app))) | .url] | unique),
      draft: .isDraft, head: .headRefOid, merge: .mergeStateStatus, merged: .mergedAt, last_commit: $k.committedDate,
      checks: [($k.statusCheckRollup.contexts.nodes // [])[] | if .__typename == "CheckRun"
        then {name, workflow: (.checkSuite.workflowRun.workflow.name // ""), at: .startedAt, state: (if .status == "COMPLETED" then .conclusion else .status end)}
@@ -180,7 +187,7 @@ fetch_item() {
   while :; do
     a=(-f query="$q_item" -f o="$o" -f r="$r" -F n="$n")
     [ -z "$c" ] || a+=(-f c="$c"); [ -z "$v" ] || a+=(-f v="$v")
-    page=$(gh api graphql "${a[@]}" 2>/dev/null) && one=$(printf '%s' "$page" | jq -c --arg owner "$owner" "$j_item" 2>/dev/null) && [ -n "$one" ] \
+    page=$(gh api graphql "${a[@]}" 2>/dev/null) && one=$(printf '%s' "$page" | jq -c --arg owner "$owner" --arg author "$author" "$j_item" 2>/dev/null) && [ -n "$one" ] \
       || { failed "$(short "$u")" "GitHub didn't answer"; return; }
     if [ "${2:-}" = pr ] && [ -z "$all" ] && [ "$i" = 0 ] && printf '%s' "$one" | jq -e '.is_pr and .state == "OPEN" and .merge == "UNKNOWN"' >/dev/null; then
       i=1; sleep "${PR_STATUS_RETRY:-3}"; continue
@@ -228,11 +235,12 @@ fetch_advisories() { # REPO
   echo read > "$T/advs-$(name_of "$1")"
 }
 # shellcheck disable=SC2016
-q_branch='query($o:String!,$r:String!,$b:String!,$endCursor:String){repository(owner:$o,name:$r){pullRequests(headRefName:$b,first:50,after:$endCursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{url state createdAt isCrossRepository author{login}}}}}'
+q_branch='query($o:String!,$r:String!,$b:String!,$endCursor:String){repository(owner:$o,name:$r){pullRequests(headRefName:$b,first:50,after:$endCursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{url state createdAt isCrossRepository author{login __typename}}}}}'
+# A PR of the branch: the owner's from the repo itself, or the author App's, which comes from a fork.
 fetch_branch() { # REPO BRANCH FILE
   local out
-  out=$(gh api graphql --paginate -f query="$q_branch" -f o="${1%%/*}" -f r="${1#*/}" -f b="$2" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg owner "$owner" \
-      'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" and (.isCrossRepository | type) == "boolean" then . else error("shape") end | select(.isCrossRepository == false and .author.login == $owner) | {url, state, created: .createdAt}]' 2>/dev/null) \
+  out=$(gh api graphql --paginate -f query="$q_branch" -f o="${1%%/*}" -f r="${1#*/}" -f b="$2" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg owner "$owner" --arg author "$author" \
+      "$j_app"'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" and (.isCrossRepository | type) == "boolean" then . else error("shape") end | select((.isCrossRepository == false and .author.login == $owner) or ((.author // {}) | app)) | {url, state, created: .createdAt}]' 2>/dev/null) \
     && [ -n "$out" ] || { failed "$1, the pull request of branch $(printf '%s' "$2" | tr -c 'A-Za-z0-9._/-' '?')" "GitHub didn't answer"; return; }
   printf '%s\n' "$out" > "$3"
 }

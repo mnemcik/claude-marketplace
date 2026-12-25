@@ -113,9 +113,12 @@ repo_of() {
   printf '%s\n' "$u" | sed -nE 's#^.*[/:]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\1#p'
 }
 
-# unpushed DIR: the number of commits the upstream lacks, "none" with no upstream, or nothing when it can't be read.
+# unpushed DIR: the number of commits the upstream lacks, "none" with no upstream, or nothing when it can't be read. In a
+# clone that pushes to another remote (an author's, to the fork), it is the branch there that counts.
 unpushed() {
+  local up='@{u}'
   git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  if git -C "$1" rev-parse --verify -q '@{u}' >/dev/null 2>&1; then git -C "$1" rev-list --count '@{u}..HEAD' 2>/dev/null
+  [ -z "$(git -C "$1" config remote.pushDefault 2>/dev/null)" ] || up='@{push}'
+  if git -C "$1" rev-parse --verify -q "$up" >/dev/null 2>&1; then git -C "$1" rev-list --count "$up..HEAD" 2>/dev/null
   else echo none; fi
 }

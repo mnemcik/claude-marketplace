@@ -282,6 +282,38 @@ jq --arg q "$Q" --arg c "$(at 30)" '. + [{html_url:"x",body:"Yes.\n\nAnswers: \(
 reset; intake; issue 1 OPEN; label needs-owner 1; comment 1 40 "Question for the owner: a?"; Q=$LAST; cp "$FIX/item_r_1" "$FIX/item_r_1.P2"; edit 1 '.comments = {pageInfo:{hasNextPage:true,endCursor:"P2"},nodes:[]}'; q "one on the second page" yes
 }
 
+# The author App of the author identity (mnemcik/consigliere#456): with --author its posts are an author's.
+part_identity() {
+A="au-app[bot]"
+app() { edit "$1" ".comments.nodes[-1].author = {login: \"${2:-au-app}\", __typename: \"${3:-Bot}\"}"; }   # the last comment is by it
+open_q() { run ${1:+--author "$1"} --json; printf '%s' "$OUT" | jq -e --arg q "$Q" 'any(.needs[]; .kind == "question" and .url == $q)' >/dev/null && st=yes || st=no; [ "$st" = "$2" ] && ok || no "id: $3 should be open: $2" "$OUT"; }
+ask() { reset; intake; issue 1 OPEN; comment 1 40 "$1"; Q=$LAST; app 1 "${2:-}" "${3:-}"; label needs-owner 1; }
+ask "Question for the owner: a?"; open_q "$A" yes "the App's question"; open_q "AU-App[bot]" yes "the App's question, another case"; open_q "" no "the App's question without --author"; open_q "other[bot]" no "another App's question"
+answer 1 30 "$Q"; open_q "$A" no "the App's question, answered by the owner"
+ask "Question for the owner: a?"; comment 1 30 "$(printf 'Yes.\n\nAnswers: %s\nPosted for the owner; agreed in session.' "$Q")"; app 1; open_q "$A" yes "one the App answered itself (AC8)"
+ask "Question for the owner: a?" au-app User; open_q "$A" no "a person with the App's name"
+ask "Question for the owner (intake): a?"; open_q "$A" no "the App in the intake's form"
+ask "Question for the owner: a?"; run --author ""; hasnt "id: an empty --author" "issuecomment-$CID"
+# The pull request comes from the fork, and its head-ready line, status comment and records are the App's.
+forkpr() { reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; edit 7 '.author = {login: "au-app", __typename: "Bot"}'
+  jq -c --arg t "${1:-Bot}" '.data.repository.pullRequests.nodes[0] |= (.isCrossRepository = true | .author = {login: "au-app", __typename: $t})' "$FIX/branch_r_b" > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; }
+forkpr; run --author "$A"; is_row "id: its pull request" a-one 🟡 "pull request: waits for the intake"; run; is_row "id: without --author" a-one 🟡 "implementation: at its prompt, its own step is next"
+forkpr User; run --author "$A"; is_row "id: a person's fork" a-one 🟡 "implementation: at its prompt, its own step is next"
+forkpr; edit 7 ".commits.nodes[0].commit.committedDate=\"$(at 10)\""; run --author "$A"; is_row "id: a new head" a-one 🟡 "pull request: at its prompt, its own step is next"
+comment 7 9 'head `abc1234` ready: fixed'; app 7; run --author "$A"; is_row "id: its head-ready line" a-one 🟡 "pull request: waits for the intake"
+comment 7 8 "not ready: a thread"; app 7; run --author "$A"; is_row "id: only the maintainer side takes it back" a-one 🟡 "pull request: waits for the intake"
+reset; intake; issue 1 OPEN; comment 1 9 "Decision within the agreement (author, standing decisions):"; app 1; D=$LAST; comment 1 8 "Decision within the agreement (intake, standing decisions):"; app 1; label decision-applied 1
+run --author "$A"; has "id: its decision" "$D"; hasnt "id: never an intake's" "$LAST"; run; hasnt "id: its decision without --author" "$D"
+for a in "au-app" "a b[bot]" "x'[bot]"; do run --author "$a"; [ "$RC" = 1 ] && ok || no "id: --author $a" "$OUT"; done
+# An author's clone fetches from the repo and pushes to the fork: what the fork lacks isn't pushed.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; local c="$tmp/fc"
+g() { git -C "$c" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
+git init -q --bare "$tmp/r.git"; git init -q --bare "$tmp/f.git"; git init -q "$c"; g checkout -b main; g commit --allow-empty -m 1; g remote add origin "$tmp/r.git"; g push -u origin main; g remote add fork "$tmp/f.git"; g config remote.pushDefault fork; g config push.default current
+g checkout -b b --track origin/main; g commit --allow-empty -m 2
+un() { bash -c '. "$1"; unpushed "$2"' _ "$here/lib/session-state.sh" "$c"; }
+[ "$(un)" = none ] && ok || no "id: a branch the fork doesn't have" "$(un)"; g push fork b; [ "$(un)" = 0 ] && ok || no "id: pushed to the fork" "$(un)"; g commit --allow-empty -m 3; [ "$(un)" = 1 ] && ok || no "id: one commit more" "$(un)"
+}
+
 part_rows() {
 reset; intake working; author a-one 1 spec-implementation working 100 b; issue 1 OPEN; author a-two 2 implementation prompt 100 b2; issue 2 OPEN; author a-old 3 spec prompt 900; author a-old 4 analysis prompt 50; issue 3 OPEN; issue 4 OPEN
 start a-other 10 "role: author" "profile: other" "item: $U/issues/9" "stop: spec"; window a-other prompt; window notes prompt; window 'we ird|x' prompt
@@ -605,6 +637,6 @@ rm -rf "$S/status"; mkdir -p "$S" "$tmp/else"; ln -s "$tmp/else" "$S/status"; re
 # The parts are independent; each runs in its own process with its own folders.
 if [ $# -gt 0 ]; then "part_$1"; echo "pr-status tests ($1): $pass passed, $fail failed"; [ "$fail" = 0 ]; exit; fi
 rc=0
-for p in message changes questions rows prs screens failures; do bash "$0" "$p" > "$tmp/out.$p" 2>&1 & done; wait
-for p in message changes questions rows prs screens failures; do cat "$tmp/out.$p"; tail -1 "$tmp/out.$p" | grep -q 'passed, 0 failed$' || rc=1; done
+for p in message changes questions identity rows prs screens failures; do bash "$0" "$p" > "$tmp/out.$p" 2>&1 & done; wait
+for p in message changes questions identity rows prs screens failures; do cat "$tmp/out.$p"; tail -1 "$tmp/out.$p" | grep -q 'passed, 0 failed$' || rc=1; done
 exit $rc

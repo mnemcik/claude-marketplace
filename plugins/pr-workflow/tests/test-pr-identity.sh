@@ -293,6 +293,12 @@ part_names() {
   mkdir -p "$tmp/open/in/pr-workflow/identity"; chmod 755 "$tmp/open/in/pr-workflow/identity"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "nor is an existing one changed" "$(find "$tmp/open/in/pr-workflow/identity" -prune -perm 755)" "$tmp/open/in/pr-workflow/identity"
   mkdir "$tmp/safe"; for s in "$tmp/safe/none/../../open/up" "$tmp/safe/a"$'\n'"b"; do XDG_STATE_HOME=$s run run -- "$tmp/probe"; t "a path that leads elsewhere" 1 "a .. or a control character"; done; is "nothing is made for it" "$(ls -A "$tmp/safe" "$tmp/open" | tr '\n' ' ')" "$tmp/open: in  $tmp/safe: "
   chmod 1777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "with the sticky bit" "$rc" 7
+  # `check` finds the same, says how to repair it, and makes and changes nothing.
+  chmod 777 "$tmp/open"; mkdir -p "$tmp/new"; XDG_STATE_HOME="$tmp/open/in" run check; t "check: others can write above the state folder" 1 "above $tmp/open/in/pr-workflow/identity, isn't yours or root's, or group or others can write to it (fix: chmod go-w \"$tmp/open\")"; has "check: the verdict" "$out" "isn't set up as agreed"
+  XDG_STATE_HOME="$tmp/new" run check; t "check: no state folder yet" 0 "ok: "; is "check makes none" "$(ls -A "$tmp/new")" ""
+  mkdir -p "$tmp/new/pr-workflow"; : > "$tmp/new/pr-workflow/identity"; XDG_STATE_HOME="$tmp/new" run check; t "check: a file in its place" 1 "it isn't a folder of yours"
+  rm "$tmp/new/pr-workflow/identity"; ln -s "$tmp/open" "$tmp/new/pr-workflow/identity"; XDG_STATE_HOME="$tmp/new" run check; t "check: a link in its place" 1 "it isn't a folder of yours"
+  chmod 1777 "$tmp/open"
   ln -s "$tmp/open/in" "$tmp/tolink"; XDG_STATE_HOME="$tmp/tolink" run run -- "$tmp/probe"; is "a link above it" "$rc" 7; has "its real path is used" "$(cat "$OUT")" "dir=$tmp/open/in/"
   chmod 777 "$tmp/open"; XDG_STATE_HOME="$tmp/tolink" run run -- "$tmp/probe"; t "and checked" 1 "the folder $tmp/open, above"; till 10 gone
 }
