@@ -232,7 +232,10 @@ part_run() {
   g url.git@github.com:.insteadOf https://github.com/ "another address"; g url.https://me:s3cret@github.com/.insteadOf https://github.com/ "another address"; g url.ssh://x/.pushInsteadOf https:// "another address"
   g url.ssh://x/.insteadOf https://github.com/o/ "another address"; g url.ssh://x/.pushInsteadOf https://github.com/forks/r2 "another address"
   g url.https://me:s3cret@github.com/.insteadOf gh: "a login in its address"; g http.https://github.com/o/.extraHeader "A: s3cret" "a header of its own"
-  g url.git@github.com:o/r1.git.insteadOf https://github.com/o/r1.git "another address"; g http.https://github.com/forks/r1.git.extraHeader "A: s3cret" "a header of its own"; g url.https://me:s3cret@github.com.insteadOf ghx "a login in its address"
+  g url.git@github.com:o/r1.git.insteadOf https://github.com/o/r1.git "another address"; g http.https://github.com/forks/r1.git.extraHeader "A: s3cret" "a header of its own"; g url.https://me:s3cret@github.com.insteadOf ghx "a login in its address"; g url.https://me@github.com/.insteadOf gh: "a login in its address"
+  # A tool that fails counts as a refusal, not as "nothing found".
+  mkdir -p "$tmp/nogrep"; printf '#!/bin/bash\ncase "$1" in -Eiq) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v grep)" > "$tmp/nogrep/grep"; chmod +x "$tmp/nogrep/grep"; PATH="$tmp/nogrep:$PATH" run run -- "$tmp/probe"; t "a search that fails" 1 "can't be searched"
+  mkdir -p "$tmp/nomatch"; printf '#!/bin/bash\ncase "$*" in *--get-urlmatch*) exit 128 ;; esac\nexec "%s" "$@"\n' "$realgit" > "$tmp/nomatch/git"; chmod +x "$tmp/nomatch/git"; PATH="$tmp/nomatch:$PATH" run run -- "$tmp/probe"; t "git can't tell the header" 1 "can't say which header"
   # Many settings after the one that matters.
   git config --global url.https://me:s3cret@github.com/.insteadOf gh:; cp "$HOME/.gitconfig" "$tmp/gc"; awk 'BEGIN {for (i = 0; i < 5000; i++) printf "[branch \"b%d\"]\n\tremote = x\n", i}' >> "$HOME/.gitconfig"; run run -- "$tmp/probe"; t "a long list of settings" 1 "a login in its address"; mv "$tmp/gc" "$HOME/.gitconfig"; git config --global --unset url.https://me:s3cret@github.com/.insteadOf
   mkdir "$tmp/tmpd"; out=$(cd "$tmp" && TMPDIR="$tmp/tmpd" "$BASH" "$pi" run -- "$tmp/probe" 2>&1); is "outside a repository" "$?" 7
@@ -243,7 +246,7 @@ part_run() {
   # Harmless ones start as before: other hosts, SSH addresses made HTTPS, a short name for SSH.
   ok7() { git config --global "$1" "$2"; run run -- "$tmp/probe"; is "harmless: $1" "$rc" 7; git config --global --unset "$1"; }
   ok7 http.https://github.company.example/.extraHeader "A: b"; ok7 http.https://gist.github.com/.extraHeader "A: b"; ok7 credential.https://github.com/forks.helper store
-  ok7 'http.https://*.com/.extraHeader' "A: b"; ok7 safe.bareRepository explicit; ok7 http.extraHeader "A: b"; ok7 url.https://me@github.com/.insteadOf gh:
+  ok7 'http.https://*.com/.extraHeader' "A: b"; ok7 safe.bareRepository explicit; ok7 http.extraHeader "A: b"
   ok7 url.x:.insteadOf https://gitlab.com/; ok7 url.https://github.com/.insteadOf git@github.com:; ok7 url.git@github.com:.insteadOf gh:; ok7 http.https://gitlab.com/.extraHeader "A: b"
   cp "$HOME/.gitconfig" "$tmp/gc" 2>/dev/null; echo '[broken' >> "$HOME/.gitconfig"; run run -- "$tmp/probe"; t "settings git can't read" 1 "can't read its settings"; if [ -f "$tmp/gc" ]; then mv "$tmp/gc" "$HOME/.gitconfig"; else rm "$HOME/.gitconfig"; fi
   GIT_CONFIG_COUNT=x run run -- "$tmp/probe"; t "a malformed GIT_CONFIG_COUNT" 1 "can't read its settings"
@@ -252,7 +255,8 @@ part_run() {
   out=$(cd "$tmp/clone" && GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; t "whoami in a clone that rewrites" 1 "past the identity here"
   "$realgit" -C "$tmp/clone" config --unset url.git@github.com:.insteadOf; "$realgit" -C "$tmp/clone" remote add f https://github.com/forks/r1
   w() { out=$(cd "$tmp/clone" && GIT_CONFIG=$tmp/none GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; }
-  w; is "whoami in a good clone" "$rc" 0; "$realgit" -C "$tmp/clone" config remote.f.pushurl https://me:s3cret@GitHub.com/forks/r1; w; t "whoami with a login in a remote" 1 "a login in its address"; hasnt "it names no login" "$out" s3cret; release
+  w; is "whoami in a good clone" "$rc" 0; "$realgit" -C "$tmp/clone" config remote.f.pushurl https://me:s3cret@GitHub.com/forks/r1; w; t "whoami with a login in a remote" 1 "a login in its address"; hasnt "it names no login" "$out" s3cret
+  "$realgit" -C "$tmp/clone" config remote.f.pushurl https://ghp_s3cret@github.com/forks/r1; w; t "whoami with a token as the name" 1 "a login in its address"; hasnt "it names no token" "$out" s3cret; release
   run run -- no-such-command; t "no such command" 1 "no command"
   # Old folders: one that ended more than a day ago goes, a running or fresh one stays.
   local r="$tmp/state/pr-workflow/identity"; mkdir -p "$r/s.oldold" "$r/s.runrun" "$r/s.newnew"; echo 999999 > "$r/s.oldold/pid"; echo $$ > "$r/s.runrun/pid"; echo 999999 > "$r/s.newnew/pid"; touch -t 202601010000 "$r/s.oldold" "$r/s.runrun"

@@ -312,7 +312,7 @@ sweep() {
 # It runs in a subshell and must end with "ok": anything else, a crash included, counts as true.
 git_bypass() { err=$(bypass_reason); [ "$err" != ok ] || return 1; err=${err:-"git's settings couldn't be checked"}; }
 bypass_reason() {
-  no=""; local r u out login='https?://[^/@[:space:]]*:[^/@[:space:]]*@(www\.)?github\.com'
+  no=""; local r u out login='https?://[^/@[:space:]]*@(www\.)?github\.com' rc
   git config --list >/dev/null 2>&1 || { echo "git can't read its settings"; return; }
   # Without a repository here git answers for a new, empty one: the user's and the machine's settings.
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
@@ -326,14 +326,19 @@ bypass_reason() {
       out=$(g remote show -n "$u") || { echo "git can't say which address it would use for $u"; return; }
       [ "$(sed -n 's/^ *Fetch URL: //p;s/^ *Push  *URL: //p' <<< "$out")" = "$u"$'\n'"$u" ] \
         || { echo "git would use another address for $u: url.….insteadOf or pushInsteadOf"; return; }
-      [ -z "$(g config --get-urlmatch http.extraHeader "$u")" ] || { echo "git would send a header of its own to $u: http.extraHeader"; return; }
+      # Always an answer: at least the empty header above.
+      out=$(g config --get-urlmatch http.extraHeader "$u") || { echo "git can't say which header it would send to $u"; return; }
+      [ -z "$out" ] || { echo "git would send a header of its own to $u: http.extraHeader"; return; }
     done
   done
+  # A user name alone counts too: a header set for the address with that name would go along.
   # Read whole before the search: a search that stops early could end git first and look like no match.
   out=$(g remote -v) || { echo "git can't list the remotes here"; return; }
-  ! grep -Eiq "[[:space:]]$login[:/]" <<< "$out" || { echo "a remote here has a login in its address"; return; }
+  grep -Eiq "[[:space:]]$login[:/]" <<< "$out"; rc=$?
+  case $rc in 0) echo "a remote here has a login in its address"; return ;; 1) ;; *) echo "the remotes here can't be searched"; return ;; esac
   out=$(g config --name-only --list) || { echo "git can't read its settings"; return; }
-  ! grep -Eiq "^url\.$login([:/]|\.(push)?insteadof\$)" <<< "$out" || { echo "a url.….insteadOf setting has a login in its address"; return; }
+  grep -Eiq "^url\.$login([:/]|\.(push)?insteadof\$)" <<< "$out"; rc=$?
+  case $rc in 0) echo "a url.….insteadOf setting has a login in its address"; return ;; 1) ;; *) echo "git's settings can't be searched"; return ;; esac
   echo ok
 }
 # netrc_names_github: git takes a login from ~/.netrc (newer ones of its curl: from $NETRC) before it asks a credential
