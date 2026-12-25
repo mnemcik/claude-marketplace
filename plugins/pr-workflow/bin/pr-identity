@@ -298,6 +298,10 @@ helper() {
 state_root() {
   root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/identity"
   case "$root" in /*) ;; *) die "the state folder isn't an absolute path" ;; esac
+  # What exists of the path is checked before anything is made or changed there, and used by its real name.
+  local d; d=$(dirname "$root"); while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+  id_safe_dir "$d" above || die "can't use the state folder: ${ID_ERROR/above $d/above $root}"
+  root="${ID_DIR%/}${root#"${d%/}"}"
   mkdir -p "$root" 2>/dev/null; { [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] && chmod 700 "$root"; } || die "can't use the state folder $root"
   id_safe_dir "$root" || die "can't use the state folder: $ID_ERROR"
   root=$ID_DIR
@@ -390,10 +394,12 @@ cmd_run() {
     [ -z "${!v+x}" ] || die "$v is set, so commits in the author's clone would carry that name; unset it (user.name and user.email in your git settings do the same for your own commits)"
   done
   # Decimal, as git reads it: bash would take 010 for eight.
-  n=$((10#$(int_or "${GIT_CONFIG_COUNT:-}" 0)))
+  case "${GIT_CONFIG_COUNT:-0}" in *[!0-9]*) die "GIT_CONFIG_COUNT isn't a plain number; unset it" ;; esac
+  n=$((10#${GIT_CONFIG_COUNT:-0}))
   for ((v = 0; v < n; v++)); do
     k="GIT_CONFIG_KEY_$v"
-    case "$(lower "${!k:-}")" in user.name|user.email|author.*|committer.*) die "$k sets a name for commits, which would win over the one in the author's clone; unset it" ;; esac
+    case "$(lower "${!k:-}")" in user.name|user.email|author.*|committer.*) die "$k sets a name for commits, which would win over the one in the author's clone; unset it" ;;
+      include.path|includeif.*) die "$k includes a settings file, whose names for commits would win over the one in the author's clone; unset it" ;; esac
   done
   state_root; sweep
   dir=$(mktemp -d "$root/s.XXXXXX") || die "can't create a folder in $root"

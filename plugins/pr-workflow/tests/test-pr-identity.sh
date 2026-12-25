@@ -283,11 +283,14 @@ part_names() {
   # Names for commits that would win over the clone's.
   for s in GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL; do out=$(export "$s=x"; "$BASH" "$pi" run -- "$tmp/probe" 2>&1); rc=$?; t "$s" 1 "$s is set"; done
   for s in Author.Name committer.email user.name; do GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$s GIT_CONFIG_VALUE_0=x run run -- "$tmp/probe"; t "$s from the environment" 1 "GIT_CONFIG_KEY_0 sets a name"; done
+  for s in include.path IncludeIf.gitdir:/.path; do GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$s GIT_CONFIG_VALUE_0=/x run run -- "$tmp/probe"; t "$s from the environment" 1 "GIT_CONFIG_KEY_0 includes a settings file"; done
   # git reads the count as decimal, also with a zero in front.
   printf '#!/bin/bash\necho "$GIT_CONFIG_COUNT $(git config pr.k9) $(git config pr.k0)" > "$OUT"\n' > "$tmp/count"; chmod +x "$tmp/count"
   out=$(export GIT_CONFIG_COUNT=010; for i in 0 1 2 3 4 5 6 7 8 9; do export "GIT_CONFIG_KEY_$i=pr.k$i" "GIT_CONFIG_VALUE_$i=v$i"; done; "$BASH" "$pi" run -- "$tmp/count" 2>&1); is "a count of 010 ($out)" "$(cat "$OUT")" "14 v9 v0"
+  for s in +1 " 1"; do GIT_CONFIG_COUNT=$s GIT_CONFIG_KEY_0=pr.k GIT_CONFIG_VALUE_0=x run run -- "$tmp/probe"; t "a count of '$s'" 1 "isn't a plain number"; done
   # A folder above the state folder that others can write to; with the sticky bit it is fine.
-  mkdir -p "$tmp/open/in"; chmod 777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; t "others can write above the state folder" 1 "the folder $tmp/open, above"
+  mkdir -p "$tmp/open/in"; chmod 777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; t "others can write above the state folder" 1 "the folder $tmp/open, above"; [ ! -e "$tmp/open/in/pr-workflow" ] && ok || no "made a folder there first"
+  mkdir -p "$tmp/open/in/pr-workflow/identity"; chmod 755 "$tmp/open/in/pr-workflow/identity"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "nor is an existing one changed" "$(find "$tmp/open/in/pr-workflow/identity" -prune -perm 755)" "$tmp/open/in/pr-workflow/identity"
   chmod 1777 "$tmp/open"; XDG_STATE_HOME="$tmp/open/in" run run -- "$tmp/probe"; is "with the sticky bit" "$rc" 7
   ln -s "$tmp/open/in" "$tmp/tolink"; XDG_STATE_HOME="$tmp/tolink" run run -- "$tmp/probe"; is "a link above it" "$rc" 7; has "its real path is used" "$(cat "$OUT")" "dir=$tmp/open/in/"
   chmod 777 "$tmp/open"; XDG_STATE_HOME="$tmp/tolink" run run -- "$tmp/probe"; t "and checked" 1 "the folder $tmp/open, above"; till 10 gone
@@ -420,14 +423,15 @@ EOS
   TMUX=x PR_SESSION_WAIT=0 PR_SESSION_CLAUDE="$tmp/bin/claude-stub" s "${a[@]}"; t "tmux mode" 0 "started @9 w"
   sh -c 'echo $$ > "$GH/pid"; exec sh -c "exec $(cat "$GH/window")"' >/dev/null 2>&1; has "the window runs it with the identity" "$(cat "$OUT")" "/pr-workflow/identity/s."; is "as its own process" "$(cut -d' ' -f1 "$OUT")" "$(cat "$GH/pid")"
   # The window's environment isn't the caller's: the session reads the settings that were checked, set or not.
-  printf '#!/bin/bash\necho "${CLAUDE_CONFIG_DIR-unset} ${XDG_CONFIG_HOME-unset} ${PR_WORKFLOW_PROFILE-unset}" > "$OUT"\n' > "$tmp/bin/claude-stub"
-  other() { CLAUDE_CONFIG_DIR="$tmp/other" XDG_CONFIG_HOME="$tmp/other" PR_WORKFLOW_PROFILE=zz sh -c "$1" >/dev/null 2>&1; }
+  printf '#!/bin/bash\necho "$HOME ${CLAUDE_CONFIG_DIR-unset} ${XDG_CONFIG_HOME-unset} ${PR_WORKFLOW_PROFILE-unset}" > "$OUT"\n' > "$tmp/bin/claude-stub"
+  other() { HOME="$tmp/other" CLAUDE_CONFIG_DIR="$tmp/other" XDG_CONFIG_HOME="$tmp/other" PR_WORKFLOW_PROFILE=zz sh -c "$1" >/dev/null 2>&1; }
   export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
-  TMUX=x PR_SESSION_WAIT=0 s "${a[@]}"; rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: set as checked" "$(cat "$OUT")" "$tmp/cfg $tmp/xdg unset"
-  s "${a[@]}"; rm -f "$OUT"; other "$(printf '%s\n' "$out" | tail -n 1)"; is "the printed command: the same" "$(cat "$OUT")" "$tmp/cfg $tmp/xdg unset"
+  TMUX=x PR_SESSION_WAIT=0 s "${a[@]}"; rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: set as checked" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"
+  s "${a[@]}"; rm -f "$OUT"; other "$(printf '%s\n' "$out" | tail -n 1)"; is "the printed command: the same" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"
+  user '{}'; PR_SESSION_CLAUDE=claude s "${a[@]}"; rm -f "$OUT"; printf 'shopt -s expand_aliases\nalias claude=%q\n%s\n' "$tmp/bin/claude-stub" "$(printf '%s\n' "$out" | tail -n 1)" > "$tmp/typed"; other "bash '$tmp/typed'"; is "an alias for claude still works" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"; user "$S"
   mkdir -p "$HOME/.claude"; cp "$tmp/cfg/settings.json" "$HOME/.claude/"
-  out=$(unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: unset as checked ($out)" "$(cat "$OUT")" "unset unset unset"
-  out=$(cd "$tmp" && CLAUDE_CONFIG_DIR=cfg "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(printf '%s\n' "$out" | tail -n 1)"; is "a relative folder" "$(cat "$OUT")" "$tmp/cfg $tmp/xdg unset"
+  out=$(unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: unset as checked ($out)" "$(cat "$OUT")" "$tmp/home unset unset unset"
+  out=$(cd "$tmp" && CLAUDE_CONFIG_DIR=cfg "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(printf '%s\n' "$out" | tail -n 1)"; is "a relative folder" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"
   unset PR_SESSION_CLAUDE; rm "$tmp/bin/tmux"
   # A profile carries the seven, empty when it has none.
   reset; user '{}'; mkdir -p "$tmp/xdg/pr-workflow/profiles"; chmod 700 "$tmp/xdg" "$tmp/xdg/pr-workflow" "$tmp/xdg/pr-workflow/profiles"; rm -f "$tmp"/xdg/pr-workflow/profiles/*

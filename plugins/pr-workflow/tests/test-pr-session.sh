@@ -44,7 +44,7 @@ run() { "$BASH" "$ps" --state-dir "$st" "$@" 2>&1; }
 # Each start writes into a folder of its own (#33); find it from the start's own output:
 # pm OUTPUT gives the prompt a manual-mode start printed; pl the launcher of the last
 # full-mode start (from the tmux stub's log); none() counts the folders for a window.
-pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))"$/\1/p' | tail -1; }
+pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))")\{0,1\}$/\1/p' | tail -1; }
 pl() { sed -n 's/.* bash \(.*launcher\.sh\)$/\1/p' "$LOG" | tail -1; }
 plp() { printf '%s/prompt.md' "$(dirname "$(pl)")"; }
 none() { ls -d "$st/prompts/$1".* 2>/dev/null | wc -l | tr -d ' '; }

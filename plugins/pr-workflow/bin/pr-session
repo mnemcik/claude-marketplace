@@ -527,24 +527,25 @@ args=()
 [ "$identity" = 1 ] && args=(bash "$pi" run --)
 args+=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
 [ "$full" = 0 ] && args+=(--no-chrome)
-envp="" envl=""
+envp="" envl="" endp=""
 if [ "$role" = author ]; then
   # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
-  # this one's, so all three are written down, set or unset.
+  # this one's, so what decides which settings are read is written down, set or unset.
   unsets="" sets=""
-  for k in CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE; do
+  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE; do
     case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=${!k:-}; case "$v" in ''|/*) ;; *) v="$PWD/$v" ;; esac ;; esac
     if [ -n "$v" ]; then
       v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
-    else unsets="$unsets-u $k "; envl="${envl}unset $k"$'\n'; fi
+    else unsets="$unsets $k"; envl="${envl}unset $k"$'\n'; fi
   done
-  envp="env $unsets$sets"
+  # In a subshell and without `env`, so that the owner's shell keeps its variables and an alias for claude still works.
+  if [ -n "$unsets" ]; then envp="(unset$unsets; $sets" endp=")"; else envp=$sets; fi
 elif [ -n "$profile" ]; then
   envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
 fi
 
 if [ "$manual" = 1 ]; then
-  printf 'cd %q && %s%s -- "$(cat %q)"\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
+  printf 'cd %q && %s%s -- "$(cat %q)"%s\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
   exit 2
 fi
 
@@ -579,7 +580,7 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? run pr-identity check; ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? run pr-identity check, then pr-identity run -- true; ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
