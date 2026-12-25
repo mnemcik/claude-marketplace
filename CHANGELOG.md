@@ -257,6 +257,13 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.24.0 — 2026-12-25 — role sessions start without the tools they never use, and `pr-usage`
+
+- **Changed:** `pr-session` starts every author, intake and orchestrator lean: without the claude.ai connectors, the browser, the artifact and workflow tools, three other tools and 16 built-in skills that no role used in a measured week. A session's first request holds about 26,000 tokens less of 62,000 to 64,000. Only the flow's own sessions change, and no settings file is written. ([#89](https://github.com/mnemcik/claude-marketplace/issues/89))
+- **Added:** `pr-session --full-start` for an item that needs a browser or a connector. The orchestrator uses it only when the item's agreement or the owner's own word says so. An author that finds out later asks on the item and hands over.
+- **Changed:** the first orchestrator is started with `pr-session` too (README, "The orchestrator"). The older `claude --agent …` command still works, but starts with every tool.
+- **Added:** `pr-usage --since <date>` reports, from the local session logs, what each role's sessions used and cost, and the review rounds and the room of lean intakes for the decision on #88's worker. It prints numbers only.
+
 ### 0.23.0 — 2026-12-24 — messages that lead with what needs you, and `pr-status`
 
 - **Changed (breaking):** the status block is now the whole message, in one layout for the three roles: what happened, what needs the owner (one decision explained, the others as one line each), a table or a line with the state, what to check, and the question again. The marks are 🔵 working, 🟡 waiting but not on you, 🔴 waiting on you, 🟢 finished, ⚠️ problem; the old words and the seven-column table are gone, and every link is a full URL. Restart the orchestrator, the intake and the authors to get it; a session on an older version keeps its block. ([#55](https://github.com/mnemcik/claude-marketplace/issues/55))

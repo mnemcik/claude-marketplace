@@ -51,14 +51,15 @@ With `PR_WATCH_MAX_POLLS=N` set, it exits 3 after N polls without a change; the 
 Start it inside tmux, from the workspace where the sessions should run:
 
 ```sh
-claude --agent pr-workflow:pr-orchestrator -n orchestrator \
-  --settings '{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}' \
-  -- "Load the pr-workflow:pr-orchestrator skill and start the PR flow."
+"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/<marketplace>/pr-workflow/<version>/bin/pr-session --role orchestrator \
+  --window orchestrator --orchestrator orchestrator --dir <workspace>
 ```
+
+It opens in a window of its own, named `orchestrator`; yours stays as it is. Outside tmux it prints the command, and you run that. (The older command, `claude --agent pr-workflow:pr-orchestrator …` with the settings written out, still works, but starts with every tool.)
 
 It starts the intake if none runs, reads (or proposes) the batch's tracker issue, and starts authors as the owner's standing go allows. Without tmux it prints each session's command instead (manual mode). Needs Claude Code 2.1.334 or newer.
 
-**Role agents.** Every session it starts runs as one of the plugin's agents, `pr-workflow:pr-author`, `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator`. Their bodies are empty on purpose: an agent's prompt would replace Claude Code's default system prompt. The definition carries the tool restriction (authors have no question dialog, so their questions go on GitHub). The rules stay in the skills, which the session's first message loads. The settings above accept messages from other sessions and deny delegating to the role agents as subagents. A running session keeps the rules it loaded; a plugin update reaches it only through a restart.
+**Role agents.** Every session it starts runs as one of the plugin's agents, `pr-workflow:pr-author`, `pr-workflow:pr-intake` or `pr-workflow:pr-orchestrator`. Their bodies are empty on purpose: an agent's prompt would replace Claude Code's default system prompt. The definition carries the tool restriction (authors have no question dialog, so their questions go on GitHub). The rules stay in the skills, which the session's first message loads. The settings `pr-session` passes accept messages from other sessions and deny delegating to the role agents as subagents. A running session keeps the rules it loaded; a plugin update reaches it only through a restart.
 
 A workspace can add its own session-start steps (project, worktree, what not to edit) in `.claude/pr-workflow/preamble.md`; `pr-session` puts it at the top of every first message.
 
@@ -68,7 +69,7 @@ A workspace can add its own session-start steps (project, worktree, what not to 
 pr-session --role author|intake|orchestrator --window NAME --dir DIR --orchestrator NAME \
            [--item URL] [--stop analysis|spec|implementation|spec-implementation] [--contract URL] \
            [--checkout DIR] [--add-dir DIR]... [--branch NAME] [--tracker URL] [--take-over PR_URL] \
-           [--continue] [--profile NAME] [--plugin-id ID] [--state-dir DIR] [--print]
+           [--continue] [--full-start] [--profile NAME] [--plugin-id ID] [--state-dir DIR] [--print]
 ```
 
 Opens window `NAME` in the current tmux session running `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`, with a first message of the preamble, the line that loads the role's skill, and the given data as `key: value` lines. `--checkout` and each `--add-dir` (repeatable) must be an absolute path to an existing folder, in valid UTF-8. Each is resolved once (links and `..`), and the resolved paths become working directories of the session, the checkout first. A folder that is `/`, the home folder, an ancestor of the home folder or an ancestor of `--dir` is too wide and refused. Only the checkout (resolved) is also a line of the first message. Each start writes its first message (and in tmux its launcher) into a folder of its own, `<state>/prompts/<window>.XXXXXX/`, so two starts with the same window name never share a file (#33); nothing removes old folders. Exit 0 started; 1 refused (bad arguments, a relative, missing, non-UTF-8 or too-wide folder, a window of that name exists, a profile refusal below); 2 manual mode (no tmux, or `--print`: the command is printed); 5 the session stopped at a trust prompt, the start folder's or an added folder's (the owner answers it); 6 the window closed at once.
@@ -82,6 +83,8 @@ Opens window `NAME` in the current tmux session running `claude --agent pr-workf
 While an item fails, the `SendMessage` is denied and the stop blocked once with the list; a second stop goes through, the pane stays open, and its watch reports it after 15 minutes. The session's start time and folder come from the gate's `SessionStart` record (in the plugin's data folder), so a session started before the update can't pass and is ended by the owner. `pr-session` starts a pane watch (`pr-pane-close`, below) for every author it starts in tmux, and for a successor orchestrator on its predecessor's pane (the caller): the watch closes the pane when the gate has passed, and otherwise leaves it open and writes a notice (the gate didn't pass 15 minutes after a refused `DONE`, the pane or its Claude process ended first, or 24 hours passed without a `DONE`). The orchestrator is told of an author notice in its context once; a successor waits on its predecessor's watch before it starts anything. Nothing re-arms a watch after a crash or restart: an orchestrator starting cold, or after a compaction, shows the owner `pr-pane-close list`. In manual mode no watch runs and the owner closes the windows. The intake's end is unchanged.
 
 **Trust.** The folders are added, as resolved at the start, through `permissions.additionalDirectories` in the settings JSON `pr-session` passes: file access only, so no skills, commands or agents load from them (a PR branch's own ones never run in the author session), and no one-time trust per repo is needed. Whether Claude Code asks to trust folders given this way isn't documented; it didn't ask on 2.1.336. The start folder (`--dir`) needs its trust, as before. If an added-folder prompt appears anyway, `pr-session` exits 5 and the owner answers it in that window; nothing answers it automatically.
+
+**Lean and full starts.** Every role session starts without what no role uses: the claude.ai connectors, the browser, the artifact and workflow tools, three other tools and 16 built-in skills. That takes about 26,000 of the 62,000 to 64,000 tokens a session held before any work (#89). It is set for that session only, through its command line; your settings files and your other sessions don't change. For an item that needs a browser or a connector, `--full-start` starts the session with everything. The orchestrator uses it only when the item's agreement or your own word says so, because it opens your mail and documents to a session that reads public text. The first message says which one it was (`start: lean` or `start: full`). The setting and tool names are Claude Code's own: if one is renamed, its part of the saving stops without a message, and the first request in `pr-usage` grows.
 
 ### Separate domains
 
@@ -169,6 +172,19 @@ The only way the intake sets or reads the gate status. Anything that can post a 
 
 **Limits:** a session running as your user can read the key file, and one with your admin rights can merge past the gate or change branch protection. The gate proves who set it, not that the review was any good. The key check reads the owner and mode bits of the file itself, not ACLs and not the folders above it: keep it in a folder only you can write to. Each check, and then `openssl`, looks the file up again, so a file swapped in between isn't noticed. Bash 5.2 can, very rarely, lose an interrupt (Ctrl-C) by itself, and the gate is then posted: after an interrupt, `pr-gate check` shows what happened.
 
+### pr-usage
+
+```sh
+pr-usage --since YYYY-MM-DD [--until YYYY-MM-DD] [--dir DIR]
+```
+
+What the flow's sessions used and cost, from Claude Code's local logs. It is read-only, makes no network call and needs `jq`. It counts the role sessions that started on these days (UTC, both included) in `DIR` (default: the current folder, that folder exactly), with their subagents, and leaves out sessions with five requests or fewer. A week of about 200 sessions takes about half a minute.
+
+- **Per role:** the first request, the size at the first command that writes to GitHub or git, the largest request, the cost and its share, the subagents' part, reviewers and review rounds, cache rewrites after a long pause, and turns that led to no action (an estimate).
+- **Intakes that started lean and reached the stop level,** one column per context budget: the room left after the start, and the review rounds of those that did at least one. That mean is the number the decision on #88's worker waits for (fewer than 1.8 after 20 such intakes: build it).
+
+It prints numbers only: no text, path, name or ID from a session. Cost is in input tokens at the price ratios of Claude Opus 5.5 and 5.6; how your plan's limits count tokens isn't known. Writing commands are recognised by their words: a quoted or searched one (`echo 'git push'`) counts too, a `gh api` that only reads can count because of a command next to it when both stand in quotes, and a GraphQL mutation read from a file doesn't count. That can shift the size at the first write, the room and the turns without action. A review round is one `independent-review` reviewer whose description doesn't name security, so a review split over several reviewers counts more than once. The last line counts the logs, log folders and lines it couldn't read. The log format is internal to Claude Code (checked on 2.1.358).
+
 ### pr-pane-close
 
 ```sh
@@ -232,6 +248,7 @@ bash plugins/pr-workflow/tests/test-pr-watch.sh
 bash plugins/pr-workflow/tests/test-pr-session.sh
 bash plugins/pr-workflow/tests/test-pr-owner-post.sh
 bash plugins/pr-workflow/tests/test-pr-status.sh
+bash plugins/pr-workflow/tests/test-pr-usage.sh
 bash plugins/pr-workflow/tests/test-pr-head-ready.sh
 bash plugins/pr-workflow/tests/test-pr-gate.sh
 bash plugins/pr-workflow/tests/test-pr-pane-close.sh

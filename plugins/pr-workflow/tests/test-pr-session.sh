@@ -156,6 +156,16 @@ chmod +x "$tmp/bin/claude-stub"
 export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
 setting() { awk 'p{print; exit} $0=="--settings"{p=1}' "$1"; }
 today='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
+# The lean set (#89), written out here on its own: a change of the set must change this too.
+lean=$(jq -nc --argjson t "$today" '$t | .permissions.deny += ["ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]
+  | . + {disableClaudeAiConnectors: true, enableArtifact: false, disableWorkflows: true, skillOverrides:
+    (["dataviz","claude-api","update-config","keybindings-help","loop","schedule","run","eval-builder","plugin-authoring",
+      "fewer-permission-prompts","claude-approvals","claude-in-chrome","ship-local","steward","init","workflow-authoring"]
+     | map({(.): "off"}) | add)}')
+# same_settings ARGS-FILE EXPECTED-JSON: equal as JSON, keys in any order.
+same_settings() { [ -s "$1" ] && [ "$(setting "$1" | jq -cS .)" = "$(printf '%s' "$2" | jq -cS .)" ]; }
+ok() { if "${@:2}"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; fi; }
+no() { if "${@:2}"; then fail=$((fail+1)); echo "FAIL: $1"; else pass=$((pass+1)); fi; }
 launch() { # window; runs the written launcher (the stub tmux runs nothing)
   ARGS_OUT="$tmp/args-$1" bash "$(pl)" </dev/null >/dev/null 2>&1
 }
@@ -184,7 +194,7 @@ out=$(run --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "$I
 check "checkout: full mode starts" 0 $rc "$out" "started @9 a-6"
 launch a-6; s=$(setting "$tmp/args-a-6")
 check "checkout: additionalDirectories" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\"]"
-check "checkout: keeps the deny list" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.deny' )" "$(printf '%s' "$today" | jq -c '.permissions.deny')"
+check "checkout: keeps the deny list" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.deny' )" "$(printf '%s' "$lean" | jq -c '.permissions.deny')"
 check "checkout: keeps crossSessionInbound" 0 0 "$(printf '%s' "$s" | jq -r '.crossSessionInbound')" "accept"
 check "checkout: prompt keeps checkout line" 0 0 "$(cat "$(plp)")" "checkout: $tmp/co"
 check "checkout: agent still passed" 0 0 "$(sed -n 2p "$tmp/args-a-6")" "pr-workflow:pr-author"
@@ -268,11 +278,44 @@ uni="$tmp/žlté ú"; mkdir -p "$uni"
 out=$(run --role author --window a-12 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$uni"); launch a-12
 [ "$(setting "$tmp/args-a-12" | jq -r '.permissions.additionalDirectories[0]')" = "$uni" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: valid non-ASCII folder not kept unchanged"; }
 out=$(run --role intake --window intake-x --dir "$tmp/ws" --orchestrator o); launch intake-x
-[ "$(setting "$tmp/args-intake-x")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: intake settings changed: $(setting "$tmp/args-intake-x")"; }
+same_settings "$tmp/args-intake-x" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: intake settings changed: $(setting "$tmp/args-intake-x")"; }
 out=$(run --role orchestrator --window orchestrator-9 --dir "$tmp/ws" --orchestrator o --tracker "$I"); launch orchestrator-9
-[ "$(setting "$tmp/args-orchestrator-9")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: successor settings changed"; }
+same_settings "$tmp/args-orchestrator-9" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: successor settings changed"; }
 out=$(run --role author --window a-10 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); launch a-10
-[ "$(setting "$tmp/args-a-10")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author without folders: settings changed"; }
+same_settings "$tmp/args-a-10" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author without folders: settings changed"; }
+
+# Lean and full starts (#89): every role, with folders, in manual mode.
+for r in intake orchestrator author; do
+  extra=(); [ "$r" = author ] && extra=(--item "$I" --stop spec)
+  out=$(run --role "$r" --window "l-$r" --dir "$tmp/ws" --orchestrator o ${extra[@]+"${extra[@]}"}); launch "l-$r"
+  ok "[89] $r: lean settings" same_settings "$tmp/args-l-$r" "$lean"
+  ok "[89] $r: --no-chrome" grep -qx -- --no-chrome "$tmp/args-l-$r"
+  check "[89] $r: start line" 0 0 "$(grep '^start:' "$(plp)")" "start: lean"
+  out=$(run --role "$r" --window "f-$r" --dir "$tmp/ws" --orchestrator o --full-start ${extra[@]+"${extra[@]}"}); launch "f-$r"
+  [ "$(setting "$tmp/args-f-$r")" = "$today" ]; ok "[89] $r: a full start has today's settings, byte for byte" [ $? = 0 ]
+  no "[89] $r: a full start has no --no-chrome" grep -qx -- --no-chrome "$tmp/args-f-$r"
+  check "[89] $r: full start line" 0 0 "$(grep '^start:' "$(plp)")" "start: full"
+done
+out=$(run --role author --window f-co --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co" --full-start); launch f-co
+ok "[89] full start with a folder: today's settings plus the folder" same_settings "$tmp/args-f-co" \
+  "$(printf '%s' "$today" | jq -c --arg c "$tmp/co" '.permissions.additionalDirectories = [$c]')"
+out=$(run --role author --window l-co --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co"); launch l-co
+ok "[89] lean start with a folder: the lean set plus the folder" same_settings "$tmp/args-l-co" \
+  "$(printf '%s' "$lean" | jq -c --arg c "$tmp/co" '.permissions.additionalDirectories = [$c]')"
+out=$(unset TMUX; run --role intake --window l-m --dir "$tmp/ws" --orchestrator o); printed l-m "$out"
+ok "[89] manual mode: lean settings" same_settings "$tmp/args-l-m-manual" "$lean"
+ok "[89] manual mode: --no-chrome" grep -qx -- --no-chrome "$tmp/args-l-m-manual"
+out=$(unset TMUX; run --role intake --window f-m --dir "$tmp/ws" --orchestrator o --full-start); printed f-m "$out"
+ok "[89] manual full start: today's settings" same_settings "$tmp/args-f-m-manual" "$today"
+no "[89] manual full start: no --no-chrome" grep -qx -- --no-chrome "$tmp/args-f-m-manual"
+# The first orchestrator, as the README starts it (criterion 5).
+out=$(run --role orchestrator --window orchestrator --orchestrator orchestrator --dir "$tmp/ws"); launch orchestrator
+ok "[89] first orchestrator: lean settings" same_settings "$tmp/args-orchestrator" "$lean"
+no "[89] no settings file written" [ -e "$CLAUDE_CONFIG_DIR/settings.json" ]
+# A preamble with a start: line of its own: the last line is this start's.
+mkdir -p "$tmp/wsp/.claude/pr-workflow"; echo "start: full" > "$tmp/wsp/.claude/pr-workflow/preamble.md"
+out=$(run --role intake --window l-p --dir "$tmp/wsp" --orchestrator o)
+[ "$(grep '^start:' "$(plp)" | tail -1)" = "start: lean" ]; ok "[89] the last start: line is this start's" [ $? = 0 ]
 
 # The added-folder trust prompt (criterion 6), as Claude Code 2.1.336 shows it.
 added='Adding a new directory: /x/wt. This directory is part of the repository at /x/main. Trusting it trusts that whole repository ...
@@ -332,6 +375,7 @@ check "[1] pluginConfigs = a's values + the default budget + an empty end check 
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
+check "[1] a profiled start is lean too (#89)" 0 0 "$(printf '%s' "$s" | jq -c '[.disableClaudeAiConnectors, .enableArtifact, .disableWorkflows, (.skillOverrides | length), (.permissions.deny | index("ScheduleWakeup") != null)]')" "[true,false,true,16,true]"
 check "[1] deny keeps the agent rules" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[0]')" "Agent(pr-workflow:pr-author)"
 check "[1] launcher exports the variable" 0 0 "$(cat "$(pl)")" "export PR_WORKFLOW_PROFILE=a"
 check "[1] the session gets the variable" 0 0 "$(cat "$tmp/args-a-w1.env")" "a"
@@ -585,7 +629,7 @@ rm -f "${P:?}"/*.json; echo 'not json' > "$CLAUDE_CONFIG_DIR/settings.json"
 export TMUX=fake; : > "$LOG"
 out=$(run --role intake --window intake-n --dir "$tmp/ws" --orchestrator o); check "[11] no profile, broken user settings: starts" 0 $? "$out" "started @9 intake-n"
 launch intake-n
-[ "$(setting "$tmp/args-intake-n")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
+same_settings "$tmp/args-intake-n" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
 check "[11] no variable in the launcher" 0 0 "$(grep -c PR_WORKFLOW_PROFILE "$(pl)")" "0"
 unset TMUX PR_SESSION_CLAUDE
 
