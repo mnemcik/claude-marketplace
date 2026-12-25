@@ -61,9 +61,10 @@ start_unclear() {
 screen_state() {
   local text below above choice=0 footer
   text=$(grep -v '^[[:space:]]*$')
-  # A choice cursor below the input box, or without one, is a dialog's: an input box is a `❯` right under a rule, so a line
+  # A cursor below the input box, or without one, is a dialog's, on a choice with a number or without: an input box is a
+  # `❯` right under a rule, so a line
   # of a wrapped choice that starts with that character isn't one, and neither is a dialog a message above the box quotes.
-  below=$(awk -v p="$PAT_INPUT" -v c="$PAT_CHOICE" '{l[NR]=$0; if ($0 ~ c) {cur=NR; typed=(l[NR-1] ~ /^─/)} else if ($0 ~ p) {any=NR; if (l[NR-1] ~ /^─/) box=NR}}
+  below=$(awk -v p="$PAT_INPUT" -v c="$PAT_CHOICE" '{l[NR]=$0; if ($0 ~ c) {cur=NR; typed=(l[NR-1] ~ /^─/)} else if ($0 ~ p) {any=NR; if (l[NR-1] ~ /^─/) box=NR; else {cur=NR; typed=0}}}
     END {if (cur > box) {print typed ? "typed" : "choice"; any=cur} else print "box"; if (any) for (i = any + 1; i <= NR; i++) print l[i]}' <<< "$text")
   case "${below%%$'\n'*}" in choice) choice=1 ;; typed) choice=2 ;; esac
   case "$below" in *$'\n'*) below=${below#*$'\n'} ;; *) below="" ;; esac

@@ -384,7 +384,7 @@ part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
 s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s done-after-recap ended; s done-recap-sign-inside ended; s done-no-timer ended; s done-then-recap-then-more "at prompt"; s done-then-more-no-timer "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
-s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-over-rule unknown; s choice-over-rule-idle unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
+s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-no-number-after-done unknown; s choice-over-rule unknown; s choice-over-rule-idle unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
 # What runs on while a prompt is open doesn't make it a new one; another command or address does.
 d() { # what, sed edit, same|other
   local a b; a=$(. "$here/lib/session-state.sh"; dialog_sum < "$panes/dialog-busy"); b=$(sed -E "$2" "$panes/dialog-busy" | (. "$here/lib/session-state.sh"; dialog_sum)); [ "$a" = "$b" ] && b=same || b=other; [ "$b" = "$3" ] && ok || no "c9: a prompt with $1 is $b, not $3"; }
@@ -444,6 +444,37 @@ rm -r "$S"; run; has "c11 a wrong --state-dir" "Couldn't read: the start folders
 # A window that got another name is still open; once closed, it is closed.
 reset; intake; author a-one 1 spec dialog; issue 1 OPEN; rec; sed -i.bak 's/	a-one$/	my-note/' "$FIX/windows"; rec; is_row "c7 renamed" a-one ⚠️ "spec: couldn't be read"; has "c7 renamed" "## ⚠️ Needs you: unknown"; hasnt "c7 renamed" "closed before"
 close my-note; rec; is_row "c7 renamed, then closed" a-one ⚠️ "spec: closed before its work was finished"
+# Every session of the last message, a prompt open in its window, against everything that window can look like now: it is
+# never closed or "not running", and "Needs you" never says nothing. Once the window is closed, it is.
+world() { reset; intake; author a-one 1 spec prompt; issue 1 OPEN; issue 2 OPEN
+  start x-prof 900 "role: author" "item: $U/issues/2" "stop: spec" "profile: other"; start x-orch 900 "role: orchestrator"; start x-role 900 "role: cook"; start x-auth 900 "role: author" "item: $U/issues/2" "stop: spec"
+  start intake-2 900 "role: intake"; mkdir "$S/sessions/prompts/x-empty.zzzzzz"; }
+rename() { sed -i.bak "s/	$1\$/	$2/" "$FIX/windows"; }
+for who in a-one intake; do for as in "$who" my-note x-prof x-orch x-role x-auth intake-2 x-empty; do
+  world; n=2; [ "$who" = a-one ] || n=1; cp "$panes/dialog" "$FIX/pane_$n"; rec
+  [ "$as" != "$who" ] || rm -r "$S/sessions/prompts/$who".*; [ "$as" = "$who" ] || rename "$who" "$as"
+  for again in 1 2; do rec --full; c="c7 $who is now $as, message $again"
+    hasnt "$c" "closed before"; hasnt "$c" "not running"; hasnt "$c" "Needs you: nothing"; hasnt "$c" "Left the table"
+    case "$OUT" in *"Needs you: unknown"*|*"more may be hidden"*) ok ;; *"In window intake-2: a prompt waits"*) ok ;; *) no "$c: the heading is sure" "$OUT" ;; esac
+  done
+  close "$as"; rec --full; if [ "$who" = a-one ]; then has "c7 $who as $as, closed" "a-one"; has "c7 $who as $as, closed" "spec: closed before its work was finished"; else has "c7 $who as $as, closed" "not running"; fi
+done; done
+# With another profile the intake's name has its prefix, also in a first message.
+reset; window work-intake dialog; PR_WORKFLOW_PROFILE=work rec; is_row "c7 a profile's intake" work-intake ⚠️ "couldn't be read"; has "c7 a profile's intake" "Needs you: unknown"
+reset; window intake dialog; rec; is_row "c7 an intake without its folder" intake ⚠️ "couldn't be read"; hasnt "c7 an intake without its folder" "Not part of this run"
+# A record from before the intakes were in it.
+reset; start boss 300 "role: intake"; window boss prompt; rec; for f in "$S"/status/*.json; do jq -c 'del(.intakes)' "$f" > "$FIX/x" && cat "$FIX/x" > "$f"; done; rm -r "$S/sessions/prompts/boss".*; rec; is_row "c7 an older record" boss ⚠️ "couldn't be read"
+# A message written outside tmux keeps the ids.
+world; rm -r "$S/sessions/prompts/x-auth".*; rec; ( unset TMUX TMUX_PANE; rec ); rename a-one my-note; rec; is_row "c7 renamed after a message outside tmux" a-one ⚠️ "spec: couldn't be read"; hasnt "c7 renamed after a message outside tmux" "closed before"
+# A corrected item isn't a closed window; renamed there and back, only its own row stays open.
+world; rec; rm -r "$S/sessions/prompts/a-one".*; start a-one 90 "role: author" "item: $U/issues/2" "stop: spec"; rec; hasnt "c7 a corrected item" "closed"; hasnt "c7 a corrected item" "Couldn't read"; has "c7 a corrected item" "$U/issues/2"; hasnt "c7 a corrected item" "$U/issues/1"
+world; rec; rename a-one x-auth; rec; rename x-auth a-one; rec; is_row "c7 renamed and back" a-one 🟡 "spec: at its prompt, its own step is next"; hasnt "c7 renamed and back" "couldn't be read"
+# A list of windows that isn't complete closes nothing.
+world; rec; grep -v '^@0 ' "$FIX/windows" | grep -v 'a-one$' > "$FIX/w2"; mv "$FIX/w2" "$FIX/windows"; rec; hasnt "c7 an incomplete list" "closed before"; has "c7 an incomplete list" "Needs you: unknown"; has "c7 an incomplete list" "Couldn't read: the tmux session"
+# A read that neither answers nor fails is a failed one.
+reset; intake; issue 1 OPEN; label needs-owner 1; mkdir "$tmp/jqbin"; real=$(command -v jq)
+printf '#!/bin/bash\n[ "$*" != "-c .entries |= sort_by(.created)" ] || exit 1\nexec %s "$@"\n' "$real" > "$tmp/jqbin/jq"; chmod +x "$tmp/jqbin/jq"
+( PATH="$tmp/jqbin:$PATH"; run; has "c11 a read without a result" "Couldn't read: a GitHub read (item)"; hasnt "c11 a read without a result" "Needs you: nothing"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
 # After a restart of tmux the same id is another window.
 reset; intake; author a-one 1 spec prompt; issue 1 OPEN; rec; echo 200 > "$FIX/server"; sed -i.bak 's/	a-one$/	my-note/' "$FIX/windows"; rec; is_row "c7 a new server" a-one ⚠️ "spec: closed before its work was finished"; hasnt "c7 a new server" "Couldn't read"
 # Renamed to a name that has a start folder of its own.
@@ -452,6 +483,10 @@ reset; intake; author a-one 1 spec dialog; issue 1 OPEN; issue 2 OPEN; start a-t
 reset; mkdir "$S/sessions/prompts/a-old.zzzzzz"; touch_at "$S/sessions/prompts/a-old.zzzzzz" 90000; ( unset TMUX TMUX_PANE; run; hasnt "c11 an old empty folder" "Couldn't read"; touch "$S/sessions/prompts/a-old.zzzzzz"; run; has "c11 a new empty folder" "Couldn't read: window a-old ("; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
 f 'edit 1 ".comments.nodes=[null]"' "o/r#1 (GitHub didn't answer)" hidden
 f 'edit 7 ".reviews.nodes=[null]"' "o/r#7 (GitHub didn't answer)" hidden
+f 'edit 7 ".reviews=null"' "o/r#7 (GitHub didn't answer)" hidden
+f 'edit 1 ".state=null"' "o/r#1 (GitHub didn't answer)" hidden
+f 'edit 1 "del(.comments.pageInfo)"' "o/r#1 (GitHub didn't answer)" hidden
+f 'edit 1 ".comments.nodes=[{url:\"u\",createdAt:\"2026-01-01T00:00:00Z\"}]"' "o/r#1 (GitHub didn't answer)" hidden
 f 'edit 1 ".labels.nodes=[null]"' "o/r#1 (GitHub didn't answer)" hidden
 # A checkout that is gone, and no branch in the first message.
 for x in analysis spec implementation; do reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: $x" "checkout: $tmp/nowhere"; window a-one prompt; issue 1 OPEN; run

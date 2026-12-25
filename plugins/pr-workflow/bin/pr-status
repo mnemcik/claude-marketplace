@@ -94,7 +94,8 @@ j_record='
     and (.sessions | list(type == "object" and (.window | str) and (.start | str) and (.stop | opt) and (.wid | opt) and all(.item, .repo, .pr, .takeover; opt) and (.branches | list(str))))
     and (.now | opt) and (.explained | type == "object" and all(.[]; str))
     and (.listed | type == "object" and (.triage | list(str)) and (.decided | list(type == "object" and (.url | str) and (.decisions | list(str)))));
-  select(good and (.before == null or (.before | good)))'
+  def known: .intakes == null or (.intakes | list(type == "object" and (.window | str) and (.wid | opt)));
+  select(good and known and (.before == null or (.before | good)))'
 if [ -e "$from" ] || [ -L "$from" ]; then
   if [ -f "$from" ] && [ ! -L "$from" ] && [ -O "$from" ] && prev=$(jq -ce "$j_record" "$from" 2>/dev/null) && [ -n "$prev" ]; then :
   else prev=null damaged=1; fi
@@ -108,18 +109,22 @@ fi
 
 T=$(mktemp -d) || die "can't create a temporary folder"
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/fail" "$T/item" "$T/adv" "$T/applied" "$T/decided" "$T/pr" "$T/want"
-nfail=0
+mkdir -p "$T/fail" "$T/item" "$T/adv" "$T/applied" "$T/decided" "$T/pr" "$T/want" "$T/done"
 # failed WHAT WHY: a read that failed or isn't clear. Something that waits on the owner can hide behind it, so the heading
 # never says "nothing". failed_check is only for the lists of what else to check, which never hold a question.
-failed() { local f; f=$(mktemp "$T/fail/XXXXXX"); jq -nc --arg w "$1" --arg y "$2" --argjson n "${3:-true}" '{what: $w, why: $y, needs: $n}' > "$f"; }
+failed() { local f; told=1; f=$(mktemp "$T/fail/XXXXXX"); jq -nc --arg w "$1" --arg y "$2" --argjson n "${3:-true}" '{what: $w, why: $y, needs: $n}' > "$f"; }
 failed_check() { failed "$1" "$2" false; }
 [ "$damaged" = 0 ] || failed "the last message's record" "damaged; nothing is compared with it"
 
 # --- GitHub reads -----------------------------------------------------------------------------------------------------
-# At most eight at a time.
-jobs_n=0
-bg() { "$@" & jobs_n=$((jobs_n + 1)); if [ "$jobs_n" -ge 8 ]; then wait; jobs_n=0; fi; }
+# At most eight at a time. Every read either leaves its result or says that it failed; all_read counts them at the end.
+jobs_n=0 reads=0 told=0
+bg() { # RESULT-FILE COMMAND…
+  local out=$1; shift; reads=$((reads + 1))
+  { told=0; "$@"; [ -s "$out" ] || [ "$told" = 1 ] || failed "a GitHub read (${1#fetch_})" "it gave no result"; : > "$T/done/$reads"; } &
+  jobs_n=$((jobs_n + 1)); if [ "$jobs_n" -ge 8 ]; then wait; jobs_n=0; fi
+}
+all_read() { settle; [ "$(find "$T/done" -type f | wc -l | tr -d ' ')" = "$reads" ] || failed "a GitHub read" "it stopped before its end"; }
 settle() { wait; jobs_n=0; }
 name_of() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's#^https://github.com/##; s#/#+#g'; }
 short() { printf '%s' "$1" | sed 's#^https://github.com/##; s#/\(issues\|pull\)/#\##; s#/issues/#\##; s#/pull/#\##'; }
@@ -146,8 +151,11 @@ q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owne
 j_item='
   def who: {login: (.author.login // null), bot: (.author.__typename == "Bot")};
   def whole: if (.url | type) == "string" then . else error("shape") end;
-  def entry($k; $at): whole | if ($at | type) == "string" then . else error("shape") end | {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
+  def entry($k; $at): whole | if ($at | type) == "string" and (.body | type) == "string" then . else error("shape") end | {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
+  def pages: (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean";
   .data.repository.issueOrPullRequest
+  | if (.state | type) == "string" and (.comments | pages) and (.labels.nodes | type) == "array"
+      and (.__typename != "PullRequest" or ((.reviews | pages) and (.closingIssuesReferences.nodes | type) == "array")) then . else error("shape") end
   | (.commits.nodes[0].commit) as $k
   | {url, is_pr: (.__typename == "PullRequest"), state, body: (.body // ""), created: .createdAt, closed: .closedAt, edited: .lastEditedAt,
      labels: [.labels.nodes[].name | if type == "string" then . else error("shape") end],
@@ -190,8 +198,8 @@ fetch_item() {
   printf '%s\n' "$all" | jq -c '.entries |= sort_by(.created)' > "$out"
 }
 # want URL [pr]: an issue or PR to read (once, whatever asks for it).
-want() { [[ "$1" =~ $url_re ]] || return 0; local f; f="$T/want/$(name_of "$1" | sed 's/+pull+/+n+/; s/+issues+/+n+/')"; [ -s "$f" ] && [ "${2:-}" != pr ] || printf '%s %s\n' "$1" "${2:-}" > "$f"; }
-fetch_wanted() { local f u k; for f in "$T"/want/*; do [ -f "$f" ] || continue; read -r u k < "$f"; rm -f "$f"; [ -f "$T/item/$(name_of "$u").json" ] || bg fetch_item "$u" "$k"; done; settle; }
+want() { [[ "$1" =~ $url_re ]] || { failed "$(printf '%s' "$1" | tr -c 'A-Za-z0-9:/._#-' '?')" "not the URL of an issue or pull request"; return; }; local f; f="$T/want/$(name_of "$1" | sed 's/+pull+/+n+/; s/+issues+/+n+/')"; [ -s "$f" ] && [ "${2:-}" != pr ] || printf '%s %s\n' "$1" "${2:-}" > "$f"; }
+fetch_wanted() { local f u k; for f in "$T"/want/*; do [ -f "$f" ] || continue; read -r u k < "$f"; rm -f "$f"; [ -f "$T/item/$(name_of "$u").json" ] || bg "$T/item/$(name_of "$u").json" fetch_item "$u" "$k"; done; settle; }
 
 fetch_label() { # REPO LABEL STATE FILE
   local out
@@ -204,7 +212,7 @@ fetch_label() { # REPO LABEL STATE FILE
 fetch_advisory() { # REPO GHSA URL
   local out
   out=$(gh api --paginate "repos/$1/security-advisories/$2/comments?per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg u "$3" 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end
-      | {url: $u, entries: ([.[] | {kind: "comment", url: .html_url, body: (.body // ""), login: (.user.login // null), bot: (.user.type == "Bot"), created: .created_at,
+      | {url: $u, entries: ([.[] | if all(.html_url, .created_at; type == "string") then . else error("shape") end | {kind: "comment", url: .html_url, body: (.body // ""), login: (.user.login // null), bot: (.user.type == "Bot"), created: .created_at,
           edited: (if .updated_at == null or .updated_at == .created_at then null else .updated_at end)}] | sort_by(.created))}' 2>/dev/null) \
     && [ -n "$out" ] || { failed "$2" "its comments couldn't be read"; return; }
   printf '%s\n' "$out" > "$T/adv/$2.json"
@@ -217,13 +225,14 @@ fetch_advisories() { # REPO
   while read -r g u; do
     case "$g" in GHSA-*) case "$g" in *[!A-Za-z0-9-]*) ;; *) fetch_advisory "$1" "$g" "$u" ;; esac ;; esac
   done <<< "$out"
+  echo read > "$T/advs-$(name_of "$1")"
 }
 # shellcheck disable=SC2016
 q_branch='query($o:String!,$r:String!,$b:String!,$endCursor:String){repository(owner:$o,name:$r){pullRequests(headRefName:$b,first:50,after:$endCursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{url state createdAt isCrossRepository author{login}}}}}'
 fetch_branch() { # REPO BRANCH FILE
   local out
   out=$(gh api graphql --paginate -f query="$q_branch" -f o="${1%%/*}" -f r="${1#*/}" -f b="$2" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg owner "$owner" \
-      'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" then . else error("shape") end | select(.isCrossRepository == false and .author.login == $owner) | {url, state, created: .createdAt}]' 2>/dev/null) \
+      'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" and (.isCrossRepository | type) == "boolean" then . else error("shape") end | select(.isCrossRepository == false and .author.login == $owner) | {url, state, created: .createdAt}]' 2>/dev/null) \
     && [ -n "$out" ] || { failed "$1, the pull request of branch $(printf '%s' "$2" | tr -c 'A-Za-z0-9._/-' '?')" "GitHub didn't answer"; return; }
   printf '%s\n' "$out" > "$3"
 }
@@ -232,17 +241,17 @@ fetch_branch() { # REPO BRANCH FILE
 t_read=$(date -u +%s)
 owner=$(gh api user --jq .login 2>/dev/null) && [ -n "$owner" ] || die "can't read the authenticated login (gh api user)"
 for r in $list; do
-  bg fetch_label "$r" needs-owner all "$T/want-$(name_of "$r").json"
-  bg fetch_label "$r" triage-applied open "$T/applied/$(name_of "$r").json"
-  bg fetch_label "$r" decision-applied open "$T/decided/$(name_of "$r").json"
-  bg fetch_advisories "$r"
+  bg "$T/want-$(name_of "$r").json" fetch_label "$r" needs-owner all "$T/want-$(name_of "$r").json"
+  bg "$T/applied/$(name_of "$r").json" fetch_label "$r" triage-applied open "$T/applied/$(name_of "$r").json"
+  bg "$T/decided/$(name_of "$r").json" fetch_label "$r" decision-applied open "$T/decided/$(name_of "$r").json"
+  bg "$T/advs-$(name_of "$r")" fetch_advisories "$r"
 done
-if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
+if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg "$T/want-$(name_of "$trepo").json" fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
 
 # --- the sessions -----------------------------------------------------------------------------------------------------
 wid="" server=""; prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
 iso() { jq -nr --argjson t "$1" '$t | todate'; }
-: > "$T/sessions"; : > "$T/others"; : > "$T/intakes"; manual=true seen_tmux=0
+: > "$T/sessions"; : > "$T/windows"; : > "$T/intakes"; mine=${profile:+$profile-}intake; manual=true seen_tmux=0
 # add_session FILE WINDOW STATE PUSH DIALOG: an author's row facts from its first message.
 add_session() {
   local f=$1 co br repo item to up="" unread=false
@@ -262,9 +271,8 @@ add_session() {
      {window: $w, wid: ($wid | n), item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
 }
-: > "$T/unclear"
-# check_start WINDOW FILE: reports start folders that don't say clearly what runs in that window.
-check_start() { ! start_unclear "$prompts" "$1" "$2" || { printf '%s\n' "$1" >> "$T/unclear"; failed "window $1" "its start folder can't be read or has no usable first message"; }; }
+# check_start WINDOW FILE: reports start folders that don't say clearly what runs in that window, and is false for them.
+check_start() { ! start_unclear "$prompts" "$1" "$2" || { failed "window $1" "its start folder can't be read or has no usable first message"; return 1; }; }
 # With no folder yet, no --state-dir and no session in an earlier message, nothing was ever started here.
 if ! { [ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ]; }; then
   up=$prompts; while [ ! -e "$up" ] && [ ! -L "$up" ] && [ "$up" != "${up%/*}" ] && [ -n "${up%/*}" ]; do up=${up%/*}; done
@@ -275,23 +283,25 @@ if [ -n "${TMUX:-}" ]; then
   tses=$(tmux display -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) && [ -n "$tses" ] \
     && server=$(tmux display -p -t "${TMUX_PANE:-}" '#{pid}' 2>/dev/null) && [ -n "$server" ] \
     && self=$(tmux display -p -t "${TMUX_PANE:-}" '#{window_id}' 2>/dev/null) \
-    && all_panes=$(tmux list-panes -s -t "$tses" -F '#{window_id} #{pane_id} #{pane_dead} #{pane_current_command}	#{window_name}' 2>/dev/null) && seen_tmux=1
+    && all_panes=$(tmux list-panes -s -t "$tses" -F '#{window_id} #{pane_id} #{pane_dead} #{pane_current_command}	#{window_name}' 2>/dev/null) \
+    && grep -q "^$self " <<< "$all_panes" && seen_tmux=1
   if [ "$seen_tmux" = 1 ]; then
+    # Every window gets one kind (lib/windows.jq lists them) and one line in the list; the count below checks that.
     while IFS=$'\t' read -r wid name; do
-      [ -n "$wid" ] && [ "$wid" != "$self" ] || continue
       f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
-      check_start "$name" "$f"
-      # An open window nobody can tell the session of isn't closed, under this name or the one it had. A new tmux server
-      # gives the same ids again, so the server's process id goes with them.
-      [ -n "$role" ] || printf '%s\n' "$name" "$wid.$server" >> "$T/unclear"
-      if [ -n "$f" ] && [ "$(start_field "$f" profile)" != "$profile" ]; then continue; fi
-      case "$role" in
+      if [ "$wid" = "$self" ]; then kind=self
+      elif ! check_start "$name" "$f"; then kind=unclear
+      elif [ -z "$f" ]; then kind=none
+      elif [ "$(start_field "$f" profile)" != "$profile" ]; then kind=foreign
+      else case "$role" in author|intake|orchestrator) kind=$role ;; *) kind=unclear; failed "window $name" "its first message names a role this script doesn't know" ;; esac; fi
+      jq -nc --arg i "$wid.$server" --arg n "$name" --arg k "$kind" '{id: $i, name: $n, kind: $k}' >> "$T/windows"
+      case "$kind" in
         author|intake)
           read -r pane dead cmd <<< "$(awk -F'\t' -v w="$wid" '{split($1, a, " ")} a[1] == w {sub(/^[^ ]+ /, "", $1); print $1}' <<< "$all_panes" | pick_pane)"
           if [ -z "$pane" ]; then text="" st=unknown; failed "window $name" "several panes, and it isn't clear which one runs the session"
           else text=$(tmux capture-pane -p -t "$pane" 2>/dev/null) || text=""; st=$(printf '%s\n' "$text" | screen_state "$name" "$cmd" "$dead"); fi
           push=false scr=""; [ "$st" != dialog ] || scr=$(printf '%s\n' "$text" | dialog_sum)
-          if [ "$role" = intake ]; then jq -nc --arg w "$name" --arg s "$st" --arg scr "$scr" '{window: $w, session: $s, screen: $scr}' >> "$T/intakes"; continue; fi
+          if [ "$kind" = intake ]; then jq -nc --arg w "$name" --arg i "$wid.$server" --arg s "$st" --arg scr "$scr" '{window: $w, wid: $i, session: $s, screen: $scr}' >> "$T/intakes"; continue; fi
           add_session "$f" "$name" "$st" false "$scr"
           # A refused push matters only while commits wait for it.
           if grep -Eq "$PAT_PUSH" <<< "$text"; then
@@ -302,14 +312,13 @@ if [ -n "${TMUX:-}" ]; then
             esac
           fi
           [ "$push" = false ] || { sed '$d' "$T/sessions" > "$T/s2"; tail -1 "$T/sessions" | jq -c '.push = true' >> "$T/s2"; mv "$T/s2" "$T/sessions"; } ;;
-        orchestrator) ;;
-        *) printf '%s\n' "$name" >> "$T/others" ;;
       esac
     done <<< "$(awk -F'\t' '{split($1, a, " ")} !seen[a[1]]++ {print a[1] "\t" $2}' <<< "$all_panes")"
-  else failed "the tmux session" "tmux didn't answer"; echo '{"window":"intake","session":"unknown"}' > "$T/intakes"; fi
+    [ "$(wc -l < "$T/windows" | tr -d ' ')" = "$(cut -d' ' -f1 <<< "$all_panes" | sort -u | wc -l | tr -d ' ')" ] || { seen_tmux=0; failed "the tmux windows" "not all of them could be looked at"; }
+  else failed "the tmux session" "tmux didn't answer"; jq -nc --arg w "$mine" '{window: $w, session: "unknown"}' > "$T/intakes"; fi
 else
-  jq -nc --arg w "${profile:+$profile-}intake" '{window: $w, session: "unknown"}' > "$T/intakes"
-  while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")"; done <<< "$(find "$prompts" -mindepth 1 -maxdepth 1 -name '*.??????' -mtime -7 2>/dev/null | sed 's#^.*/##; s/[.]......$//' | sort -u)"
+  jq -nc --arg w "$mine" '{window: $w, session: "unknown"}' > "$T/intakes"
+  while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")" || :; done <<< "$(find "$prompts" -mindepth 1 -maxdepth 1 -name '*.??????' -mtime -7 2>/dev/null | sed 's#^.*/##; s/[.]......$//' | sort -u)"
   while IFS= read -r f; do
     [ -n "$f" ] && [ -r "$f" ] || continue
     name=$(start_field "$f" window)
@@ -317,21 +326,20 @@ else
     add_session "$f" "$name" unknown false ""
   done <<< "$(find "$prompts" -mindepth 2 -maxdepth 2 -name prompt.md -type f -mtime -7 2>/dev/null | sort)"
 fi
-# Windows of the last message that are gone (with tmux unread, they are only unknown). A session keeps its earlier branches.
-base=$(printf '%s' "$prev" | jq -c --argjson redo "$redo" 'if . == null then [] elif $redo then (.before.sessions // []) else .sessions end')
-jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tmux" --rawfile unclear "$T/unclear" '
-  . as $open
-  | [ .[] | . as $s | ([$old[] | select(.window == $s.window and .item == $s.item) | .branches[]] ) as $b | .branches |= (. + $b | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)) ]
-    + (if $manual then [] else [ $old[] | . as $o | select($open | any(.window == $o.window and .item == $o.item) | not)
-        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unclear | split("\n") | index($o.window) == null and ($o.wid == null or index($o.wid) == null)) and (any($open[]; .wid != null and .wid == $o.wid and .window != $o.window) | not) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
-  || die "can't put the sessions together"
+# Which of them are the last message's sessions, and which of those are closed. A record from before "intakes" has only the
+# intake's row.
+jq -nc --argjson prev "$prev" --argjson redo "$redo" --argjson manual "$manual" --argjson seen "$seen_tmux" --arg name "$mine" --slurpfile w "$T/windows" --slurpfile s "$T/sessions" --slurpfile i "$T/intakes" '
+  (if $redo then $prev.before else $prev end) as $p | [($p.sessions // [])[].window] as $known
+  | {seen: ($seen == 1), $manual, $name, windows: $w, sessions: $s, intakes: $i, old: {sessions: ($p.sessions // []),
+     intakes: ($p.intakes // [($p.rows // [])[] | select(.item == null and .state != "not running" and (.window as $x | $known | index($x) == null)) | {window, wid: null}])}}' \
+  | jq -c -f "$lib/windows.jq" > "$T/account.json" && jq -c .sessions "$T/account.json" > "$T/sessions.json" && [ -s "$T/sessions.json" ] || die "can't put the sessions together"
 
 # The PR of each session.
 settle
 i=0
 while IFS=$'\t' read -r idx repo br; do
   [ -n "$repo" ] && [ -n "$br" ] || continue
-  bg fetch_branch "$repo" "$br" "$T/pr/$idx.$i.json"; i=$((i + 1))
+  bg "$T/pr/$idx.$i.json" fetch_branch "$repo" "$br" "$T/pr/$idx.$i.json"; i=$((i + 1))
 done <<< "$(jq -r 'to_entries[] | .key as $k | .value | select(.repo != null) | .repo as $r | .branches[] | "\($k)\t\($r)\t\(.)"' "$T/sessions.json")"
 settle
 n=$(jq length "$T/sessions.json"); i=0
@@ -353,19 +361,20 @@ while IFS= read -r u; do
   while IFS= read -r p; do [ -n "$p" ] && want "$p"; done <<< "$(jq -r '.prs[]' "$T/item/$(name_of "$u").json")"
 done <<< "$(cat "$T"/decided/*.json 2>/dev/null | jq -r '.[].url')"
 fetch_wanted
+all_read
 
 # --- the message ------------------------------------------------------------------------------------------------------
 # The facts: owner, now, manual, tracker, gate, opt, sessions, intakes, others, items, advisories, applied, decided, failed, prev.
 merge() { local f=$1; shift; cat "$@" 2>/dev/null | jq -sc "$f"; }   # FILTER FILE…
-merge . "$T"/item/*.json > "$T/items.json"; merge . "$T"/adv/*.json > "$T/adv.json"; merge . "$T"/fail/* > "$T/failed.json"; merge . "$T/intakes" > "$T/intakes.json"
+merge . "$T"/item/*.json > "$T/items.json"; merge . "$T"/adv/*.json > "$T/adv.json"; merge . "$T"/fail/* > "$T/failed.json"
 merge 'add // []' "$T"/applied/*.json > "$T/applied.json"; merge '[(add // [])[].url]' "$T"/decided/*.json > "$T/decided.json"
 printf '%s\n' "$prev" > "$T/prev.json"
 jq -nc --arg owner "$owner" --argjson now "$t_read" --argjson manual "$manual" --arg tracker "$tracker" --arg gate "$gate" --arg version "$version" --arg pick "$now" \
-  --argjson record "$record" --argjson full "$full" --argjson explain "$explain" --argjson redo "$redo" --slurpfile intakes "$T/intakes.json" --rawfile others "$T/others" \
+  --argjson record "$record" --argjson full "$full" --argjson explain "$explain" --argjson redo "$redo" --slurpfile account "$T/account.json" \
   --slurpfile sessions "$T/sessions.json" --slurpfile items "$T/items.json" --slurpfile adv "$T/adv.json" --slurpfile applied "$T/applied.json" \
   --slurpfile decided "$T/decided.json" --slurpfile failed "$T/failed.json" --slurpfile prev "$T/prev.json" '
   def n: if . == "" then null else . end;
-  {owner: $owner, now: $now, manual: $manual, tracker: $tracker, gate: $gate, intakes: $intakes[0], others: ($others | split("\n") | map(select(. != ""))),
+  {owner: $owner, now: $now, manual: $manual, tracker: $tracker, gate: $gate, intakes: $account[0].intakes, others: $account[0].others,
    opt: {record: $record, version: ($version | n), now: ($pick | n), full: $full, explain: $explain, redo: $redo},
    sessions: $sessions[0], items: $items[0], advisories: $adv[0], applied: $applied[0], decided: $decided[0], failed: $failed[0], prev: (if $record then $prev[0] else null end)}' > "$T/facts.json" \
   || die "can't put the facts together"
