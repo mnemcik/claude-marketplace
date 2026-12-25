@@ -16,7 +16,8 @@ def writing_words:
   + "|pr-(head-ready|gate|owner-post)[\"']?[ \\t]+post"
   + ")($|[^A-Za-z0-9_-])";
 # gh api writes with a method other than GET, with fields or --input and no method, or with a GraphQL mutation.
-# Quoted texts are taken out first, so only the call's own words decide: its endpoint, its method, its fields.
+# Quoted texts are taken out first, so that the call's own words decide: its endpoint, its method, its fields. (Between two quoted
+# substitutions on one line this can take out the wrong part; the README names it.)
 # A mutation's text may stand in a variable, so the whole command is searched for it.
 def api_writes:
   test("(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)") as $mutation
