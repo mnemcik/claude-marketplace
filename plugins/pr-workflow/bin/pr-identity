@@ -27,14 +27,14 @@
 # Tracing would print the secrets, and a variable keeps the export attribute of one the caller exported under the same
 # name: so every name that ever holds one is unset here (see pr-gate).
 set +x +v +a +e
-unset token jwt resp auth out sig t m new author_token push_token old_tokens l
+unset token jwt resp auth out sig t m author_token push_token old_tokens l i s
 set -u -o pipefail
 # The command `run` starts, and a clone, get the caller's own locale and umask back.
 had_lc=${LC_ALL+x} was_lc=${LC_ALL:-} was_umask=$(umask)
 export LC_ALL=C
 umask 077
 API=https://api.github.com
-token="" jwt="" shield=0 caught=0 slug="" author_token="" push_token="" old_tokens=() code="" resp=""
+token="" jwt="" shield=0 caught=0 in_helper=0 slug="" author_token="" push_token="" old_tokens=() code="" resp=""
 
 warn() { printf 'pr-identity: %s\n' "$*" >&2; }
 die() { warn "$*"; exit 1; }
@@ -100,10 +100,16 @@ mint() {
   local rc re='"token"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._~+/=-]+)"'
   token=""
   [ -n "$2" ] || { fail "can't build the token request"; return; }
+  # The helper has its own traps, which only note a signal too.
+  [ $in_helper = 1 ] || trap 'caught=1' INT TERM HUP QUIT
   shield=1; call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?; shield=0
+  [ "$code" = 201 ] && [[ $resp =~ $re ]] && token=${BASH_REMATCH[1]}
+  if [ $in_helper = 0 ]; then
+    trap 'exit 1' INT TERM HUP QUIT
+    [ $caught = 0 ] || die "interrupted"
+  fi
   [ "$code" = 201 ] || { fail "can't get a token ($(why $rc))"; return; }
-  [[ $resp =~ $re ]] || { fail "unexpected answer to the token request"; return; }
-  token=${BASH_REMATCH[1]}
+  [ -n "$token" ] || { fail "unexpected answer to the token request"; return; }
   ends=$(field '.expires_at | fromdateiso8601') || ends=$(($(date +%s) + 3600))
   resp=""
 }
@@ -186,12 +192,15 @@ check_app() {
   [ "$count" = "$total" ] || problem "the $which App's repository list is incomplete"
   got=$(lower "$got")
   for r in "$@"; do grep -Fxq -- "$(lower "$r")" <<< "$got" || problem "the $which App isn't installed on $r"; done
+  while IFS= read -r r; do
+    [ -z "$r" ] || grep -Fxq -- "$r" <<< "$(lower "$(printf '%s\n' "$@")")" || problem "the $which App is installed on $(safe "$r") too, which isn't one of the $([ "$which" = author ] && echo repos || echo forks)"
+  done <<< "$got"
 }
 cmd_check() {
   [ $# = 0 ] || die "check takes no arguments"
   need jq curl openssl
   settings
-  trap 'revoke "$token"' EXIT; trap 'exit 1' INT TERM HUP
+  trap 'revoke "$token"' EXIT; trap 'exit 1' INT TERM HUP QUIT
   local r rc p forks=()
   for r in "${ID_REPOS[@]}"; do forks+=("$ID_fork_owner/${r#*/}"); done
   if check_app author "${ID_REPOS[0]%%/*}" "$AUTHOR_RIGHTS" "${ID_REPOS[@]}"; then
@@ -240,6 +249,7 @@ int_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
 # one is revoked a little later, for calls that still use it. Time is read from the clock, so sleep counts.
 helper() {
   local pid=$1 now w i retry poll grace keep
+  in_helper=1
   local a_ends=$2 a_next=$3 p_ends=$4 p_next=$5
   poll=$(int_or "${PR_IDENTITY_POLL:-}" 10) retry=$(int_or "${PR_IDENTITY_RETRY:-}" 60) grace=$(int_or "${PR_IDENTITY_GRACE:-}" 300)
   trap '' INT HUP QUIT PIPE; trap 'caught=1' TERM
@@ -256,8 +266,8 @@ helper() {
           old_tokens+=("$((now + grace)) $push_token"); push_token=$token p_ends=$ends p_next=$((ends - (ends - now) / 3))
         fi
       else
-        # Not stored, so nobody uses it.
-        [ -z "$token" ] || revoke "$token"
+        # One that was made but not stored in every file stays good until its end: one of the files may hold it.
+        [ -z "$token" ] || old_tokens+=("$ends $token")
         if [ "$w" = author ]; then a_next=$((now + retry)); else p_next=$((now + retry)); fi
       fi
       token="" jwt=""
@@ -292,10 +302,28 @@ sweep() {
   done
   for d in "$root"/.del.s.??????; do [ -d "$d" ] && [ ! -L "$d" ] && rm -rf "$d"; done
 }
+# git_bypass: true when a git setting would take https://github.com addresses past the identity: one that rewrites them
+# (to SSH, or to an address with a login), or a header or credential helper for a narrower address than the host, which
+# the ones `run` sets don't replace. Reads the settings git sees in this folder. Sets err; it names no value, since one
+# can hold a login.
+git_bypass() {
+  local e k v u=https://github.com/
+  while IFS= read -r -d '' e; do
+    k=${e%%$'\n'*}; v=${e#*$'\n'}; [ "$v" != "$e" ] || v=""
+    k=$(lower "$k"); v=$(lower "$v")
+    case "$k" in
+      url.*insteadof) case "$u" in "$v"*) err="url.….insteadOf rewrites $u addresses"; return 0 ;; esac
+                      case "$v" in "$u"*) err="url.….insteadOf rewrites $u addresses"; return 0 ;; esac ;;
+      http.*github.com*.extraheader) [ -z "$v" ] || { err="http.….extraHeader is set for github.com"; return 0; } ;;
+      credential.*github.com/?*.helper) [ -z "$v" ] || { err="credential.….helper is set for a path on github.com"; return 0; } ;;
+    esac
+  done < <(git config --null --list 2>/dev/null)
+  return 1
+}
 # netrc_names_github: git takes a login from ~/.netrc before it asks a credential helper.
 netrc_names_github() {
   [ -r "${HOME:-}/.netrc" ] || return 1
-  tr -s '[:space:]' '\n' < "$HOME/.netrc" | awk 'p == "machine" && tolower($0) == "github.com" || $0 == "default" {f = 1} {p = $0} END {exit !f}'
+  tr -d "\"'" < "$HOME/.netrc" | tr -s '[:space:]' '\n' | awk 'p == "machine" && tolower($0) == "github.com" || $0 == "default" {f = 1} {p = $0} END {exit !f}'
 }
 # shellcheck disable=SC2329
 not_handed_over() { local s; for s in "$token" "$author_token" "$push_token"; do revoke "$s"; done; [ -z "${dir:-}" ] || rm -rf "$dir"; }
@@ -306,10 +334,13 @@ cmd_run() {
   command -v "$1" >/dev/null || die "no command $1"
   settings
   netrc_names_github && die "the file .netrc in your home folder has a login for github.com, which git would use instead of the identity; remove it first"
+  # git reads settings from the environment from 2.31 on; an older one would ignore the identity's without a word.
+  [ "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=pr.identity GIT_CONFIG_VALUE_0=yes git config --get pr.identity 2>/dev/null)" = yes ] || die "needs git 2.31 or newer"
+  git_bypass && die "a git setting on this machine would take git past the identity ($err); remove it first (git config --show-origin --list)"
   local now a_ends a_next p_ends p_next n v root=""
   state_root; sweep
   dir=$(mktemp -d "$root/s.XXXXXX") || die "can't create a folder in $root"
-  trap not_handed_over EXIT; trap 'exit 1' INT TERM HUP
+  trap not_handed_over EXIT; trap 'exit 1' INT TERM HUP QUIT
   mkdir "$dir/gh" "$dir/push" && echo $$ > "$dir/pid" || die "can't write to $dir"
   # version: without it gh rewrites hosts.yml by itself.
   for v in gh push; do printf 'version: "1"\ngit_protocol: https\nprompt: disabled\n' > "$dir/$v/config.yml" || die "can't write to $dir"; done
@@ -335,9 +366,11 @@ esac
 echo quit=1
 EOS
   } > "$dir/credential" && chmod 700 "$dir/credential" || die "can't write to $dir"
-  # Handed over: from here on the helper revokes. Its parent is gone at once, so it isn't the command's child.
+  # Handed over: from here on the helper revokes. Its parent is gone at once, so it isn't the command's child. No signal
+  # reaches either of them until the helper has its own traps.
+  trap '' INT TERM HUP QUIT
   ( helper $$ "$a_ends" "$a_next" "$p_ends" "$p_next" </dev/null >/dev/null 2>&1 & ) || die "can't start the helper"
-  trap - EXIT INT TERM HUP
+  trap - EXIT INT TERM HUP QUIT
   author_token="" push_token=""
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
   export GH_CONFIG_DIR="$dir/gh" PR_IDENTITY_DIR="$dir"
@@ -356,7 +389,7 @@ EOS
 # --- whoami, fork -----------------------------------------------------------------------------------------------------
 cmd_whoami() {
   [ "${1:-}" = --expect ] && [ $# = 2 ] && [ -n "$2" ] || die "usage: pr-identity whoami --expect LOGIN"
-  need jq gh
+  need jq gh git
   settings
   local me r p
   me=$(gh api --hostname github.com graphql -f query='{viewer{login}}' 2>/dev/null | jq -er '.data.viewer.login | strings' 2>/dev/null) \
@@ -370,6 +403,7 @@ cmd_whoami() {
       *) die "can't read the rights gh has on $r" ;;
     esac
   done
+  git_bypass && die "a git setting would take git past the identity here ($err)"
   echo "account: $me"; echo "owner: $ID_owner_login"
 }
 cmd_fork() {
@@ -402,7 +436,7 @@ cmd_checkout() {
   [ ! -e "$to" ] && [ ! -L "$to" ] || die "$to exists already"
   # shellcheck disable=SC2329
   undo() { revoke "$token"; [ "$made" = 1 ] && rm -rf "$to"; }
-  trap undo EXIT; trap 'exit 1' INT TERM HUP
+  trap undo EXIT; trap 'exit 1' INT TERM HUP QUIT
   # The App's user id, for its noreply address.
   session_token author || die "can't sign in as $ID_author_login: $err"
   call "$token" GET "users/${ID_author_login%\[bot\]}%5Bbot%5D"; rc=$?
@@ -410,8 +444,10 @@ cmd_checkout() {
   revoke "$token" || warn "warning: a token couldn't be revoked; it ends by itself within an hour"
   token=""
   export GIT_TERMINAL_PROMPT=0
-  made=1
   umask "$was_umask"
+  # mkdir says whether this run made the folder: only then may a failure delete it.
+  mkdir "$to" 2>/dev/null || die "can't create $to"
+  made=1
   git clone -q "https://github.com/$repo" "$to" || die "can't clone $repo"
   g() { git -C "$to" "$@"; }
   url="https://github.com/$fork"

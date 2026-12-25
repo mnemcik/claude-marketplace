@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 pi="$here/bin/pr-identity" ps="$here/bin/pr-session"
 tmp=$(cd -P "$(mktemp -d)" && pwd)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg"
+mkdir -p "$tmp/bin" "$tmp/old" "$tmp/home" "$tmp/cfg"
 export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/cfg" XDG_CONFIG_HOME="$tmp/xdg" XDG_STATE_HOME="$tmp/state" GH="$tmp/github"
 export GIT_CONFIG_NOSYSTEM=1
 unset PR_WORKFLOW_PROFILE GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR TMUX GIT_CONFIG_COUNT
@@ -35,6 +35,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 read -r _ _ auth
+env | grep -q 'ghs_\|eyJ' && : > "$GH/envleak"
 case "$url" in https://api.github.com/*) ;; *) echo "wrong host" >> "$GH/bad" ;; esac
 path=${url#https://api.github.com/}
 echo "$method $path" >> "$GH/calls"
@@ -61,12 +62,13 @@ case "$method $path" in
     printf '%s %s\n' "$which" "$data" >> "$GH/minted"
     [ -f "$GH/cut" ] && say 201 '{"token":"ghs_au_half'
     end=$((now + $(cat "$GH/life"))); t="ghs_${which}_$$.a-B_$RANDOM"; echo "$t $end" >> "$GH/tokens"
+    [ -f "$GH/signal" ] && { kill -"$(cat "$GH/signal")" "$(cat "$GH/pid")"; rm "$GH/signal"; sleep 0.3; }
     say 201 "{\"token\":\"$t\",\"expires_at\":\"$(jq -rn --argjson e "$end" '$e | todate')\"}" ;;
   "DELETE installation/token") printf '%s\n' "$auth" >> "$GH/revoked"; say 204 "" ;;
   "GET installation/repositories"*) say 200 "$(jq -R . "$GH/repos.$which" | jq -sc '{total_count: length, repositories: map({full_name: .})}')" ;;
   "GET repos/"*"/collaborators/me/permission") r=${path#repos/}; r=${r%/coll*}; say 200 "{\"permission\":\"$(grep -Fxq "$r" "$GH/notadmin" 2>/dev/null && echo write || echo admin)\"}" ;;
   "GET repos/forks/"*) say 200 "$(cat "$GH/fork.${path##*/}" 2>/dev/null || echo "{\"parent\":{\"full_name\":\"o/${path##*/}\"}}")" ;;
-  "GET users/au-app%5Bbot%5D") say 200 '{"login":"au-app[bot]","id":99}' ;;
+  "GET users/au-app%5Bbot%5D") [ -f "$GH/race" ] && { mkdir "$(cat "$GH/race")"; : > "$(cat "$GH/race")/theirs"; }; say 200 '{"login":"au-app[bot]","id":99}' ;;
   *) say 404 '{"message":"Not Found"}' ;;
 esac
 EOS
@@ -108,7 +110,7 @@ reset() {
   cp "$tmp/au.pub" "$tmp/pu.pub" "$GH/"; echo 3600 > "$GH/life"
   echo "{\"slug\":\"au-app\",\"permissions\":$AR}" > "$GH/app.au"; echo "{\"slug\":\"pu-app\",\"permissions\":$PR}" > "$GH/app.pu"
   inst o selected "$AR" > "$GH/inst.au"; inst forks all "$PR" > "$GH/inst.pu"
-  printf 'o/%s\n' r1 r2 r3 other > "$GH/repos.au"; printf 'forks/%s\n' r1 r2 r3 > "$GH/repos.pu"
+  printf 'o/%s\n' r1 r2 r3 > "$GH/repos.au"; printf 'forks/%s\n' r1 r2 r3 > "$GH/repos.pu"
   user "$S"
 }
 # live: how many tokens would still work: neither revoked nor past their end.
@@ -167,6 +169,8 @@ part_check() {
   inst o selected "$AR" '"2026-01-01T00:00:00Z"' > "$GH/inst.au"; c "a suspended App" "the author App is suspended on o"
   echo o/r1 > "$GH/repos.au"; c "author App misses a repo" "the author App isn't installed on o/r3"
   echo forks/r1 > "$GH/repos.pu"; c "push App misses a fork" "the push App isn't installed on forks/r2"
+  echo o/other >> "$GH/repos.au"; c "author App on one repo more" "the author App is installed on o/other too"
+  echo forks/other >> "$GH/repos.pu"; c "push App on one fork more" "the push App is installed on forks/other too"
   echo '{"parent":{"full_name":"x/r2"}}' > "$GH/fork.r2"; c "a fork of another repo" "forks/r2 isn't a fork of o/r2"
   echo '{}' > "$GH/fork.r2"; c "a repo that is no fork" "forks/r2 isn't a fork of o/r2"
   echo o/r2 > "$GH/notadmin"; c "owner_login without admin rights" "owner_login me isn't an admin of o/r2"
@@ -175,6 +179,9 @@ part_check() {
   user "$(with '.author_app_key_file = "/nowhere"')"; c "no key file" "author_app_key_file: no such file"
   chmod 640 "$tmp/au key.pem"; c "a key others can read" "author_app_key_file: group or others can read"; chmod 600 "$tmp/au key.pem"
   : > "$GH/offline"; c "no network" "can't sign in (no answer from GitHub"
+  # A signal while GitHub makes the token: the token isn't lost.
+  local s; for s in TERM HUP; do for w in check "run -- $tmp/probe" "checkout o/r1 $tmp/sigco"; do
+    echo $s > "$GH/signal"; out=$(sh -c 'echo $$ > "$GH/pid"; exec "$@"' x "$BASH" "$pi" $w 2>&1); rc=$?; is "SIG$s while minting: ${w%% *}" "$rc" 1; has "it says so" "$out" interrupted; [ -s "$GH/tokens" ] && ok || no "nothing was minted"; is "no token stays" "$(live)" 0; reset; done; done
 }
 
 # What a session sees; written by the command that run starts.
@@ -201,6 +208,7 @@ part_run() {
   till 10 gone && ok || no "tokens live after the end"; clean run
   is "the author token's limits" "$(sed -n 's/^au //p' "$GH/minted" | jq -cS .)" "$(jq -ncS --argjson p "$AR" '{repositories:["r1","r2","r3"], permissions:($p | del(.metadata))}')"
   is "the push token's limits" "$(sed -n 's/^pu //p' "$GH/minted" | jq -cS .)" "$(jq -ncS --argjson p "$PR" '{repositories:["r1","r2","r3"], permissions:($p | del(.metadata))}')"
+  out=$(i=x s=x token=x l=x; export i s token l; "$BASH" "$pi" run -- "$tmp/probe" 2>&1); till 10 gone; [ -e "$GH/envleak" ] && no "a token in a child's environment" || ok
   hold; is "the command is run's own process" "$(sed -n 's/^pid=\([0-9]*\) .*/\1/p' "$OUT")" "$rpid"
   is "only you can read the folder" "$(find "$dir" \( -perm -040 -o -perm -004 -o -perm -020 -o -perm -002 \) -print)" ""
   out=$(GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; t "whoami" 0 "account: au-app[bot]"; has "whoami names the owner" "$out" "owner: me"
@@ -214,7 +222,15 @@ part_run() {
   # A start that fails leaves nothing.
   rm -rf "$tmp/state"; echo 1 > "$GH/down.pu"; rm -f "$OUT"; run run -- "$tmp/probe"; t "the push App can't sign in" 1 "can't sign in as the push App"; [ ! -e "$OUT" ] && ok || no "started anyway"
   is "its tokens" "$(live)" 0; is "its folder" "$(ls -A "$tmp/state/pr-workflow/identity")" ""; clean "failed start"
-  printf 'machine api.x login a\nmachine\tgithub.com login me password p\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; t "a .netrc with github.com" 1 ".netrc"; printf 'machine example.com login a password default1\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; is "another .netrc" "$rc" 7; rm "$HOME/.netrc"
+  printf 'machine api.x login a\nmachine\tgithub.com login me password p\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; t "a .netrc with github.com" 1 ".netrc"; printf 'machine example.com login a password default1\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; is "another .netrc" "$rc" 7; printf 'machine "github.com" login me\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; t "a quoted one" 1 ".netrc"; rm "$HOME/.netrc"
+  # git settings that lead past the identity, in the user's settings (run) and in a clone's own (whoami).
+  g() { git config --global "$1" "$2"; run run -- "$tmp/probe"; t "git setting $1" 1 "$3"; hasnt "it names no login" "$out" s3cret; git config --global --unset "$1"; }
+  g url.git@github.com:.insteadOf https://github.com/ "rewrites https://github.com"; g url.https://me:s3cret@github.com/.insteadOf https://github.com/ "rewrites https://github.com"; g url.ssh://x/.pushInsteadOf https:// "rewrites https://github.com"
+  g url.ssh://x/.insteadOf https://github.com/o/ "rewrites"; g http.https://github.com/o/.extraHeader "A: s3cret" "extraHeader"; g credential.https://github.com/o.helper s3cret "helper is set for a path"
+  git config --global url.x:.insteadOf https://gitlab.com/; run run -- "$tmp/probe"; is "a rewrite of another host" "$rc" 7; git config --global --unset url.x:.insteadOf
+  printf '#!/bin/bash\nunset GIT_CONFIG_COUNT; exec "%s" "$@"\n' "$realgit" > "$tmp/old/git"; chmod +x "$tmp/old/git"; PATH="$tmp/old:$PATH" run run -- "$tmp/probe"; t "git older than 2.31" 1 "needs git 2.31"
+  hold; "$realgit" init -q "$tmp/clone"; "$realgit" -C "$tmp/clone" config url.git@github.com:.insteadOf https://github.com/
+  out=$(cd "$tmp/clone" && GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; t "whoami in a clone that rewrites" 1 "past the identity here"; release
   run run -- no-such-command; t "no such command" 1 "no command"
   # Old folders: one that ended more than a day ago goes, a running or fresh one stays.
   local r="$tmp/state/pr-workflow/identity"; mkdir -p "$r/s.oldold" "$r/s.runrun" "$r/s.newnew"; echo 999999 > "$r/s.oldold/pid"; echo $$ > "$r/s.runrun/pid"; echo 999999 > "$r/s.newnew/pid"; touch -t 202601010000 "$r/s.oldold" "$r/s.runrun"
@@ -287,6 +303,8 @@ part_checkout() {
   run checkout o/r1 "$c 3" --branch gh-3; t "a branch nobody has" 1 "no branch gh-3"; [ ! -e "$c 3" ] && ok || no "a failed checkout left its folder"
   run checkout o/r1 "$c 3"; t "without a branch" 0 "pushes go to forks/r1"; is "on main" "$(git -C "$c 3" branch --show-current)" main
   run checkout o/r1 "$c 3"; t "an existing folder" 1 "exists already"; [ -d "$c 3/.git" ] && ok || no "the existing folder is gone"
+  # Someone else makes the folder while GitHub is asked: it isn't deleted.
+  echo "$c 5" > "$GH/race"; run checkout o/r1 "$c 5"; t "a folder that appears meanwhile" 1 "can't create"; [ -e "$c 5/theirs" ] && ok || no "deleted a folder it didn't make"; rm "$GH/race"
   run checkout o/zz "$c 4"; t "another repo" 1 "isn't one of"; run checkout o/r1 "$c 4" --branch -x; t "a bad branch" 1 "bad branch"
   git config --global url.git@github.com:.pushInsteadOf https://github.com/; run checkout o/r1 "$c 4"; t "pushes rewritten to SSH" 1 "rewrites https://github.com"; [ ! -e "$c 4" ] && ok || no "left its folder"
   git config --global --remove-section url.git@github.com:; is "tokens" "$(live)" 0; clean "checkout, all of it"
@@ -308,6 +326,16 @@ part_session() {
   reset; printf '#!/bin/bash\necho "$GH_CONFIG_DIR" > "$OUT"\n' > "$tmp/bin/claude-stub"; chmod +x "$tmp/bin/claude-stub"
   PR_SESSION_CLAUDE="$tmp/bin/claude-stub" s "${a[@]}"; rm -f "$OUT"; bash -c "$(printf '%s\n' "$out" | tail -n 1)" >/dev/null 2>&1; has "the printed command works" "$(cat "$OUT")" "/pr-workflow/identity/s."
   : > "$GH/offline"; rm -f "$OUT"; bash -c "$(printf '%s\n' "$out" | tail -n 1)" >/dev/null 2>&1; [ ! -e "$OUT" ] && ok || no "started without a sign-in"
+  # In tmux: the launcher the window runs starts the session with the identity, as the window's own process.
+  reset; cat > "$tmp/bin/tmux" <<'EOS'
+#!/bin/bash
+case "$1 $*" in display*'#S'*) echo s ;; display*pane_id*) echo "%7 4242" ;; new-window*) echo "${!#}" > "$GH/window"; echo @9 ;; list-windows*window_id*) echo @9 ;; esac
+EOS
+  chmod +x "$tmp/bin/tmux"; rm -f "$OUT"
+  printf '#!/bin/bash\necho "$$ $GH_CONFIG_DIR" > "$OUT"\n' > "$tmp/bin/claude-stub"
+  TMUX=x PR_SESSION_WAIT=0 PR_SESSION_CLAUDE="$tmp/bin/claude-stub" s "${a[@]}"; t "tmux mode" 0 "started @9 w"
+  sh -c 'echo $$ > "$GH/pid"; exec sh -c "exec $(cat "$GH/window")"' >/dev/null 2>&1; has "the window runs it with the identity" "$(cat "$OUT")" "/pr-workflow/identity/s."; is "as its own process" "$(cut -d' ' -f1 "$OUT")" "$(cat "$GH/pid")"
+  rm "$tmp/bin/tmux"
   # A profile carries the seven, empty when it has none.
   reset; user '{}'; mkdir -p "$tmp/xdg/pr-workflow/profiles"; chmod 700 "$tmp/xdg" "$tmp/xdg/pr-workflow" "$tmp/xdg/pr-workflow/profiles"; rm -f "$tmp"/xdg/pr-workflow/profiles/*
   local base='{gate_status:"", standing_merge:false, standing_triage:false, tracker_repo:"o/t"}' f="$tmp/xdg/pr-workflow/profiles/p.json"
@@ -316,6 +344,7 @@ part_session() {
   with "del(.author_login, .author_app_client_id, .author_app_key_file, .push_app_client_id, .push_app_key_file, .fork_owner, .owner_login) + $base" > "$f"; user "$(with '.author_repos = "o/u" | .intake_repos = "o/u"')"; p; t "a profile without it, the user settings with it" 2 "PR_WORKFLOW_PROFILE=p claude"
   has "the empty values are passed" "$out" 'author_login\":\"\"'
   with ".fork_owner = \"\" | . + $base" > "$f"; p; t "a half-filled profile" 1 "fork_owner is empty"
+  a=(--role intake); p; t "a faulty profile starts no role, as before" 1 "fork_owner is empty"
 }
 
 # Each part has a folder of its own, so they run side by side: the timed ones would take minutes one after another.
