@@ -167,6 +167,7 @@ done
 grep -qF '| fields set, `triaged` added' "$pi" && ok || no "pr-intake flow row 1 does not add triaged"
 grep -q '^- \*\*A release.s holds\*\*.*with the `triaged` label if its repo has that label' "$pi" && ok || no "pr-intake: a release tracker gets triaged"
 section "$po" "## 4. The batch tracker" | grep -q '^- \*\*Create a tracker with the `triaged` label\*\*' && ok || no "pr-orchestrator section 4: a tracker gets triaged"
+grep -qF 'The first line of every triage question starts `Question for the owner (intake): triage`, then what it asks' "$pi" && grep -qF 'Its first line is `Question for the owner (intake): triage switch-over`' "$pi" && ok || no "pr-intake: the fixed first lines of its triage and switch-over questions"
 grep -qF 'never its switch-over question, first line `Question for the owner (intake): triage switch-over`' "$po" && ok || no "pr-orchestrator: the switch-over question never closes with a triage"
 grep -qF 'also closed once `triaged` was added to that issue, or the owner'"'"'s account reopened the issue, after it' "$po" && ok || no "pr-orchestrator: a triage question closes with its triage"
 grep -qF 'only after that post lands, remove `triaged` from the issue' "$po" && ok || no "pr-orchestrator override does not remove triaged"

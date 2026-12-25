@@ -12,8 +12,12 @@ PAT_IDLE='⏵⏵|⏸ |\? for shortcuts'
 PAT_PUSH='Permission denied \(publickey\)|agent refused operation'
 # The timer line Claude Code closes each message of a session with, and the bullet a message starts with. Below the
 # timer it can draw a recap and notices, which are not the session's words.
-PAT_TIMER='^[[:space:]]*(✻|✽|✶|✳|✢) .* for [0-9]'
-PAT_MESSAGE='^[[:space:]]*⏺'
+# Both stand at the very left; what a message quotes is indented. The bullet differs between systems.
+PAT_TIMER='^(✻|✽|✶|✳|✢) .* for [0-9]'
+PAT_MESSAGE='^[[:space:]]*(⏺|●)'
+PAT_RECAP='^※ '
+PAT_NUMBERED='^[[:space:]│]*(❯ )?[0-9]+\. '
+PAT_CLAUDE='^(claude|node|[0-9]+\.[0-9]+\.[0-9]+.*)$'
 PAT_SHELL='^-?(ba|z|da|fi)?sh$'
 
 file_time() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
@@ -39,30 +43,44 @@ start_file() {
 
 # screen_state WINDOW COMMAND DEAD < the pane's visible text: dialog, working, ended, at prompt or unknown.
 screen_state() {
-  local text below above
+  local text below above choice=0 footer
   text=$(grep -v '^[[:space:]]*$')
   # Below the input box: the status line, Claude Code's own footer, and a list of agents under it.
   below=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '$0 ~ p {b=""; on=1; next} on {b = b $0 "\n"} END {printf "%s", b}')
-  # In a dialog the lowest `❯` stands on a choice, not in an input box: the same words in a session's output don't count.
-  if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE" && ! grep -Eq "$PAT_IDLE|$PAT_WORKING" <<< "$below" \
-     && { printf '%s\n' "$text" | tail -6 | grep -qiF "$PAT_CANCEL" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; }; then echo dialog; return; fi
+  # In a dialog the lowest `❯` stands on a choice, not in an input box. The choices can quote any text, so the footer is
+  # what stands below the last of them; when it says something else than a dialog's footer does, the screen isn't clear.
+  footer=$below
+  if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE"; then
+    choice=1; footer=$(awk -v p="$PAT_NUMBERED" '$0 ~ p {b=""; next} {b = b $0 "\n"} END {printf "%s", b}' <<< "$below")
+    if printf '%s\n' "$text" | tail -6 | grep -qiF "$PAT_CANCEL" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; then
+      if grep -Eq "$PAT_IDLE|$PAT_WORKING" <<< "$footer"; then echo unknown; else echo dialog; fi
+      return
+    fi
+  fi
   if [ "$3" = 1 ] || grep -Eq "$PAT_SHELL" <<< "$2"; then echo ended; return; fi
-  if grep -qF "$PAT_WORKING" <<< "$below
-$(tail -5 <<< "$text")"; then echo working; return; fi
+  if grep -qF "$PAT_WORKING" <<< "$footer
+$([ "$choice" = 1 ] || tail -5 <<< "$text")"; then echo working; return; fi
   # The session's last printed line: the one above the last timer, or, when a message without a timer follows it, the
-  # last line above the input box. Only what stands below the last thing typed counts.
-  above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" -v t="$PAT_TIMER" -v m="$PAT_MESSAGE" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
-    END {for (i = prev + 1; i < last; i++) {if (l[i] ~ t) {end = i; new = 0} else if (l[i] ~ m) new = 1}
-      if (new || !end) {end = last; while (end - 1 > prev && l[end - 1] ~ /^[[:space:]]*(─|✔ Update )/) end--}
+  # last line above the input box or the recap under it. Only what stands below the last thing typed counts.
+  above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" -v t="$PAT_TIMER" -v m="$PAT_MESSAGE" -v r="$PAT_RECAP" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}
+    END {for (i = prev + 1; i < last; i++) {if (l[i] ~ t) {end = i; new = 0; rec = 0} else if (l[i] ~ m) {new = 1; rec = 0} else if (l[i] ~ r && !rec) rec = i}
+      if (new || !end) {end = rec ? rec : last; while (end - 1 > prev && l[end - 1] ~ /^[[:space:]]*(─|✔ Update )/) end--}
       if (end - 1 > prev) print l[end - 1]}')
-  if printf '%s\n' "$above" | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
-  if [ -n "$below" ] && grep -Eq "$PAT_IDLE" <<< "$below"; then echo "at prompt"; return; fi
+  if printf '%s\n' "$above" | sed 's/^[[:space:]]*//; s/^⏺[[:space:]]*//; s/^●[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "DONE $1"; then echo ended; return; fi
+  if [ -n "$footer" ] && grep -Eq "$PAT_IDLE" <<< "$footer"; then echo "at prompt"; return; fi
   echo unknown
 }
 
-# dialog_sum: a checksum of the whole screen a dialog is on, so that the next one in the same window counts as new. A running
-# countdown doesn't change it.
-dialog_sum() { grep -v '^[[:space:]]*$' | sed -E 's/[0-9]+:[0-9][0-9]//g' | cksum | tr ' ' '-'; }
+# pick_pane < `<pane> <dead> <command>` lines of one window: the line of the pane Claude Code runs in, or nothing when a
+# split window doesn't show which one that is.
+pick_pane() { awk -v p="$PAT_CLAUDE" '{all++; one = $0; c = $3; if ($2 != 1 && c ~ p) {n++; hit = $0}} END {if (all == 1) print one; else if (n == 1) print hit}'; }
+
+# dialog_sum: a checksum of the whole screen a dialog is on, so that the next one in the same window counts as new. What runs
+# on while it is open doesn't change it: spinner lines, a countdown ("in 1:24"), a running time in brackets, a token count.
+dialog_sum() {
+  grep -v '^[[:space:]]*$' | grep -Ev '^[[:space:]]*(✻|✽|✶|✳|✢|·|\*) .*(…|\.\.\.)' \
+    | sed -E 's/ in [0-9]+:[0-9][0-9]([^0-9:]|$)/ in \1/g; s/\(([0-9]+h )?([0-9]+m )?[0-9]+s( · [^)]*)?\)//g; s/(↑|↓) [0-9.]+k? tokens//g' | cksum | tr ' ' '-'
+}
 
 # repo_of DIR: owner/repo of the folder's origin on GitHub, or nothing.
 repo_of() {

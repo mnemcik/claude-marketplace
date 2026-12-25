@@ -46,7 +46,7 @@ cat > "$tmp/bin/tmux" <<'E'
 [ ! -f "$FIX/tmux.fail" ] || exit 1
 case "$1" in
   display) case "$*" in *session_id*) echo '$1' ;; *window_id*) echo '@0' ;; esac ;;
-  list-windows) cat "$FIX/windows" ;;
+  list-panes) cat "$FIX/windows" ;;
   capture-pane) shift; while [ $# -gt 0 ]; do [ "$1" = -t ] && cat "$FIX/pane_${2#%}"; shift; done ;;
 esac
 E
@@ -69,6 +69,9 @@ start() { # WINDOW MINUTES-ago "key: value"…
   touch_at "$d/prompt.md" "$m"; }
 window() { # NAME PANE-fixture [command]
   WN=$((WN + 1)); printf '@%s %%%s 0 %s\t%s\n' "$WN" "$WN" "${3:-2.1.0}" "$1" >> "$FIX/windows"; sed "s/a-one/$1/g" "$panes/$2" > "$FIX/pane_$WN"; }
+split() { # NAME PANE-fixture COMMAND: a second pane, listed first, as the active one would be read
+  local id; id=$(grep "	$1\$" "$FIX/windows" | head -1 | cut -d' ' -f1); WN=$((WN + 1))
+  { printf '%s %%%s 0 %s\t%s\n' "$id" "$WN" "$3" "$1"; cat "$FIX/windows"; } > "$FIX/w2"; mv "$FIX/w2" "$FIX/windows"; cp "$panes/$2" "$FIX/pane_$WN"; }
 close() { grep -v "	$1\$" "$FIX/windows" > "$FIX/w2"; mv "$FIX/w2" "$FIX/windows"; }
 author() { # NAME ISSUE STOP PANE [MINUTES] [branch]
   start "$1" "${5:-100}" "role: author" "item: $U/issues/$2" "stop: $3" ${6:+"branch: $6"}; window "$1" "$4"; }
@@ -208,8 +211,15 @@ rec; has c10 "issues/6"; rec --redo; has "c10 --redo" "issues/6"; has "c10 --red
 # A tracker takes over the repo set's record.
 rec --tracker "$U/issues/99"; has "s5 takeover" "Nothing new"; [ "$(ls "$S"/status/*.json | wc -l | tr -d ' ')" = 2 ] && ok || no "s5: a record per tracker"
 # A damaged record.
-for f in "$S"/status/*.json; do echo '{' > "$f"; done; rec; has c11 "Couldn't read: the last message's record (damaged"; has c11 "| | Window"
+for f in "$S"/status/*.json; do echo '{' > "$f"; done; rec; has c11 "Couldn't read: the last message's record (damaged"; has c11 "| | Window"; has c11 "## ⚠️ Needs you: unknown"
 for f in "$S"/status/*.json; do echo '{' > "$f"; done; run --listed; [ "$RC" = 1 ] && ok || no "c11: --listed on a damaged record"
+# A record whose inner parts are wrong is damaged too, and the next message repairs it.
+for e in '.rows=[1]' '.sessions[0].branches=null' '.listed={}' '.explained={a:1}' '.before={v:1}' '.now=3'; do
+  reset; intake; author a-one 1 spec prompt; issue 1 OPEN; rec; F=$(ls "$S"/status/*.json); jq "$e" "$F" > "$FIX/x"; cp "$FIX/x" "$F"
+  run --listed; [ "$RC" = 1 ] && ok || no "c11: --listed with $e" "$OUT"; rec; [ "$RC" = 0 ] && ok || no "c11: a record with $e" "$OUT"; has "c11 $e" "the last message's record (damaged"; rec; hasnt "c11 repaired" "damaged"; done
+# A folder in the record's place, and a tmp from the environment.
+reset; intake; rec; F=$(ls "$S"/status/*.json); rm "$F"; mkdir "$F"; echo x > "$tmp/keep"; tmp="$tmp/keep" rec; has "s5: a folder at the record's path" "couldn't be recorded"; [ -z "$(ls "$F")" ] && ok || no "s5: wrote into the folder"
+reset; mkdir -p "$tmp/else2"; ln -s "$tmp/else2" "$S/status"; intake; (export tmp="$tmp/keep"; rec); [ -f "$tmp/keep" ] && ok || no "s5: deleted a file the environment named"
 # Decisions, on the issue and on its PRs.
 reset; intake; issue 4 OPEN "$(printf '.refs.nodes=[{source:{url:"%s/pull/8",author:{login:"owner"}}},{source:{url:"%s/pull/9",author:{login:"other"}}}]' $U $U)"; pr 8 b8 MERGED
 comment 4 9 "Decision within the agreement (author, standing decisions): x"; D1=$LAST; comment 4 8 "Decision within the agreement (author, standing decisions): y" other; D2=$LAST
@@ -249,6 +259,17 @@ comment 1 1 "Question for the owner: after closing?"; Q=$LAST; q "asked after cl
 reset; intake; issue 1 CLOSED; comment 1 40 "Question for the owner (intake): triage switch-over"; Q=$LAST; label needs-owner 1; q "a switch-over question on a closed issue" yes
 reset; intake; pr 7 b MERGED '.closingIssuesReferences.nodes=[{state:"OPEN",closedAt:null}]'; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; q "on a merged PR whose issue is open" yes
 edit 7 ".closingIssuesReferences.nodes=[{state:\"CLOSED\",closedAt:\"$(at 9)\"}]"; q "on a merged PR whose issue is closed" no
+edit 7 ".closingIssuesReferences.nodes += [{state:\"OPEN\",closedAt:null}]"; q "on a merged PR with one issue still open" yes
+CLOSES=".closingIssuesReferences.nodes=[{state:\"CLOSED\",closedAt:\"$(at 9)\"}]"
+reset; intake; pr 7 b OPEN "$CLOSES"; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; q "on an open PR whose issues are closed" yes
+edit 7 '.comments.nodes=[]'; run --json; has "c4 a label on an open PR whose issues are closed" '"kind": "labelled"'
+reset; intake; author a-one 1 spec prompt 100 b; issue 1 CLOSED; pr 7 b OPEN; comment 7 40 "Question for the owner: a?"; Q=$LAST; q "on a session's open PR whose item is closed" yes
+reset; intake; pr 7 b MERGED; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; q "on a merged PR with no issue known" yes
+# An earlier PR of a session's branch goes by the session's issue, whatever it closes itself.
+reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b MERGED "$CLOSES"; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; pr 8 b OPEN
+jq -s '.[0].data.repository.pullRequests.nodes += .[1] | .[0]' "$FIX/branch_r_b" <(jq '[.data.repository.pullRequests.nodes[0] | .url |= sub("8$"; "7") | .state = "MERGED"]' "$FIX/branch_r_b") > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; q "on an earlier merged PR of an open issue" yes
+# A long body still counts.
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): Triage Switch-over"; Q=$LAST; label needs-owner 1; event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; q "a switch-over question in other letters" yes
 # Advisories.
 reset; intake; echo '[{"ghsa_id":"GHSA-aaaa-bbbb-cccc","html_url":"'$U'/security/advisories/GHSA-aaaa-bbbb-cccc"}]' > "$FIX/adv_r"; Q="$U/security/advisories/GHSA-aaaa-bbbb-cccc#advisory-comment-5"
 jq -n --arg u "$Q" --arg c "$(at 40)" '[{html_url:$u,body:"Question for the owner (intake): fix?",user:{login:"owner",type:"User"},created_at:$c,updated_at:$c}]' > "$FIX/advc_GHSA-aaaa-bbbb-cccc"; q "an advisory's" yes
@@ -292,6 +313,12 @@ gone implementation 'author a-two 1 implementation working 1 b' "- Left the tabl
 gone implementation 'issue 1 CLOSED' "- Left the table: a-one (its work is finished)"
 # After a rotation: neither the old orchestrator nor the new one has a row or a bullet; the authors keep theirs.
 reset; intake; author a-one 1 spec working; issue 1 OPEN; start orchestrator-2 5 "role: orchestrator"; window orchestrator-2 prompt; run; is_row "c5 rotation" a-one 🔵 "spec: working"; hasnt "c5 rotation" "orchestrator-2"
+# A gone session without an item leaves the table once; two intakes have a row each.
+reset; intake; start a-one 100 "role: author" "stop: spec" "item: nonsense"; window a-one prompt; rec; close a-one; rec; has "c7 no item" "- Left the table: a-one (it is closed, and its item was never known)"; rec --full; hasnt "c7 no item, once" "a-one"
+reset; intake prompt; start intake-2 5 "role: intake"; window intake-2 dialog; run; is_row "s3 two intakes" "intake " 🟡 "idle, watching"; is_row "s3 two intakes" intake-2 🔴 "waits for you at a prompt in its window"; has "s3 two intakes" "In window intake-2:"
+reset; start intake 9 "role: intake"; window intake dialog; start intake-2 5 "role: intake"; window intake-2 prompt; run; has "s3 a prompt in the first of two intakes" "In window intake:"
+# A PR given by its /issues/ URL.
+reset; intake; author a-one 7 implementation prompt 100 b; pr 7 b OPEN; run; hasnt "s3 a PR as an issue URL" "couldn't be read"; has "s3 a PR as an issue URL" "✅ Needs you: nothing"
 for w in "done ⚠️ ended" "dialog 🔴 waits_for_you_at_a_prompt_in_its_window"; do set -- $w; reset; intake "$1"; run; is_row "c8 intake" intake "$2" "$(echo "$3" | tr _ ' ')"; done
 # An intake that is gone.
 reset; run; is_row s3 intake ⚠️ "not running"
@@ -328,6 +355,9 @@ p 🟡 "waits for CI" 'check 7 "$CR status:\"COMPLETED\",conclusion:\"SUCCESS\"}
 p 🟡 "$A" 'review 7 5 "$NC"'
 p 🟡 "$A" 'review 7 5 "**Review 2 (maintainer side) at \`abc1234\`: not clean.** More"'
 p 🟡 "$I" 'review 7 5 "$NC" other'
+p 🟡 "$A" 'review 7 5 "Review 1 (maintainer side) at \`fff1234\`: not clean"'
+p 🟡 "$I" 'check 7 "$CR status:\"QUEUED\",conclusion:null}"; review 7 5 "Review 1 (maintainer side) at \`fff1234\`: clean"'
+p 🟡 "$I" 'review 7 6 "Review 1 (maintainer side) at \`fff1234\`: not clean"; review 7 5 "$CL"'
 p 🟡 "$I" 'review 7 5 "I think it is not clean"'
 p 🟡 "$I" 'review 7 90 "$NC"'
 p 🟡 "$I" 'review 7 9 "$NC"; comment 7 5 "head \`abc1234\` ready: replied"'
@@ -349,6 +379,15 @@ part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
 s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s done-after-recap ended; s done-recap-sign-inside ended; s done-no-timer ended; s done-then-recap-then-more "at prompt"; s done-then-more-no-timer "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
+s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer unknown; s choice-unknown-footer unknown
+# What runs on while a prompt is open doesn't make it a new one; another command or address does.
+d() { # what, sed edit, same|other
+  local a b; a=$(. "$here/lib/session-state.sh"; dialog_sum < "$panes/dialog-busy"); b=$(sed -E "$2" "$panes/dialog-busy" | (. "$here/lib/session-state.sh"; dialog_sum)); [ "$a" = "$b" ] && b=same || b=other; [ "$b" = "$3" ] && ok || no "c9: a prompt with $1 is $b, not $3"; }
+d "another running time" 's/1m 17s/2m 3s/' same; d "another token count" 's/5\.0k/6.1k/' same; d "another spinner line" 's/✽ Working…/✻ Thinking…/' same; d "another countdown" 's/1:24/0:59/' same
+d "another port" 's/0\.1:80/0.1:81/' other; d "another command" 's/curl/wget/' other
+# A split window: the pane Claude Code runs in counts, and with none or two of them nothing is claimed.
+reset; intake; author a-one 1 spec dialog; issue 1 OPEN; split a-one prompt zsh; run; is_row "s3 split" a-one 🔴 "spec: waits for you at a prompt in its window"; [ "$(printf '%s\n' "$OUT" | grep -c '| a-one ')" = 1 ] && ok || no "s3: one row for a split window" "$OUT"
+reset; intake; author a-one 1 spec dialog; issue 1 OPEN; split a-one prompt 2.1.0; run; is_row "s3 two of them" a-one ⚠️ "spec: couldn't be read"; has "s3 two of them" "Couldn't read: window a-one (several panes, and it"; has "s3 two of them" "## ⚠️ Needs you: unknown"; hasnt "s3 two of them" "its screen shows"
 reset; intake; author a-one 1 spec dialog; author a-two 2 spec odd-footer; issue 1 OPEN; issue 2 OPEN; run
 is_row c8 a-one 🔴 "spec: waits for you at a prompt in its window"; is_row c8 a-two ⚠️ "spec: couldn't be read"
 has c2 "## 👉 Needs you: one step (1 of 1, more may be hidden)
@@ -379,11 +418,25 @@ f 'touch "$FIX/label_r_triage-applied.fail"' "o/r, label triage-applied"
 f 'touch "$FIX/adv_r.fail"' "o/r, draft security advisories (no answer or no access)" hidden
 f 'rm "$FIX/item_r_1"' "o/r#1 (GitHub didn't answer)" hidden; is_row c11 a-one ⚠️ "implementation: couldn't be read"
 f 'rm "$FIX/item_r_7"' "o/r#7 (GitHub didn't answer)" hidden
-f 'touch "$FIX/branch_r_b.fail"' "o/r, the pull request of branch b"; is_row c11 a-one ⚠️ "implementation: couldn't be read"
+f 'touch "$FIX/branch_r_b.fail"' "o/r, the pull request of branch b" hidden; is_row c11 a-one ⚠️ "implementation: couldn't be read"
 f 'echo "{}" > "$FIX/item_r_1"' "o/r#1 (GitHub didn't answer)" hidden
 f 'touch "$FIX/tmux.fail"' "the tmux session (tmux didn't answer)" hidden
 f 'sed -i.bak "s/^item: .*r.issues.1$/item: nonsense/" "$S"/sessions/prompts/a-one.*/prompt.md' "window a-one (its first message names no item)" hidden
 f 'review 7 5 x; edit 7 ".reviews.nodes[0].comments.pageInfo.hasNextPage=true"' "o/r#7 (more than 100 comments" hidden
+f 'pr 8 zz OPEN; start a-two 100 "role: author" "item: $U/issues/1" "stop: implementation"; window a-two prompt' "window a-two (neither its checkout nor its first message names a branch)" hidden
+f 'echo "take-over: nope" >> "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its take-over line" hidden
+f 'edit 7 ".closingIssuesReferences.pageInfo.hasNextPage=true"' "o/r#7 (more than 100 comments" hidden
+# A label list of what to check hides no question, and neither do a PR's further linked PRs.
+f 'touch "$FIX/label_r_decision-applied.fail"' "o/r, label decision-applied"; has "c11 a list to check" "✅ Needs you: nothing"
+f 'label decision-applied 1; edit 1 ".refs.pageInfo.hasPreviousPage=true"' "o/r#1 (more linked pull requests"; has "c11 a list to check" "✅ Needs you: nothing"
+# Whatever goes unread, an unread row alone keeps the heading from "nothing".
+J=$(. "$here/lib/owner-questions.sh"; jq -nr "$OWNER_JQ$(sed 's/^\. as \$F/{owner:"o",now:0,manual:false,tracker:"",gate:"",intakes:[],others:[],opt:{},sessions:[{window:"w",item:"https:\/\/github.com\/o\/r\/issues\/1",stop:"spec",start:"",branches:[],session:"working"}],items:[],advisories:[],applied:[],decided:[],failed:[],prev:null} as $F/' "$here/lib/status.jq") | .out"); OUT=$J; has "c11 no failure reported" "## ⚠️ Needs you: unknown"; has "c11 no failure reported" "Couldn't read: window w (its item or"
+# A filter in the environment changes nothing.
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; label needs-owner 1; j='[]' run; has "s5: j in the environment" "(1 of 1)"
+# Two repos whose names differ only in where the slash stands.
+reset; intake; issue 1 OPEN; jq '.data.repository.issueOrPullRequest.url="https://github.com/o_r/x/issues/1"' "$FIX/item_r_1" > "$FIX/item_x_1"; jq '.data.repository.issueOrPullRequest.url="https://github.com/o/r_x/issues/1"' "$FIX/item_r_1" > "$FIX/item_r_x_1"
+echo '[{"html_url":"https://github.com/o_r/x/issues/1"}]' > "$FIX/label_x_needs-owner"; echo '[{"html_url":"https://github.com/o/r_x/issues/1"}]' > "$FIX/label_r_x_needs-owner"; for x in x r_x; do jq '.data.repository.issueOrPullRequest.labels.nodes=[{name:"needs-owner"}]' "$FIX/item_${x}_1" > "$FIX/x"; mv "$FIX/x" "$FIX/item_${x}_1"; done
+OUT=$("$ps" --repos o_r/x,o/r_x --state-dir "$S" 2>&1); has "s5: two repo names" "(1 of 2)"
 # tmux not answering doesn't make sessions of the last message look closed.
 reset; intake; author a-one 1 spec working; issue 1 OPEN; rec; touch "$FIX/tmux.fail"; rec; is_row "c11 tmux" "a-one" ⚠️ "spec: couldn't be read"; hasnt "c11 tmux" "closed before"
 # Text from GitHub never shows.

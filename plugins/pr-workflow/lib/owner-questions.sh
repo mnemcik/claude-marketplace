@@ -21,7 +21,7 @@ OWNER_JQ='
       then ($t[0] | ltrimstr("Answers: ")) else null end;
   def first_line: (.body // "") | split("\n")[0] // "" | sub("\r$"; "");
   def is_question($owner): .login == $owner and (first_line | test("^Question for the owner( \\(intake\\))?:"));
-  def is_switchover: first_line | test("^Question for the owner \\(intake\\): *triage switch-over");
+  def is_switchover: first_line | test("^Question for the owner \\(intake\\): *triage switch-over"; "i");
   def is_triage: (first_line | test("^Question for the owner \\(intake\\): *triage\\b"; "i")) and (is_switchover | not);
   # The questions among an item'"'"'s entries, each with `answered` (the last answering post, or null), `agreed` (one of them is an agreement) and `open`.
   # $events: [{type: labeled|reopened, label, login, at}].
@@ -37,6 +37,7 @@ OWNER_JQ='
 
 # is_owner_post BODY AUTHOR OWNER LAST_EDITED_AT ("null" for never): true for a post for the owner.
 is_owner_post() {
-  jq -ne --arg b "$1" --arg a "$2" --arg o "$3" --arg e "$4" \
+  # The body goes through a file: a long one doesn't fit in an argument.
+  jq -ne --rawfile b <(printf '%s' "$1") --arg a "$2" --arg o "$3" --arg e "$4" \
     "$OWNER_JQ"' {body: $b, login: $a, edited: (if $e == "null" then null else $e end)} | answers($o) != null' >/dev/null
 }

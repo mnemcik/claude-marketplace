@@ -8,6 +8,8 @@
   messages (https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-7969654277), called **the layout** below.
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-8048086563, at `9d6badf`, with one change,
   worked in: a decision message names the new and edited comments instead of holding `pr-owner-post show`'s whole output.
+  Amended by https://github.com/mnemcik/claude-marketplace/issues/55#issuecomment-8060669629, worked in: when a question on
+  a closed item counts (section 4), and a third fixed first line (sections 6 and 9).
 - **Size:** L (decision 9)
 
 Line and section references are to `main` at `6403e81` (`pr-workflow` 0.22.0).
@@ -215,8 +217,10 @@ its work unfinished, or something couldn't be read · 🔵 `working` · 🟡 any
 - the item and PR of every session in the table;
 - the draft security advisories of the intake repos.
 
-On a closed issue only a switch-over question counts, or one posted after it was closed, wherever it was found. For a PR that
-implements an issue, it is the issue's state that decides.
+An open issue or PR never counts as closed. On a closed issue, only a switch-over question counts, or one posted after it was
+closed, wherever it was found. For a merged or closed PR, the issue it implements decides: while that issue is open, every
+question on the PR counts. That issue is known from the PR's closing links and from the session whose branch the PR came
+from. With no issue known, the question counts.
 
 A question is open until an unedited post for the owner names it, and open again when it was edited after that answer. A
 triage question is closed too once `triaged` was added, or the owner's account reopened the issue, after it; a switch-over
@@ -275,7 +279,8 @@ pr-status --listed --repos … [--tracker URL]
   (mark, full URL, state, the intake's next step); bullets for release holds, applied triage and decisions, and what
   couldn't be read; the closing question. Its **End** section stays as it is, "safe to restart" included. Under an
   orchestrator its `Needs you` lists the entries by URL without explaining them, since the owner decides in the
-  orchestrator's window.
+  orchestrator's window. Each triage question's first line starts `Question for the owner (intake): triage`; the
+  switch-over question keeps its own, `Question for the owner (intake): triage switch-over`.
 - **`pr-author`**: outcome; `Needs you`; one line `<mark> <full URL>: <state>. Next: <step>.`; the closing question. Under
   an orchestrator, `Needs you` only links the question.
 - **What stays in all three:** `DONE` is the very last line of the last message, below the closing question, because the
@@ -319,7 +324,8 @@ PR 2 criteria of the analysis; what differs from those is in section 9.
 2. One entry is in full, the others one line each, in the stated order; `--now` changes which one.
 3. A question explained before gets "Still open"; after an edit, a new comment on its item, or `--explain`, its slots; each new or edited comment is named, a bot's isn't.
 4. Questions of each kind (comment, review, review comment, body, advisory) open, close and reopen as section 4 says; a
-   triage question closes on `triaged`; a switch-over question doesn't.
+   triage question closes on `triaged`; a switch-over question doesn't. A question on an open PR counts whatever its linked
+   issues' state, and so does one on an earlier merged PR of an open issue, or on a merged PR with no issue known.
 5. Every window `pr-session` started in this tmux session has a row, after an orchestrator rotation too; the caller has
    none; a reused window name takes its newest start; another window shows in the bullet; another profile's has no row.
 6. The 2026-12-04 case: the PR merged and the pane's last line is still `READY`; the row says `merged`.
@@ -359,8 +365,8 @@ changes to what was agreed. All are confirmed in the agreement.
    *Unpushed* become words in *State*. Unpushed commits show only when the session isn't working.
 5. **The rows come from the open windows and the last message, not from the tracker's checklist** (the analysis read the
    checklist).
-6. **Two fixed first lines**, so the script can read them: the intake's review (`clean` or `not clean`) and an author's
-   proposal (`proposed analysis`, `proposed agreement`).
+6. **Three fixed first lines**, so the script can read them: the intake's review (`clean` or `not clean`), an author's
+   proposal (`proposed analysis`, `proposed agreement`), and the intake's triage question (`triage`).
 7. **The intake and the authors take over the layout, the marks and the full URLs**, still filled in by hand.
 8. **#107 is solved in this PR.**
 9. **Smaller changes to decisions 1–9** that follow from the layout: the session copies all but the slots (decision 1 said the

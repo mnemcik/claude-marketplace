@@ -13,14 +13,17 @@ def plain: if . == null then null else tostring | gsub("[^A-Za-z0-9 ._-]"; "?") 
 def lc: ascii_downcase;
 
 . as $F | $F.owner as $owner | $F.now as $now | ($F.now | todate) as $nowz
-| ($F.items | map({key: (.url | lc), value: .}) | from_entries) as $items
-| def item($u): if $u == null then null else $items[$u | lc] end;
-  # The issues a PR closes decide whether it counts as closed; a session's PR goes by the session's item.
+# One key for an issue or PR, whichever of its two URLs names it.
+| def key: lc | sub("/(issues|pull)/(?<n>[0-9]+)$"; "/n/\(.n)");
+  ($F.items | map({key: (.url | key), value: .}) | from_entries) as $items
+| def item($u): if $u == null then null else $items[$u | key] end;
+  # When an item counts as closed since, or null while its questions count. An open one never is. A merged or closed PR goes
+  # by the issues it implements, $by (those of its sessions) and the ones it closes; with none known, its questions count.
   def closed_at($it; $by):
-    if $by != null and $by.is_pr != true then (if $by.state == "OPEN" then null else ($by.closed // "") end)
-    elif $it.is_pr and ($it.closing | length) > 0 then
-      (if all($it.closing[]; .state != "OPEN") then ([$it.closing[].closed // ""] | max) else null end)
-    elif $it.state == "OPEN" then null else ($it.closed // "") end;
+    if $it.state == "OPEN" then null
+    elif $it.is_pr | not then ($it.closed // "")
+    else ([$by[] | select(.is_pr != true)] + $it.closing) as $issues
+      | if ($issues | length) == 0 or any($issues[]; .state == "OPEN") then null else ([$issues[].closed // ""] | max) end end;
   def entries_of($it): [{kind: "body", url: $it.url, body: $it.body, login: $it.login, bot: $it.bot, created: $it.created, edited: $it.edited}] + $it.entries;
   def open_questions($it; $by):
     if ($F.tracker // "") != "" and ($it.url | lc) == ($F.tracker | lc) then
@@ -45,10 +48,12 @@ def lc: ascii_downcase;
         elif any($pr.entries[]; .login == $owner and .created > $h.created and (first_line | test("^not ready:"))) then null
         else $h.created end
     end;
+  # The maintainer's newest result since the hand-over: "not clean" of any head, since the author has to answer it, or
+  # "clean" of this one.
   def review_result($pr; $since):
     [$pr.entries[] | select(.kind == "review" and .login == $owner and .created >= $since)
      | . + (first_line | capture("^\\**Review [0-9]+ \\(maintainer side\\) at `(?<sha>[0-9a-f]{7,40})`: \\**(?<r>not clean|clean)\\b") // {})
-     | select(.r != null and (.sha as $s | $pr.head | startswith($s)))] | sort_by(.created) | last | .r // null;
+     | select(.r == "not clean" or (.r == "clean" and (.sha as $s | $pr.head | startswith($s))))] | sort_by(.created) | last | .r // null;
 
   def session_row($s; $needs):
     item($s.item) as $it | item($s.pr) as $pr | $s.start as $start
@@ -82,7 +87,7 @@ def lc: ascii_downcase;
       end
     | . as $g
     | ([$needs[] | select((.window != null and .window == $s.window)
-         or (.window == null and .item != null and ((.item | lc) == ($s.item // "" | lc) or ($s.pr != null and (.item | lc) == ($s.pr | lc)))))]) as $mine
+         or (.window == null and .item != null and ((.item | key) == ($s.item // "" | key) or ($s.pr != null and (.item | key) == ($s.pr | key)))))]) as $mine
     | ([$mine[] | select(.kind == "question")] | length > 0) as $asked
     | (if $s.gone then (if $g.unread then ["⚠️", "couldn't be read"] else ["⚠️", "closed before its work was finished"] end)
        elif any($mine[]; .kind == "dialog") then ["🔴", "waits for you at a prompt in its window"]
@@ -101,25 +106,25 @@ def lc: ascii_downcase;
     | (if $s.gone or $s.session == "working" or $s.unpushed == null or $s.unpushed == "0" then ""
        elif $s.unpushed == "none" then ", branch not pushed" else ", \($s.unpushed) commit\(if $s.unpushed == "1" then "" else "s" end) not pushed" end) as $push
     | {window: ($s.window | safe_name), mark: $mark, item: ($s.pr // $s.item), state: "\($g.stage): \($words)\($push)",
-       stage: $g.stage, next: (if $mark == "🔴" then "owner" else $g.next end), session: $s.session, finished: $g.finished, src: $s};
+       unread: $g.unread, stage: $g.stage, next: (if $mark == "🔴" then "owner" else $g.next end), session: $s.session, finished: $g.finished, src: $s};
 
   # --- what waits on the owner --------------------------------------------------------------------------------------
-  [$F.sessions[] | {url: .item, by: .item}, (select(.pr != null) | {url: .pr, by: .item}) | select(.url != null)] as $run
-  | ($run | map({key: (.url | lc), value: .by}) | from_entries) as $by
-  | ($F.sessions | map(select(.gone | not) | [.item, .pr][] | select(. != null) | lc)) as $live
+  # The issues each PR of a session's branches implements: every one of them, not only the session's current PR.
+  (reduce ($F.sessions[] | .item as $i | select($i != null) | ([.pr] + (.prs // []))[] | select(. != null) | {k: key, i: $i}) as $x ({}; .[$x.k] += [$x.i])) as $by
+  | ($F.sessions | map(select(.gone | not) | [.item, .pr][] | select(. != null) | key)) as $live
   | [ ($F.sessions[] | select(.gone | not) | . as $s
         | (select(.session == "dialog") | {kind: "dialog", key: "dialog:\($s.window)", window: $s.window, screen: $s.screen}),
           (select(.push and .session != "working") | {kind: "push", key: "push:\($s.window)", window: $s.window})),
-      (if $F.intake.session == "dialog" then {kind: "dialog", key: "dialog:\($F.intake.window)", window: $F.intake.window, screen: $F.intake.screen} else empty end),
+      ($F.intakes[] | select(.session == "dialog") | {kind: "dialog", key: "dialog:\(.window)", window, screen}),
       (if $F.opt.now == "step" then {kind: "session-step", key: "step"} else empty end) ] as $steps
-  | [ $items[] | . as $it | item($by[.url | lc]) as $b
+  | [ $items[] | . as $it | [($by[.url | key] // [] | unique)[] | item(.) | select(. != null)] as $b
       | (open_questions($it; $b)) as $oq
       | ($oq[] | {kind: "question", key: .url, url, item: $it.url, at: .created, edited}),
         (select($it.labels | any(lc == "needs-owner")) | select(($oq | length) == 0 and closed_at($it; $b) == null)
           | {kind: "labelled", key: $it.url, url: $it.url, item: $it.url, at: $it.created}) ] as $asks
   | [ $F.advisories[] | . as $adv | .entries | questions($owner; [])[] | select(.open) | {kind: "question", key: .url, url, item: $adv.url, at: .created, edited} ] as $advq
   | (($asks + $advq) | unique_by(.key)
-      | map(. + {rank: (if (.item | lc) as $u | $live | index($u) then 0 else 1 end)}) | sort_by([.rank, .at])) as $qs
+      | map(. + {rank: (if (.item | key) as $u | $live | index($u) then 0 else 1 end)}) | sort_by([.rank, .at])) as $qs
   | ($steps + $qs) as $needs0
   | (($F.prev // {}) | if $F.opt.redo then (.before // {}) else . end) as $P
   # A --now that names nothing open leaves the earlier pick as it is.
@@ -130,16 +135,17 @@ def lc: ascii_downcase;
 
   # --- the table ----------------------------------------------------------------------------------------------------
   | [$F.sessions[] | session_row(.; $needs) | select(($F.manual and .finished) | not)] as $all
-  | ([$all[] | select(.src.gone | not) | .src.item // "" | lc]) as $openitems
-  | [$all[] | select(.src.gone and (.finished or ((.src.item // "" | lc) as $i | $openitems | index($i) != null)))
-      | {window, why: (if .finished then "its work is finished" else "another session has its item" end)}] as $left
-  | ([$all[] | select(.src.gone | not)] + [$all[] | select(.src.gone and ((.finished or ((.src.item // "" | lc) as $i | $openitems | index($i) != null)) | not))]) as $authors
-  | ($F.intake | if . == null then {mark: "⚠️", state: "not running", window: "intake"}
-       else {window: (.window | safe_name)} + (.session
+  | ([$all[] | select(.src.gone | not) | .src.item // "" | key]) as $openitems
+  | def leaves: if .src.gone | not then null elif .finished then "its work is finished" elif .src.item == null then "it is closed, and its item was never known"
+        elif (.src.item | key) as $i | $openitems | index($i) != null then "another session has its item" else null end;
+    [$all[] | leaves as $why | select($why != null) | {window, why: $why}] as $left
+  | ([$all[] | select(.src.gone | not)] + [$all[] | select(.src.gone and leaves == null)]) as $authors
+  | [if ($F.intakes | length) == 0 then {mark: "⚠️", state: "not running", window: "intake", none: true}
+       else $F.intakes[] | {window: (.window | safe_name), session} + (.session
          | if . == "dialog" then {mark: "🔴", state: "waits for you at a prompt in its window"} elif . == "working" then {mark: "🔵", state: "working"}
            elif . == "ended" then {mark: "⚠️", state: "ended"} elif . == "at prompt" then {mark: "🟡", state: "idle, watching"}
-           else {mark: (if $F.manual then "🟡" else "⚠️" end), state: "couldn't be read"} end) end) as $in
-  | ($authors + [$in + {item: null}]) as $rows
+           else {mark: (if $F.manual then "🟡" else "⚠️" end), state: "couldn't be read"} end) end | . + {item: null}] as $ins
+  | ($authors + $ins) as $rows
   | ($P.rows // null) as $old
   | [$rows[] | . as $r | . + {changed: ($old != null and ([$old[] | select(.window == $r.window and .item == $r.item and .state == $r.state and .mark == $r.mark)] | length == 0))}] as $rows
   | ($old != null and all($rows[]; .changed | not) and ($rows | length) == ($old | length)) as $same_table
@@ -150,9 +156,12 @@ def lc: ascii_downcase;
       | {url: $it.url, decisions: [ ([$it] + [$it.prs[] | item(.) | select(. != null)])[] | .entries[]
           | select(.login == $owner and (first_line | startswith("Decision within the agreement"))) | .url ] | unique}] as $decided
   | ([$F.failed[] | {what, why, needs: (.needs // false)}] + [$badpick[] | {what: ., why: "nothing open has that URL", needs: false}]
-      + [$rows[] | select(.src != null and .src.session == "unknown" and ($F.manual | not) and (.src.gone | not)) | {what: "window \(.window)", why: "its screen shows nothing this script knows", needs: true}]
-      + (if $F.intake.session == "unknown" and ($F.manual | not) then [{what: "window \($in.window)", why: "its screen shows nothing this script knows", needs: true}] else [] end)
+      + [$rows[] | select(.session == "unknown" and ($F.manual | not) and (.src.gone // false | not)) | "window \(.window)" as $w
+          | select(any($F.failed[]; .what == $w and (.why | startswith("several panes"))) | not) | {what: $w, why: "its screen shows nothing this script knows", needs: true}]
       | unique_by([.what, .why])) as $failed
+  # The one rule for "nothing": every failed read hides something, unless only a list to check hangs on it, and so does
+  # every row that couldn't be read, also when no read of it reported a failure.
+  | ($failed + [$rows[] | select(.unread == true and (any($failed[]; .needs) | not)) | {what: "window \(.window)", why: "its item or its pull request couldn't be read", needs: true}]) as $failed
   | any($failed[]; .needs) as $hidden
 
   # --- full, or one line --------------------------------------------------------------------------------------------
@@ -189,7 +198,7 @@ def lc: ascii_downcase;
             + [$news[] | "- \(.url) (by \(.login), \(.what), \(.at | ago($now)))"] else [] end)
      else ["", "Still open: \($top.url) (asked \($top.at | ago($now)), explained at \($told | clock($now)) UTC)"] end) as $first
   | (if $n > 1 then ["", "Also waiting, in this order:"] + [$needs[1:][] | "- " + where(.)] else [] end) as $rest
-  | (if $same_table and ($forced | not) and $F.opt.record then ["", "Sessions: unchanged since \($P.time | clock($now)) UTC (\([$rows[] | select((.src.gone // false) | not)] | length - (if $F.intake == null then 1 else 0 end)) open)."]
+  | (if $same_table and ($forced | not) and $F.opt.record then ["", "Sessions: unchanged since \($P.time | clock($now)) UTC (\([$rows[] | select((.src.gone // false) | not)] | length - ([$rows[] | select(.none)] | length)) open)."]
      else ["", "## Sessions (\($now | strftime("%H:%M")) UTC)", "", "| | Window | Item | State |", "|---|---|---|---|"]
        + [$rows[] | "| \(.mark) | \(.window)\(if .changed then " *" else "" end) | \(.item // "–") | \(.state) |"]
        + ["", "🔵 working · 🟡 waiting, not on you · 🔴 waiting on you · 🟢 finished · ⚠️ problem · * changed"] end
@@ -206,7 +215,7 @@ def lc: ascii_downcase;
   | (($P.explained // {}) | with_entries(select(.key as $k | $hidden or ($needs | any(.key == $k))))) as $keep
   | {out: ($lines | join("\n")),
      json: {time: $nowz, needs: [$needs[] | {kind, url: (.url // null), window: (.window // null), item: (.item // null), asked: (.at // null)}], more_may_be_hidden: $hidden,
-            sessions: [$rows[] | {window, item, mark, state, stage: (.stage // null), next: (.next // null), session: (.session // $F.intake.session // null), open: ((.src.gone // false) | not), changed}],
+            sessions: [$rows[] | {window, item, mark, state, stage: (.stage // null), next: (.next // null), session: (.session // null), open: ((.src.gone // false) | not), changed}],
             left: $left, others: [$F.others[] | safe_name], triage_applied: $triage, decision_applied: $decided, failed: $failed},
      record: ({v: 1, time: (if $quiet then $P.time else $nowz end), sig: $sig, rows: $sig.rows,
          sessions: [$rows[] | select(.src != null) | .src | {window, item, stop, continue, start, repo, branches, pr, takeover}],
