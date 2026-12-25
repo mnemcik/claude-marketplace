@@ -590,7 +590,7 @@ rm -f "${P:?}/e.json"
 # [8] an inherited profile.
 out=$(PR_WORKFLOW_PROFILE=a pa --profile b "${pid[@]}" --window b-x --orchestrator b-o); check "[8] another profile refused" 1 $? "$out" "this session runs profile a"
 out=$(PR_WORKFLOW_PROFILE=a run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[8] no profile refused" 1 $? "$out" "start children with --profile a"
-mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
+mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"; cp -R "$here/lib" "$tmp/cache/mk/pr-workflow/0.13.0/"
 cps() { "$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" "$@" 2>&1; }
 out=$(PR_WORKFLOW_PROFILE=a cps --profile a --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
 out=$(PR_WORKFLOW_PROFILE=a pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[8] a profiled session outside the plugin cache" 1 $? "$out" "plugin cache only"
