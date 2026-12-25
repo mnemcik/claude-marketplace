@@ -44,7 +44,7 @@ start_file() {
   local f t best="" bt=0
   case "$2" in ''|*[!A-Za-z0-9._-]*) return 0 ;; esac
   for f in "$1/$2".??????/prompt.md; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || continue
     [ "$(start_field "$f" window)" = "$2" ] || continue
     t=$(file_time "$f"); case "$t" in ''|*[!0-9]*) continue ;; esac
     [ "$t" -ge "$bt" ] && { best=$f; bt=$t; }

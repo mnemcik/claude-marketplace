@@ -403,6 +403,7 @@ In window a-one: a prompt waits for you there"; has c11 "Couldn't read: window a
 sed -n 2p "$panes/push-refused" > "$FIX/pane_2"; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do cat "$FIX/pane_2" "$FIX/pane_2" > "$FIX/x"; mv "$FIX/x" "$FIX/pane_2"; done; cat "$panes/working" >> "$FIX/pane_2"
 E=$( (trap '' PIPE; "$ps" --repos o/r --state-dir "$S" 2>&1 >/dev/null) ); [ -z "$E" ] && ok || no "something on stderr" "$E"
 # awk says nothing about the patterns (gawk warns about an escape it doesn't know).
+grep -E "^PAT_[A-Z]+='.*\\\\\." "$here/lib/session-state.sh" | grep -Ev '^PAT_(CHOICE|IDLE|PUSH)=' && no "a pattern given to awk has an escape" || ok
 command -v gawk >/dev/null && { mkdir -p "$tmp/g"; ln -sf "$(command -v gawk)" "$tmp/g/awk"; E=$(PATH="$tmp/g:$PATH" "$ps" --repos o/r --state-dir "$S" 2>&1 >/dev/null); [ -z "$E" ] && ok || no "gawk warns" "$E"; }
 # Commits that aren't pushed, and a refused push. A real repository, never the user's configuration.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -437,7 +438,10 @@ f 'edit 7 ".closingIssuesReferences.pageInfo.hasNextPage=true"' "o/r#7 (more tha
 f 'mv "$S/sessions/prompts" "$S/away"' "the start folders (" hidden
 # Root reads everything, so these two only run for another user.
 [ "$(id -u)" = 0 ] || { f 'chmod 000 "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its start folder can't be read)" hidden
-  f 'D=$(ls -d "$S"/sessions/prompts/a-one.*); chmod 000 "$D"' "window a-one (its start folder can't be read)" hidden; chmod 700 "$D"; }
+  f 'D=$(ls -d "$S"/sessions/prompts/a-one.*); chmod 000 "$D"' "window a-one (its start folder can't be read)" hidden; chmod 700 "$D"
+  # Without tmux too; and a window of the last message isn't called closed for it.
+  for x in prompt.md .; do ( unset TMUX TMUX_PANE; f "D=\$(ls -d \"\$S\"/sessions/prompts/a-one.*); chmod 000 \"\$D/$x\"" "window a-one (its start folder can't be read)" hidden; hasnt "c11 no tmux" "awk:"; chmod 700 "$D"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"; done
+  reset; intake; author a-one 1 spec prompt; issue 1 OPEN; rec; chmod 000 "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"; rec; is_row "c11 still open" a-one ⚠️ "spec: couldn't be read"; hasnt "c11 still open" "awk:"; }
 # A label list of what to check hides no question, and neither do a PR's further linked PRs.
 f 'touch "$FIX/label_r_decision-applied.fail"' "o/r, label decision-applied"; has "c11 a list to check" "✅ Needs you: nothing"
 f 'label decision-applied 1; edit 1 ".refs.pageInfo.hasPreviousPage=true"' "o/r#1 (more linked pull requests"; has "c11 a list to check" "✅ Needs you: nothing"

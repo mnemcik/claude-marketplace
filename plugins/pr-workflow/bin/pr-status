@@ -259,6 +259,11 @@ add_session() {
      {window: $w, item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
 }
+: > "$T/unread"
+# check_start WINDOW: reports a start folder that can't be read, and keeps the name: that window isn't known to be closed.
+check_start() {
+  ! start_unread "$prompts" "$1" || { printf '%s\n' "$1" >> "$T/unread"; failed "window $1" "its start folder can't be read"; }
+}
 [ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ] || failed "the start folders" "$prompts isn't there or can't be read"
 if [ -n "${TMUX:-}" ]; then
   manual=false
@@ -268,7 +273,7 @@ if [ -n "${TMUX:-}" ]; then
   if [ "$seen_tmux" = 1 ]; then
     while IFS=$'\t' read -r wid name; do
       [ -n "$wid" ] && [ "$wid" != "$self" ] || continue
-      ! start_unread "$prompts" "$name" || failed "window $(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '?')" "its start folder can't be read"
+      check_start "$name"
       f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
       if [ -n "$f" ] && [ "$(start_field "$f" profile)" != "$profile" ]; then continue; fi
       case "$role" in
@@ -295,8 +300,9 @@ if [ -n "${TMUX:-}" ]; then
   else failed "the tmux session" "tmux didn't answer"; echo '{"window":"intake","session":"unknown"}' > "$T/intakes"; fi
 else
   jq -nc --arg w "${profile:+$profile-}intake" '{window: $w, session: "unknown"}' > "$T/intakes"
+  while IFS= read -r name; do check_start "$name"; done <<< "$(for f in "$prompts"/*.??????; do f=${f##*/}; printf '%s\n' "${f%.??????}"; done | sort -u)"
   while IFS= read -r f; do
-    [ -n "$f" ] || continue
+    [ -n "$f" ] && [ -r "$f" ] || continue
     name=$(start_field "$f" window)
     [ "$(start_field "$f" role)" = author ] && [ "$(start_field "$f" profile)" = "$profile" ] && [ "$(start_file "$prompts" "$name")" = "$f" ] || continue
     add_session "$f" "$name" unknown false ""
@@ -304,11 +310,11 @@ else
 fi
 # Windows of the last message that are gone (with tmux unread, they are only unknown). A session keeps its earlier branches.
 base=$(printf '%s' "$prev" | jq -c --argjson redo "$redo" 'if . == null then [] elif $redo then (.before.sessions // []) else .sessions end')
-jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tmux" '
+jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tmux" --rawfile unread "$T/unread" '
   . as $open
   | [ .[] | . as $s | ([$old[] | select(.window == $s.window and .item == $s.item) | .branches[]] ) as $b | .branches |= (. + $b | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)) ]
     + (if $manual then [] else [ $old[] | . as $o | select($open | any(.window == $o.window and .item == $o.item) | not)
-        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
+        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unread | split("\n") | index($o.window) == null) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
   || die "can't put the sessions together"
 
 # The PR of each session.
