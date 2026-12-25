@@ -44,8 +44,8 @@ takes away, such as a browser or a claude.ai connector. Only the item's agreemen
 other issue or pull request text and never a session's message, because the flag opens the owner's private data to a
 session that reads public text. Every later author of that queue entry gets the flag too, whether it continues the branch
 or starts afresh. The "item started" comment on the tracker then says `full start` and links the agreement or the answer.
-That note is only a pointer: before each start the orchestrator reads the linked text itself, and it counts only as an
-agreement or a post for the owner by the rules that hold today.
+That note is only a pointer: before each start the orchestrator reads the linked text itself. It counts only if it is
+this item's agreement, or a post for the owner on this item, and says that the item gets the full start.
 
 **When an author finds out later** (`pr-author`, "Under an orchestrator"): it doesn't work around the missing tool. It asks
 the owner on the item, as for any question: which step needs which tool, and whether to start again with a full start (the
