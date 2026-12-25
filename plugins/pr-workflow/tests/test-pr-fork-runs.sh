@@ -118,19 +118,18 @@ reset; pr pr '.mergeable = false'; runs runs 1 completed success pull_request fo
 reset; pr pr '.mergeable = null'; run check o/r 5; t "check: not worked out yet" 2 "still working out"
 reset; pr pr '.mergeable = null'; pr pr.2 '.mergeable = false'; PR_FORK_RUNS_WAIT=60 run approve o/r 5; t "approve: worked out later" 3 "conflict"
 
-# Whether the repo has a workflow for pull requests: only its `on` part says so.
+# Whether the repo has a workflow for pull requests: a file that names the event has one, wherever it stands.
 none() { for c in approve check; do run $c o/r 5; if [ $c = approve ]; then t "$1 ($c)" 0 "no workflow for pull requests"; else t "$1 ($c)" 0 "done: 0 runs"; fi; done; }
 reset; rm -r "$FIX/wf"; none "no workflows"
 reset; rm -r "$FIX/wf"; echo 'commits/' > "$FIX/fail"; run check o/r 5; t "no workflows, and a test merge that can't be read" 1 "can't list the workflows"
 reset; rm "$FIX/wf/ci.yml"; none "an empty folder"
-reset; wf ci.yml 'on:\n  push:\njobs:\n  a:\n    if: github.event_name == '"'"'pull_request'"'"'\n'; none "named in a job only"
-reset; wf ci.yml '# pull_request\non: push # not pull_request\njobs: 1\n'; none "named in a comment only"
-reset; wf ci.yml 'on:\n  # don'"'"'t run on pull_request\n  push:\n    branches: ["main"]\njobs: 1\n'; none "a comment line with a quote"
-reset; wf ci.yml 'on:\r\n  push: {branches: ["main", '"'"'v*'"'"'], tags: ["v1"]}\r\njobs: 1\r\n'; none "quotes and brackets, all clear"
-reset; wf ci.yml 'on:\n  schedule:\n    - cron: "0 3 * * 1"  # Mondays, not on pull_request\njobs: 1\n'; none "a comment after a quoted value"
+reset; wf ci.yml 'on:\n  push: {branches: ["main", '"'"'v*'"'"']}\n  schedule:\n    - cron: "0 3 * * 1"  # Mondays\njobs:\n  a:\n    run: |\n      make \\\\\n        all "x\\n"\n'; none "a push-only workflow"
+reset; wf ci.yml "on:\n  push:\n    tags: ['v[0-9]+.[0-9]+']\njobs: 1\n"; none "a release workflow with a quoted tag filter"
 reset; wf ci.yml 'on:\n  pull_request_target:\n  pull_request_review:\njobs: 1\n'; none "other events with that beginning"
-for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: *all\n' 'on:\n  - *one\n' 'on: [push,\npull_request]\njobs: 1\n' 'on: {push: {branches: ["a #b"]}, pull_request: {}}\n' "on: {push: {branches: ['a #b']}, pull_request: {}}\n" 'on: "pull\\\\x5frequest"\n' 'on: "pull_\n  request"\n' 'on: [push, "]",\npull_request]\njobs: 1\n' "on: [push, '}]',\npull_request]\njobs: 1\n" 'on: # x\r  pull_request:\njobs: 1\n' 'on: ["push", "a\n#b", pull_request]\n' 'name: no trigger found\n'; do
-  reset; wf ci.yml "$x"; run check o/r 5; t "a trigger: $x" 2 "has no run yet"; done
+for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- 'pull_request'\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: [push,\npull_request]\njobs: 1\n' \
+         'on: {push: {branches: ["a #b"]}, pull_request: {}}\n' 'on: [push, "]",\npull_request]\njobs: 1\n' "on: [it's, 'a]',\npull_request]\njobs: 1\n" 'on: # x\r  pull_request:\njobs: 1\n' 'on: # x\rpull_request\n' 'on: # x\302\205  pull_request:\njobs: 1\n' 'on: # x\342\200\250  pull_request:\njobs: 1\n' \
+         'x: &all [pull_request]\non: *all\n' 'on: "pull\\x5frequest"\n' 'on: "pull\\u005frequest"\n' 'on: "pull_\\\n  request"\n' 'on: "pull_\\\r\n  request"\r\n' 'on: push\njobs:\n  a:\n    if: github.event_name == '"'pull_request'"'\n'; do
+  reset; wf ci.yml "$x"; run check o/r 5; t "names it: $x" 2 "has no run yet"; done
 reset; wf a.yml 'on: push\n'; wf b.yaml 'on: pull_request\n'; run check o/r 5; t "in the second file" 2 "has no run yet"
 reset; wf notes.md 'on: pull_request\n'; rm "$FIX/wf/ci.yml"; none "not a workflow file"
 grep -q "ref=$M" "$FIX/calls" && ok || no "the files of the test merge are read"

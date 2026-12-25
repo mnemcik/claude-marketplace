@@ -18,9 +18,9 @@
 # there is one. It doesn't say that the runs passed: that is what the pull request's checks show.
 # While a pull request has a conflict with its base GitHub starts no run: with none on the head, both say so (exit 3).
 #
-# "Has a workflow for pull requests" is read from the files GitHub would run, those of the pull request's test merge: a
-# `pull_request` trigger in the `on` part of one. One whose filters leave this pull request out counts too, so in a
-# repo where every such workflow has filters, a pull request can lack a run for good: that shows as exit 2.
+# "Has a workflow for pull requests" is read from the files GitHub would run, those of the pull request's test merge: one
+# of them names the event `pull_request`, in its `on` part or anywhere else. So a pull request can lack a run for good
+# where every such workflow has filters that leave it out, or only mentions the event: that shows as exit 2.
 #
 # A run belongs to the pull request when it is on its head commit and names its fork and its branch. Limits: two pull
 # requests from one branch to different bases can't be told apart, and right after a push GitHub may not list every run
@@ -104,10 +104,11 @@ read_runs() {
 }
 some() { printf '%s' "$runs" | jq -e "$1" >/dev/null; }
 no_run() { ! some 'any(.[]; .event == "pull_request")'; }
-# has_workflow: true when a workflow file of the test merge has a pull_request trigger. One whose `on` part isn't found
-# counts as one that has, and so does one that can't be read for sure without a YAML parser.
+# has_workflow: true when a workflow file of the test merge names the event pull_request, anywhere in it: telling a
+# trigger from another mention would need a YAML parser, and a missed one would let `check` pass without a run. The other
+# patterns are the ways to write the name in a quoted string without its letters in a row.
 has_workflow() {
-  local out files p text raw on
+  local out files p text
   if ! out=$(gh api "repos/$repo/contents/.github/workflows?ref=$merge" 2>/dev/null); then
     # A repo without the folder answers 404, and so does a commit that can't be read.
     [ "$(printf '%s' "$out" | jq -r '.status? // "" | tostring' 2>/dev/null)" = 404 ] && gh api "repos/$repo/commits/$merge" >/dev/null 2>&1 && return 1
@@ -119,19 +120,7 @@ has_workflow() {
     [ -n "$p" ] || continue
     [[ $p =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] || return 0   # a name that isn't put into a request
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
-    # A carriage return inside a line is a line break in YAML, and not here.
-    grep -q $'\r.' <<< "$text" && return 0
-    raw=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/^[[:space:]]*#.*//' \
-      | awk '/^["\047]?(on|true)["\047]?[[:space:]]*:/ {on = 1; print; next} on && /^[^[:space:]-]/ {exit} on')
-    [ -n "$raw" ] || return 0
-    on=$(sed 's/[[:space:]]#.*//' <<< "$raw")
-    # Unclear: a backslash, a quote that isn't closed on its line, a # or a bracket inside quotes, or brackets that
-    # don't balance (a list that goes on in the first column was cut off).
-    awk -v q="'" '/\\/ {u = 1} {l = $0; if (gsub(/"/, "", l) % 2 || gsub(q, "", l) % 2) u = 1}
-      {l = $0; while (match(l, "\"[^\"]*\"|" q "[^" q "]*" q)) {if (substr(l, RSTART, RLENGTH) ~ /[][{}#]/) u = 1; l = substr(l, RSTART + RLENGTH)}} END {exit !u}' <<< "$raw" && return 0
-    [ "$(tr -cd '[{' <<< "$on" | wc -c)" -eq "$(tr -cd ']}' <<< "$on" | wc -c)" ] || return 0
-    # A YAML alias (*name) stands for text from elsewhere in the file: it counts as having one.
-    grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|(^|[[:space:],[{])\*[A-Za-z0-9_]' <<< "$on" && return 0
+    grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|\\[xuU]|"[a-z_]*\\$' <<< "$(printf '%s' "$text" | tr '\r' '\n')" && return 0
   done <<< "$files"
   return 1
 }
