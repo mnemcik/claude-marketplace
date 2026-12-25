@@ -34,15 +34,18 @@ Rules:
 
 1. `pr-session --full-start` starts the session with exactly today's settings and without `--no-chrome`.
 2. Every first message gets a new line, `start: lean` or `start: full`. The session and `pr-usage` read it there. A session
-   without the line was started before this change, or by hand.
+   without the line was started before this change, or by hand. The last such line counts, as with `profile:`, because a
+   workspace's preamble comes before it.
 3. The flag works for every role. It says nothing about the next session: a successor starts lean unless it gets the flag
    too.
 
 **When the orchestrator uses it** (`pr-orchestrator`, section 8): for an author whose item needs something the lean set
 takes away, such as a browser or a claude.ai connector. Only the item's agreement or the owner's own word says so, never
 other issue or pull request text and never a session's message, because the flag opens the owner's private data to a
-session that reads public text. The "item started" comment on the tracker then says `full start`, and every later author
-of that queue entry gets the flag too, whether it continues the branch or starts afresh.
+session that reads public text. Every later author of that queue entry gets the flag too, whether it continues the branch
+or starts afresh. The "item started" comment on the tracker then says `full start` and links the agreement or the answer.
+That note is only a pointer: before each start the orchestrator reads the linked text itself, and it counts only as an
+agreement or a post for the owner by the rules that hold today.
 
 **When an author finds out later** (`pr-author`, "Under an orchestrator"): it doesn't work around the missing tool. It asks
 the owner on the item, as for any question: which step needs which tool, and whether to start again with a full start (the
@@ -110,7 +113,7 @@ context budget found, so that sessions with different budgets are never averaged
 | Row | Meaning |
 |---|---|
 | Sessions | how many |
-| Room after the start | mean of the stop level minus the size at the first write |
+| Room after the start | mean of the stop level minus the size at the first write, below zero when the first write came later; sessions without a writing command are left out and counted |
 | Sessions with at least one review round | how many |
 | Review rounds in those | mean; the number to compare with 1.8 |
 
@@ -120,15 +123,17 @@ context budget found, so that sessions with different budgets are never averaged
   lines counts once, with its last line.
 - *Cost*, in input tokens: input 1, cache write 2 (one hour) or 1.25 (five minutes), cache read 0.05, output 5. These are
   the ratios of Claude Opus 5.5 and 5.6. The output names them, and says when another model was used in a counted log.
-- *Writing command*: a shell command with one of these: `git commit`, `git push`; `gh pr` or `gh issue` with `create`,
-  `comment`, `edit`, `close`, `review` or `merge`; `gh label create`, `gh run rerun`; `gh api` with a method other than GET
-  or with a GraphQL mutation; `pr-head-ready post`, `pr-gate post`, `pr-owner-post post`. The list stands once in the code.
+- *Writing command*: a shell command with one of these, also with options in between (`git -C <dir> push`): `git commit`,
+  `git push`; `gh pr` or `gh issue` with `create`, `comment`, `edit`, `close`, `reopen`, `review`, `merge` or
+  `update-branch`; `gh label create` or `edit`; `gh run rerun`; `gh api` when it writes: a method other than GET, or fields
+  or `--input` without a method, or a GraphQL mutation (a GraphQL query doesn't count); `pr-head-ready post`,
+  `pr-gate post`, `pr-owner-post post`. The list stands once in the code.
 - *Stop level*: half of the context budget. A session reached it when the plugin's own context hook said so in its log; the
   budget is read from that notice. The same words in a file or a skill the session read don't count.
-- *Review round*: one `independent-review` reviewer whose description doesn't contain "secur". The correctness and the
+- *Review round*: one `independent-review` reviewer whose description doesn't contain "secur", in any case. The correctness and the
   security reviewer of one round so count once. This is how the 1.3 and the 1.8 of decision 2 were counted, so it stays,
   with its weakness: a review split over several reviewers counts several times, and an unusual description counts wrong.
-  (The briefs can't tell the two apart: most sessions pass them as a file.)
+  (The briefs can't tell the two apart: many sessions pass them as a file.)
 - *Idle rewrite*: a request more than 55 minutes after the previous one that writes more than 40,000 tokens to the cache
   and reads less than 30% of its size from it.
 - *Turn without action*: a turn started by a background notification or another session's message, in which the session
@@ -168,8 +173,8 @@ reads **about 119,000** here. The decision itself uses the review rounds and doe
 8. WHEN a made-up log holds a marker text in every field `pr-usage` reads, THEN the marker is not in the output.
 9. WHEN a log can't be read or holds a broken line, THEN the count below the tables says so and the rest is still counted.
 10. WHEN `pr-usage` runs over the week the analysis measured (`--since 2026-12-18 --until 2026-12-24`), THEN the first request, the size at the first write and the
-    cost shares are within 5% of the analysis. The pull request says where a definition above, or a session that went on after the
-    analysis, explains a difference.
+    cost shares are within 5% of the analysis. The pull request says where a definition above, or a session that started or went on
+    after the analysis was made, explains a difference.
 11. **Unchanged:** who may do what in the flow, today's deny rules, profiles, sessions outside the flow.
 
 Checked after the release, not by the pull request: after 20 lean intake sessions at the new budget the owner gets table 2 for the decision
