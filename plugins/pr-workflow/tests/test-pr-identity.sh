@@ -231,10 +231,19 @@ part_run() {
   g() { git config --global "$1" "$2"; run run -- "$tmp/probe"; t "git setting $1" 1 "$3"; has "it names the reason" "$out" "past the identity"; hasnt "it names no login" "$out" s3cret; git config --global --unset "$1"; }
   g url.git@github.com:.insteadOf https://github.com/ "another address"; g url.https://me:s3cret@github.com/.insteadOf https://github.com/ "another address"; g url.ssh://x/.pushInsteadOf https:// "another address"
   g url.ssh://x/.insteadOf https://github.com/o/ "another address"; g url.ssh://x/.pushInsteadOf https://github.com/forks/r2 "another address"
-  g url.https://me:s3cret@github.com/.insteadOf gh: "a login in its address"; g http.https://github.com/o/.extraHeader "A: s3cret" "a header of its own"; g 'http.https://*.com/.extraHeader' "A: s3cret" "a header of its own"
+  g url.https://me:s3cret@github.com/.insteadOf gh: "a login in its address"; g http.https://github.com/o/.extraHeader "A: s3cret" "a header of its own"
+  g url.git@github.com:o/r1.git.insteadOf https://github.com/o/r1.git "another address"; g http.https://github.com/forks/r1.git.extraHeader "A: s3cret" "a header of its own"; g url.https://me:s3cret@github.com.insteadOf ghx "a login in its address"
+  # Many settings after the one that matters.
+  git config --global url.https://me:s3cret@github.com/.insteadOf gh:; cp "$HOME/.gitconfig" "$tmp/gc"; awk 'BEGIN {for (i = 0; i < 5000; i++) printf "[branch \"b%d\"]\n\tremote = x\n", i}' >> "$HOME/.gitconfig"; run run -- "$tmp/probe"; t "a long list of settings" 1 "a login in its address"; mv "$tmp/gc" "$HOME/.gitconfig"; git config --global --unset url.https://me:s3cret@github.com/.insteadOf
+  mkdir "$tmp/tmpd"; out=$(cd "$tmp" && TMPDIR="$tmp/tmpd" "$BASH" "$pi" run -- "$tmp/probe" 2>&1); is "outside a repository" "$?" 7
+  git config --global url.x:.insteadOf https://github.com/; out=$(cd "$tmp" && TMPDIR="$tmp/tmpd" "$BASH" "$pi" run -- "$tmp/probe" 2>&1); rc=$?; t "a rewrite, outside a repository" 1 "another address"; git config --global --unset url.x:.insteadOf
+  git config --global safe.bareRepository explicit; out=$(cd "$tmp" && "$BASH" "$pi" run -- "$tmp/probe" 2>&1); is "with safe.bareRepository" "$?" 7; git config --global --unset safe.bareRepository
+  is "no folder left behind" "$(ls -A "$tmp/tmpd")" ""
+  GIT_DIR=$tmp/none run run -- "$tmp/probe"; is "a GIT_DIR that isn't there: the user's settings are asked" "$rc" 7
   # Harmless ones start as before: other hosts, SSH addresses made HTTPS, a short name for SSH.
   ok7() { git config --global "$1" "$2"; run run -- "$tmp/probe"; is "harmless: $1" "$rc" 7; git config --global --unset "$1"; }
   ok7 http.https://github.company.example/.extraHeader "A: b"; ok7 http.https://gist.github.com/.extraHeader "A: b"; ok7 credential.https://github.com/forks.helper store
+  ok7 'http.https://*.com/.extraHeader' "A: b"; ok7 safe.bareRepository explicit; ok7 http.extraHeader "A: b"; ok7 url.https://me@github.com/.insteadOf gh:
   ok7 url.x:.insteadOf https://gitlab.com/; ok7 url.https://github.com/.insteadOf git@github.com:; ok7 url.git@github.com:.insteadOf gh:; ok7 http.https://gitlab.com/.extraHeader "A: b"
   cp "$HOME/.gitconfig" "$tmp/gc" 2>/dev/null; echo '[broken' >> "$HOME/.gitconfig"; run run -- "$tmp/probe"; t "settings git can't read" 1 "can't read its settings"; if [ -f "$tmp/gc" ]; then mv "$tmp/gc" "$HOME/.gitconfig"; else rm "$HOME/.gitconfig"; fi
   GIT_CONFIG_COUNT=x run run -- "$tmp/probe"; t "a malformed GIT_CONFIG_COUNT" 1 "can't read its settings"

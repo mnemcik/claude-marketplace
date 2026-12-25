@@ -27,7 +27,7 @@
 # Tracing would print the secrets, and a variable keeps the export attribute of one the caller exported under the same
 # name: so every name that ever holds one is unset here (see pr-gate).
 set +x +v +a +e
-unset token jwt resp auth out sig t m author_token push_token old_tokens l i s u no
+unset token jwt resp auth out login sig t m author_token push_token old_tokens l i s u no r err
 # It would make `git config` read another file than the rest of git does.
 unset GIT_CONFIG
 set -u -o pipefail
@@ -306,29 +306,35 @@ sweep() {
 }
 # git_bypass: true when git, with the settings it sees in this folder, would reach the repos or forks past the identity.
 # It asks git what it would use, since a list of the settings that can do this is never complete: the address for a fetch
-# and a push (one that is rewritten can go over SSH or carry a login) and a header sent along. Also a remote here with a
-# login in its address, which git uses before it asks a credential helper. Settings git can't read count as true. Sets
-# err, which names no value: one can hold a login.
-git_bypass() {
-  local r u no="" rc=1
-  err="git can't read its settings"
-  git config --list >/dev/null 2>&1 || return 0
+# and a push (one that is rewritten can go over SSH or carry a login) and a header sent along. Also a remote here, or a
+# rewritten short name, with a login in its address, which git uses before it asks a credential helper. Settings git
+# can't read count as true. Sets err, which names no value: one can hold a login.
+# It runs in a subshell and must end with "ok": anything else, a crash included, counts as true.
+git_bypass() { err=$(bypass_reason); [ "$err" != ok ] || return 1; err=${err:-"git's settings couldn't be checked"}; }
+bypass_reason() {
+  no=""; local r u out login='https?://[^/@[:space:]]*:[^/@[:space:]]*@(www\.)?github\.com'
+  git config --list >/dev/null 2>&1 || { echo "git can't read its settings"; return; }
   # Without a repository here git answers for a new, empty one: the user's and the machine's settings.
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
-    no=$(mktemp -d "${TMPDIR:-/tmp}/pr-identity.XXXXXX") && git init -q --bare "$no" >/dev/null 2>&1 || { rm -rf "$no"; return 0; }
+    trap '[ -z "$no" ] || rm -rf "$no"' EXIT; trap 'exit 1' INT TERM HUP QUIT
+    no=$(mktemp -d "${TMPDIR:-/tmp}/pr-identity.XXXXXX") && git init -q --bare "$no" >/dev/null 2>&1 || { echo "git can't make an empty repository to ask"; return; }
   fi
-  g() { if [ -n "$no" ]; then git -C "$no" "$@"; else git "$@"; fi 2>/dev/null; }
+  # With the header `run` sets for the host, which clears a general one.
+  g() { git ${no:+--git-dir="$no"} -c http.https://github.com/.extraHeader= "$@" 2>/dev/null; }
   for r in "${ID_REPOS[@]}"; do
-    for u in "https://github.com/$r" "https://github.com/$ID_fork_owner/${r#*/}"; do
-      [ "$(g remote show -n "$u" | sed -n 's/^ *Fetch URL: //p;s/^ *Push  *URL: //p')" = "$u"$'\n'"$u" ] \
-        || { err="git would use another address for $u: url.….insteadOf or pushInsteadOf"; rc=0; break 2; }
-      [ -z "$(g config --get-urlmatch http.extraHeader "$u")" ] || { err="git would send a header of its own to $u: http.extraHeader"; rc=0; break 2; }
+    for u in "https://github.com/$r" "https://github.com/$r.git" "https://github.com/$ID_fork_owner/${r#*/}" "https://github.com/$ID_fork_owner/${r#*/}.git"; do
+      out=$(g remote show -n "$u") || { echo "git can't say which address it would use for $u"; return; }
+      [ "$(sed -n 's/^ *Fetch URL: //p;s/^ *Push  *URL: //p' <<< "$out")" = "$u"$'\n'"$u" ] \
+        || { echo "git would use another address for $u: url.….insteadOf or pushInsteadOf"; return; }
+      [ -z "$(g config --get-urlmatch http.extraHeader "$u")" ] || { echo "git would send a header of its own to $u: http.extraHeader"; return; }
     done
   done
-  if [ $rc = 1 ] && g remote -v | grep -Eiq '[[:space:]]https?://[^/[:space:]]*@(www\.)?github\.com[:/]'; then err="a remote here has a login in its address"; rc=0; fi
-  if [ $rc = 1 ] && g config --name-only --list | grep -Eiq '^url\.https?://[^/]*@(www\.)?github\.com[:/]'; then err="a url.….insteadOf setting has a login in its address"; rc=0; fi
-  [ -z "$no" ] || rm -rf "$no"
-  return $rc
+  # Read whole before the search: a search that stops early could end git first and look like no match.
+  out=$(g remote -v) || { echo "git can't list the remotes here"; return; }
+  ! grep -Eiq "[[:space:]]$login[:/]" <<< "$out" || { echo "a remote here has a login in its address"; return; }
+  out=$(g config --name-only --list) || { echo "git can't read its settings"; return; }
+  ! grep -Eiq "^url\.$login([:/]|\.(push)?insteadof\$)" <<< "$out" || { echo "a url.….insteadOf setting has a login in its address"; return; }
+  echo ok
 }
 # netrc_names_github: git takes a login from ~/.netrc (newer ones of its curl: from $NETRC) before it asks a credential
 # helper. curl reads the words in any case and with quotes.
@@ -473,7 +479,7 @@ cmd_checkout() {
       && g config commit.gpgSign false && g config tag.gpgSign false; } || die "can't set up the clone"
   # What git would really use, after every url.*.insteadOf of the machine.
   [ "$(g remote get-url --push fork)" = "$url" ] && [ "$(g remote get-url fork)" = "$url" ] \
-    || die "a git setting on this machine rewrites https://github.com addresses, so a push to the fork wouldn't use the identity; remove it (git config --get-regexp 'url\\..*')"
+    || die "a git setting on this machine rewrites https://github.com addresses, so a push to the fork wouldn't use the identity; remove it"
   g fetch -q fork || die "can't fetch $fork"
   if [ -n "$branch" ]; then
     if g rev-parse -q --verify "refs/remotes/fork/$branch" >/dev/null; then r=fork
