@@ -27,7 +27,9 @@
 # Tracing would print the secrets, and a variable keeps the export attribute of one the caller exported under the same
 # name: so every name that ever holds one is unset here (see pr-gate).
 set +x +v +a +e
-unset token jwt resp auth out sig t m author_token push_token old_tokens l i s
+unset token jwt resp auth out sig t m author_token push_token old_tokens l i s u no
+# It would make `git config` read another file than the rest of git does.
+unset GIT_CONFIG
 set -u -o pipefail
 # The command `run` starts, and a clone, get the caller's own locale and umask back.
 had_lc=${LC_ALL+x} was_lc=${LC_ALL:-} was_umask=$(umask)
@@ -302,28 +304,41 @@ sweep() {
   done
   for d in "$root"/.del.s.??????; do [ -d "$d" ] && [ ! -L "$d" ] && rm -rf "$d"; done
 }
-# git_bypass: true when a git setting would take https://github.com addresses past the identity: one that rewrites them
-# (to SSH, or to an address with a login), or a header or credential helper for a narrower address than the host, which
-# the ones `run` sets don't replace. Reads the settings git sees in this folder. Sets err; it names no value, since one
-# can hold a login.
+# git_bypass: true when git, with the settings it sees in this folder, would reach the repos or forks past the identity.
+# It asks git what it would use, since a list of the settings that can do this is never complete: the address for a fetch
+# and a push (one that is rewritten can go over SSH or carry a login) and a header sent along. Also a remote here with a
+# login in its address, which git uses before it asks a credential helper. Settings git can't read count as true. Sets
+# err, which names no value: one can hold a login.
 git_bypass() {
-  local e k v u=https://github.com/
-  while IFS= read -r -d '' e; do
-    k=${e%%$'\n'*}; v=${e#*$'\n'}; [ "$v" != "$e" ] || v=""
-    k=$(lower "$k"); v=$(lower "$v")
-    case "$k" in
-      url.*insteadof) case "$u" in "$v"*) err="url.….insteadOf rewrites $u addresses"; return 0 ;; esac
-                      case "$v" in "$u"*) err="url.….insteadOf rewrites $u addresses"; return 0 ;; esac ;;
-      http.*github.com*.extraheader) [ -z "$v" ] || { err="http.….extraHeader is set for github.com"; return 0; } ;;
-      credential.*github.com/?*.helper) [ -z "$v" ] || { err="credential.….helper is set for a path on github.com"; return 0; } ;;
-    esac
-  done < <(git config --null --list 2>/dev/null)
-  return 1
+  local r u no="" rc=1
+  err="git can't read its settings"
+  git config --list >/dev/null 2>&1 || return 0
+  # Without a repository here git answers for a new, empty one: the user's and the machine's settings.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    no=$(mktemp -d "${TMPDIR:-/tmp}/pr-identity.XXXXXX") && git init -q --bare "$no" >/dev/null 2>&1 || { rm -rf "$no"; return 0; }
+  fi
+  g() { if [ -n "$no" ]; then git -C "$no" "$@"; else git "$@"; fi 2>/dev/null; }
+  for r in "${ID_REPOS[@]}"; do
+    for u in "https://github.com/$r" "https://github.com/$ID_fork_owner/${r#*/}"; do
+      [ "$(g remote show -n "$u" | sed -n 's/^ *Fetch URL: //p;s/^ *Push  *URL: //p')" = "$u"$'\n'"$u" ] \
+        || { err="git would use another address for $u: url.….insteadOf or pushInsteadOf"; rc=0; break 2; }
+      [ -z "$(g config --get-urlmatch http.extraHeader "$u")" ] || { err="git would send a header of its own to $u: http.extraHeader"; rc=0; break 2; }
+    done
+  done
+  if [ $rc = 1 ] && g remote -v | grep -Eiq '[[:space:]]https?://[^/[:space:]]*@(www\.)?github\.com[:/]'; then err="a remote here has a login in its address"; rc=0; fi
+  if [ $rc = 1 ] && g config --name-only --list | grep -Eiq '^url\.https?://[^/]*@(www\.)?github\.com[:/]'; then err="a url.….insteadOf setting has a login in its address"; rc=0; fi
+  [ -z "$no" ] || rm -rf "$no"
+  return $rc
 }
-# netrc_names_github: git takes a login from ~/.netrc before it asks a credential helper.
+# netrc_names_github: git takes a login from ~/.netrc (newer ones of its curl: from $NETRC) before it asks a credential
+# helper. curl reads the words in any case and with quotes.
 netrc_names_github() {
-  [ -r "${HOME:-}/.netrc" ] || return 1
-  tr -d "\"'" < "$HOME/.netrc" | tr -s '[:space:]' '\n' | awk 'p == "machine" && tolower($0) == "github.com" || $0 == "default" {f = 1} {p = $0} END {exit !f}'
+  local f
+  for f in "${HOME:-}/.netrc" "${NETRC:-}"; do
+    [ -n "$f" ] && [ -r "$f" ] || continue
+    tr -d "\"'" < "$f" | tr -s '[:space:]' '\n' | awk '{$0 = tolower($0)} p == "machine" && $0 == "github.com" || $0 == "default" {f = 1} {p = $0} END {exit !f}' && return 0
+  done
+  return 1
 }
 # shellcheck disable=SC2329
 not_handed_over() { local s; for s in "$token" "$author_token" "$push_token"; do revoke "$s"; done; [ -z "${dir:-}" ] || rm -rf "$dir"; }
@@ -333,10 +348,10 @@ cmd_run() {
   need jq curl openssl gh git
   command -v "$1" >/dev/null || die "no command $1"
   settings
-  netrc_names_github && die "the file .netrc in your home folder has a login for github.com, which git would use instead of the identity; remove it first"
+  netrc_names_github && die "the .netrc file (in your home folder, or the one NETRC names) has a login for github.com, which git would use instead of the identity; remove it first"
+  git_bypass && die "git would go past the identity ($err); change that first"
   # git reads settings from the environment from 2.31 on; an older one would ignore the identity's without a word.
   [ "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=pr.identity GIT_CONFIG_VALUE_0=yes git config --get pr.identity 2>/dev/null)" = yes ] || die "needs git 2.31 or newer"
-  git_bypass && die "a git setting on this machine would take git past the identity ($err); remove it first (git config --show-origin --list)"
   local now a_ends a_next p_ends p_next n v root=""
   state_root; sweep
   dir=$(mktemp -d "$root/s.XXXXXX") || die "can't create a folder in $root"
@@ -403,7 +418,7 @@ cmd_whoami() {
       *) die "can't read the rights gh has on $r" ;;
     esac
   done
-  git_bypass && die "a git setting would take git past the identity here ($err)"
+  git_bypass && die "git would go past the identity here ($err)"
   echo "account: $me"; echo "owner: $ID_owner_login"
 }
 cmd_fork() {
@@ -434,6 +449,7 @@ cmd_checkout() {
   repo=$found fork="$ID_fork_owner/${repo#*/}"
   case "$to" in /*) ;; *) to="$PWD/$to" ;; esac
   [ ! -e "$to" ] && [ ! -L "$to" ] || die "$to exists already"
+  [ -d "$(dirname "$to")" ] || die "no folder $(dirname "$to") to make the clone in"
   # shellcheck disable=SC2329
   undo() { revoke "$token"; [ "$made" = 1 ] && rm -rf "$to"; }
   trap undo EXIT; trap 'exit 1' INT TERM HUP QUIT
@@ -468,6 +484,7 @@ cmd_checkout() {
     else g checkout -q --no-track -b "$branch" "refs/remotes/origin/$branch"; fi || die "can't check out $branch"
   fi
   made=0
+  trap - EXIT INT TERM HUP QUIT
   echo "$to: $repo${branch:+, branch $branch from $([ "$r" = fork ] && echo "$fork" || echo "$repo")}; pushes go to $fork"
 }
 

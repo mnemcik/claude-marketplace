@@ -95,6 +95,7 @@ cat > "$tmp/bin/git" <<EOS
 for a in "\$@"; do case "\$a" in clone|fetch) exec "$realgit" -c "url.\$GH/git/.insteadOf=https://github.com/" "\$@" ;; esac; done
 exec "$realgit" "\$@"
 EOS
+printf '#!/bin/bash\n[ -f "$GH/nostore" ] && case "${!#}" in */push.token) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$tmp/bin/mv"
 chmod +x "$tmp"/bin/*; export PATH="$tmp/bin:$PATH"
 
 for w in au pu; do openssl genrsa -out "$tmp/$w k'y.pem" 2048 2>/dev/null; mv "$tmp/$w k'y.pem" "$tmp/$w key.pem"; chmod 600 "$tmp/$w key.pem"; openssl rsa -in "$tmp/$w key.pem" -pubout -out "$tmp/$w.pub" 2>/dev/null; done
@@ -208,7 +209,8 @@ part_run() {
   till 10 gone && ok || no "tokens live after the end"; clean run
   is "the author token's limits" "$(sed -n 's/^au //p' "$GH/minted" | jq -cS .)" "$(jq -ncS --argjson p "$AR" '{repositories:["r1","r2","r3"], permissions:($p | del(.metadata))}')"
   is "the push token's limits" "$(sed -n 's/^pu //p' "$GH/minted" | jq -cS .)" "$(jq -ncS --argjson p "$PR" '{repositories:["r1","r2","r3"], permissions:($p | del(.metadata))}')"
-  out=$(i=x s=x token=x l=x; export i s token l; "$BASH" "$pi" run -- "$tmp/probe" 2>&1); till 10 gone; [ -e "$GH/envleak" ] && no "a token in a child's environment" || ok
+  out=$(i=x s=x token=x l=x u=x no=x; export i s token l u no; "$BASH" "$pi" run -- "$tmp/probe" 2>&1); till 10 gone; [ -e "$GH/envleak" ] && no "a token in a child's environment" || ok
+  reset; echo 1 > "$GH/down.pu"; out=$(s=x; export s; "$BASH" "$pi" run -- "$tmp/probe" 2>&1); rc=$?; is "the push App gets no token" "$rc" 1; is "the other token is revoked" "$(live)" 0; [ -e "$GH/envleak" ] && no "a token in a child's environment at the failure" || ok; reset
   hold; is "the command is run's own process" "$(sed -n 's/^pid=\([0-9]*\) .*/\1/p' "$OUT")" "$rpid"
   is "only you can read the folder" "$(find "$dir" \( -perm -040 -o -perm -004 -o -perm -020 -o -perm -002 \) -print)" ""
   out=$(GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; t "whoami" 0 "account: au-app[bot]"; has "whoami names the owner" "$out" "owner: me"
@@ -223,14 +225,25 @@ part_run() {
   rm -rf "$tmp/state"; echo 1 > "$GH/down.pu"; rm -f "$OUT"; run run -- "$tmp/probe"; t "the push App can't sign in" 1 "can't sign in as the push App"; [ ! -e "$OUT" ] && ok || no "started anyway"
   is "its tokens" "$(live)" 0; is "its folder" "$(ls -A "$tmp/state/pr-workflow/identity")" ""; clean "failed start"
   printf 'machine api.x login a\nmachine\tgithub.com login me password p\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; t "a .netrc with github.com" 1 ".netrc"; printf 'machine example.com login a password default1\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; is "another .netrc" "$rc" 7; printf 'machine "github.com" login me\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; t "a quoted one" 1 ".netrc"; rm "$HOME/.netrc"
+  printf 'MACHINE GitHub.com login me\n' > "$HOME/.netrc"; run run -- "$tmp/probe"; t "one in capitals" 1 ".netrc"; rm "$HOME/.netrc"
+  printf 'Default login me\n' > "$tmp/nrc"; NETRC="$tmp/nrc" run run -- "$tmp/probe"; t "the file NETRC names" 1 ".netrc"
   # git settings that lead past the identity, in the user's settings (run) and in a clone's own (whoami).
-  g() { git config --global "$1" "$2"; run run -- "$tmp/probe"; t "git setting $1" 1 "$3"; hasnt "it names no login" "$out" s3cret; git config --global --unset "$1"; }
-  g url.git@github.com:.insteadOf https://github.com/ "rewrites https://github.com"; g url.https://me:s3cret@github.com/.insteadOf https://github.com/ "rewrites https://github.com"; g url.ssh://x/.pushInsteadOf https:// "rewrites https://github.com"
-  g url.ssh://x/.insteadOf https://github.com/o/ "rewrites"; g http.https://github.com/o/.extraHeader "A: s3cret" "extraHeader"; g credential.https://github.com/o.helper s3cret "helper is set for a path"
-  git config --global url.x:.insteadOf https://gitlab.com/; run run -- "$tmp/probe"; is "a rewrite of another host" "$rc" 7; git config --global --unset url.x:.insteadOf
+  g() { git config --global "$1" "$2"; run run -- "$tmp/probe"; t "git setting $1" 1 "$3"; has "it names the reason" "$out" "past the identity"; hasnt "it names no login" "$out" s3cret; git config --global --unset "$1"; }
+  g url.git@github.com:.insteadOf https://github.com/ "another address"; g url.https://me:s3cret@github.com/.insteadOf https://github.com/ "another address"; g url.ssh://x/.pushInsteadOf https:// "another address"
+  g url.ssh://x/.insteadOf https://github.com/o/ "another address"; g url.ssh://x/.pushInsteadOf https://github.com/forks/r2 "another address"
+  g url.https://me:s3cret@github.com/.insteadOf gh: "a login in its address"; g http.https://github.com/o/.extraHeader "A: s3cret" "a header of its own"; g 'http.https://*.com/.extraHeader' "A: s3cret" "a header of its own"
+  # Harmless ones start as before: other hosts, SSH addresses made HTTPS, a short name for SSH.
+  ok7() { git config --global "$1" "$2"; run run -- "$tmp/probe"; is "harmless: $1" "$rc" 7; git config --global --unset "$1"; }
+  ok7 http.https://github.company.example/.extraHeader "A: b"; ok7 http.https://gist.github.com/.extraHeader "A: b"; ok7 credential.https://github.com/forks.helper store
+  ok7 url.x:.insteadOf https://gitlab.com/; ok7 url.https://github.com/.insteadOf git@github.com:; ok7 url.git@github.com:.insteadOf gh:; ok7 http.https://gitlab.com/.extraHeader "A: b"
+  cp "$HOME/.gitconfig" "$tmp/gc" 2>/dev/null; echo '[broken' >> "$HOME/.gitconfig"; run run -- "$tmp/probe"; t "settings git can't read" 1 "can't read its settings"; if [ -f "$tmp/gc" ]; then mv "$tmp/gc" "$HOME/.gitconfig"; else rm "$HOME/.gitconfig"; fi
+  GIT_CONFIG_COUNT=x run run -- "$tmp/probe"; t "a malformed GIT_CONFIG_COUNT" 1 "can't read its settings"
   printf '#!/bin/bash\nunset GIT_CONFIG_COUNT; exec "%s" "$@"\n' "$realgit" > "$tmp/old/git"; chmod +x "$tmp/old/git"; PATH="$tmp/old:$PATH" run run -- "$tmp/probe"; t "git older than 2.31" 1 "needs git 2.31"
   hold; "$realgit" init -q "$tmp/clone"; "$realgit" -C "$tmp/clone" config url.git@github.com:.insteadOf https://github.com/
-  out=$(cd "$tmp/clone" && GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; t "whoami in a clone that rewrites" 1 "past the identity here"; release
+  out=$(cd "$tmp/clone" && GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; t "whoami in a clone that rewrites" 1 "past the identity here"
+  "$realgit" -C "$tmp/clone" config --unset url.git@github.com:.insteadOf; "$realgit" -C "$tmp/clone" remote add f https://github.com/forks/r1
+  w() { out=$(cd "$tmp/clone" && GIT_CONFIG=$tmp/none GH_CONFIG_DIR="$dir/gh" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); rc=$?; }
+  w; is "whoami in a good clone" "$rc" 0; "$realgit" -C "$tmp/clone" config remote.f.pushurl https://me:s3cret@GitHub.com/forks/r1; w; t "whoami with a login in a remote" 1 "a login in its address"; hasnt "it names no login" "$out" s3cret; release
   run run -- no-such-command; t "no such command" 1 "no command"
   # Old folders: one that ended more than a day ago goes, a running or fresh one stays.
   local r="$tmp/state/pr-workflow/identity"; mkdir -p "$r/s.oldold" "$r/s.runrun" "$r/s.newnew"; echo 999999 > "$r/s.oldold/pid"; echo $$ > "$r/s.runrun/pid"; echo 999999 > "$r/s.newnew/pid"; touch -t 202601010000 "$r/s.oldold" "$r/s.runrun"
@@ -257,6 +270,14 @@ broken() {
   till 30 over "$a"; is "$1: the file keeps the old token" "$(now_tok)" "$a"; gh_works && no "$1: gh works with an ended token" || ok
   echo 3600 > "$GH/life"; $3; till 20 gh_works && ok || no "$1: didn't recover"
   finish "$1"
+}
+# The push App's new token reaches gh's file but not git's: it stays good, since one file holds it, until a retry works.
+part_store() {
+  reset; echo 30 > "$GH/life"; hold; pu() { grep -c '^pu ' "$GH/minted"; }; two() { [ "$(pu)" -ge 3 ]; }
+  : > "$GH/nostore"; till 40 two && ok || no "no renewal"; sleep 1
+  grep -q ghs_pu_ "$GH/revoked" && no "a token that gh's file may hold was revoked" || ok
+  rm "$GH/nostore"; same() { [ "$(cat "$dir/push.token")" = "$(sed -n 's/^    oauth_token: //p' "$dir/push/hosts.yml")" ]; }; till 10 same && ok || no "the retry didn't store it"
+  finish store
 }
 part_offline() { up() { rm "$GH/offline"; }; down() { : > "$GH/offline"; }; broken "no network" down up; }
 part_cut() { up() { rm "$GH/cut"; }; down() { : > "$GH/cut"; }; broken "a cut-off answer" down up; }
@@ -293,7 +314,7 @@ part_checkout() {
   "$realgit" init -q -b main "$tmp/src" && "$realgit" -C "$tmp/src" -c user.name=x -c user.email=x@x commit -q --allow-empty -m 1
   mkdir -p "$g/o" "$g/forks"; "$realgit" clone -q --bare "$tmp/src" "$g/o/r1"; "$realgit" clone -q --bare "$tmp/src" "$g/forks/r1"
   "$realgit" -C "$g/forks/r1" branch gh-1; "$realgit" -C "$g/o/r1" branch gh-2
-  out=$(umask 022; "$BASH" "$pi" checkout O/r1 "$c 1" --branch gh-1 2>&1); rc=$?; t "checkout" 0 "o/r1, branch gh-1 from forks/r1; pushes go to forks/r1"; clean checkout; is "its token" "$(live)" 0
+  out=$(umask 022; "$BASH" "$pi" checkout O/r1 "$c 1" --branch gh-1 2>&1); rc=$?; t "checkout" 0 "o/r1, branch gh-1 from forks/r1; pushes go to forks/r1"; clean checkout; is "one line and no error" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 1; is "its token" "$(live)" 0
   is "origin" "$(git -C "$c 1" remote get-url origin)" "https://github.com/o/r1"; hasnt "pushing to origin is off" "$(git -C "$c 1" remote get-url --push origin)" github
   is "a push goes to the fork" "$(git -C "$c 1" config remote.pushDefault) $(git -C "$c 1" remote get-url --push fork)" "fork https://github.com/forks/r1"
   is "the commits' author" "$(git -C "$c 1" var GIT_AUTHOR_IDENT | sed 's/> .*/>/')" 'au-app[bot] <99+au-app[bot]@users.noreply.github.com>'
@@ -305,6 +326,7 @@ part_checkout() {
   run checkout o/r1 "$c 3"; t "an existing folder" 1 "exists already"; [ -d "$c 3/.git" ] && ok || no "the existing folder is gone"
   # Someone else makes the folder while GitHub is asked: it isn't deleted.
   echo "$c 5" > "$GH/race"; run checkout o/r1 "$c 5"; t "a folder that appears meanwhile" 1 "can't create"; [ -e "$c 5/theirs" ] && ok || no "deleted a folder it didn't make"; rm "$GH/race"
+  : > "$GH/tokens"; run checkout o/r1 "$tmp/no such/co"; t "no folder to make it in" 1 "no folder $tmp/no such"; [ ! -s "$GH/tokens" ] && ok || no "a token was made first"
   run checkout o/zz "$c 4"; t "another repo" 1 "isn't one of"; run checkout o/r1 "$c 4" --branch -x; t "a bad branch" 1 "bad branch"
   git config --global url.git@github.com:.pushInsteadOf https://github.com/; run checkout o/r1 "$c 4"; t "pushes rewritten to SSH" 1 "rewrites https://github.com"; [ ! -e "$c 4" ] && ok || no "left its folder"
   git config --global --remove-section url.git@github.com:; is "tokens" "$(live)" 0; clean "checkout, all of it"
@@ -351,7 +373,7 @@ EOS
 if [ -n "${PART:-}" ]; then "part_$PART"; echo "$pass $fail"; exit 0; fi
 trap - EXIT; rm -rf "$tmp"
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-parts="settings check run renew offline cut sleep git whoami checkout session"
+parts="settings check run renew store offline cut sleep git whoami checkout session"
 for p in $parts; do PART=$p "$BASH" "$0" > "$out/$p" 2>&1 & done; wait
 for p in $parts; do
   sed '$d' "$out/$p" | sed "s/^/[$p] /"; read -r a b <<< "$(tail -n 1 "$out/$p")"
