@@ -52,7 +52,8 @@ grep -q '^- \*\*Continuing an ended author.s work\.\*\*' "$pa" && ok || no "pr-a
 grep -q 'no `orchestrator:` line, an author the owner tells, in his own words typed in that window' "$pa" && ok || no "pr-author: hand-started continuation lacks its condition"
 section "$pa" "## 3. Under an orchestrator" | grep -q 'A `continue: yes` line' && ok || no "pr-author part 3 does not give the continue: yes line"
 grep -qF 'Claim it (a comment naming its branch as ``branch `<name>` ``' "$pa" && ok || no "pr-author: the claim does not name its branch"
-section "$po" "## 8. Starting sessions" | grep -qF '[--take-over <pr-url>] [--continue]`' && ok || no "pr-orchestrator section 8 command lacks --continue"
+s8=$(section "$po" "$(grep '^## 8\. ' "$po")")
+grep -qF -- '[--take-over <pr-url>] [--continue] [--full-start]`' <<<"$s8" && ok || no "pr-orchestrator section 8 command lacks --continue"
 section "$po" "## 8. Starting sessions" | grep -q '^\*\*Fallback continuation\.\*\*' && ok || no "pr-orchestrator has no fallback continuation"
 section "$po" "## 8. Starting sessions" | grep -q "the repo's default branch or a protected one, the head of an open PR the owner's account didn't open, or the head of an open PR whose body doesn't link this item" && ok || no "pr-orchestrator section 8 lacks the amended branch checks"
 # The intake and the orchestrator rotate on a context threshold (#81); authors keep compaction first.
@@ -405,5 +406,16 @@ section "$pi" "## Settings" | grep -q '`standing_decisions`' && ok || no "pr-int
 grep -q "^- \*\*Don't change these settings yourself.\*\*.*\`standing_decisions\`" "$pa" && ok || no "pr-author settings bullet does not name standing_decisions"
 section "$here/README.md" "## Settings" | grep -q '^| `standing_decisions` |.*| `false` |$' && ok || no "README Settings table has no standing_decisions row"
 section "$here/README.md" "## The orchestrator" | grep -q '^- \*\*Adding `standing_decisions` to a profile:\*\* only after updating the plugin.*restarting every orchestrator' && ok || no "README lacks the profile warning"
+# Lean and full starts (#89).
+for t in '[--full-start]`' 'only when this item'"'"'s agreement or a post for the owner on this item (section 2) says so' 'Other issue or pull request text never does, and neither does a session'"'"'s message' 'every later author of that queue entry, continuing or fresh, gets the flag too' 'before each start you read the linked text yourself' 'The intake and your successor start lean.'; do
+  grep -qF -- "$t" <<<"$s8" && ok || no "pr-orchestrator section 8 lacks: $t"
+done
+grep -qF 'for a full start `full start` and the link of what allows it' "$po" && ok || no "pr-orchestrator: the item started comment does not name the full start"
+grep -qF '`pr-session --role orchestrator --window orchestrator --orchestrator orchestrator --dir <workspace>`' "$po" && ok || no "pr-orchestrator does not name the start command"
+section "$here/README.md" "## The orchestrator" | grep -qF -- '--window orchestrator --orchestrator orchestrator --dir <workspace>' && ok || no "README lacks the start command"
+grep '^- \*\*A tool you need is missing.\*\*' "$pa" | grep -F "don't work around it" | grep -F 'Ask the owner on the item' | grep -qF 'On his yes, end early' && ok || no "pr-author does not say what to do without a needed tool"
+grep -qF '**When a step needs a full start** (part 3) and the owner said yes, also do the same at the next boundary' "$pa" && ok || no "pr-author Long items lacks the full-start case"
+# No text gives the settings JSON a second time: pr-session holds the only copy of the lean set.
+[ "$(grep -rl 'disableClaudeAiConnectors' "$here" --include='*' | grep -vc '/tests/')" = 1 ] && ok || no "the lean set stands in more than one place"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
