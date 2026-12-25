@@ -116,9 +116,11 @@ repo_of() {
 # unpushed DIR: the number of commits the upstream lacks, "none" with no upstream, or nothing when it can't be read. In a
 # clone that pushes to another remote (an author's, to the fork), it is the branch there that counts.
 unpushed() {
-  local up='@{u}'
+  local up='@{u}' to from
   git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  [ -z "$(git -C "$1" config remote.pushDefault 2>/dev/null)" ] || up='@{push}'
+  to=$(git -C "$1" config remote.pushDefault 2>/dev/null) || to=""
+  from=$(git -C "$1" config "branch.$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null).remote" 2>/dev/null) || from=origin
+  [ -z "$to" ] || [ "$to" = "$from" ] || up='@{push}'
   if git -C "$1" rev-parse --verify -q "$up" >/dev/null 2>&1; then git -C "$1" rev-list --count "$up..HEAD" 2>/dev/null
   else echo none; fi
 }

@@ -457,7 +457,7 @@ trust() { # editedAt editor-json deletions-json [by] [kind]
   echo '{"id":30,"html_url":"'$U'/pull/5#discussion_r30","pull_request_url":"x/pulls/5","pull_request_review_id":20,"body":"yes","created_at":"2026-11-30T10:00:00Z","node_id":"RC_30","user":{"login":"'"$by"'"}}' > "$FIX/repos_o_r_pulls_comments_30.json"
   page "$1" "$2" "$3" false > "$FIX/trust.json"
 }
-page() { jq -nc --arg e "$1" --argjson ed "$2" --argjson d "$3" --argjson m "$4" '{data:{node:{__typename:"IssueComment",lastEditedAt:(if $e == "" then null else $e end),editor:$ed},repository:{issueOrPullRequest:{timelineItems:{pageInfo:{hasNextPage:$m,endCursor:"x"},nodes:$d}}}}}'; }
+page() { jq -nc --arg e "$1" --argjson ed "$2" --argjson d "$3" --argjson m "$4" '{data:{node:{__typename:"IssueComment",body:"yes, as\r\nproposed \u202eX",lastEditedAt:(if $e == "" then null else $e end),editor:$ed},repository:{issueOrPullRequest:{timelineItems:{pageInfo:{hasNextPage:$m,endCursor:"x"},nodes:$d}}}}}'; }
 del() { jq -nc --arg at "$1" --argjson a "$2" '[{createdAt: $at, actor: $a, deletedCommentAuthor: {login: "owner"}}]'; }
 ow='{"login":"owner","__typename":"User"}'; ap='{"login":"au-app","__typename":"Bot"}'
 tr_() { out=$("$BASH" "$op" trusted o/r 5 "${@:-comment:10}" "${who[@]}" 2>&1); rc=$?; }
@@ -479,6 +479,9 @@ trust "" null '[]'; page "" null '[]' true > "$FIX/trust.json"; tr_; check "trus
 for x in '{"errors":[1]}' '{"data":{"node":null}}' '{}' ''; do trust "" null '[]'; echo "$x" > "$FIX/trust.json"; tr_; check "trusted: an odd answer $x" 1 $rc "$out" "can't read its edits"; done
 trust "" null '[]'; jq '.data.repository.issueOrPullRequest.timelineItems.nodes = [null]' "$FIX/trust.json" > "$FIX/x"; mv "$FIX/x" "$FIX/trust.json"; tr_; check "trusted: a deletion that can't be read" 1 $rc "$out" "can't read its edits"
 trust "" null '[]'; rm "$FIX/trust.json"; tr_; check "trusted: no answer" 1 $rc "$out" "can't read its edits"
+trust "" null '[]'; tr_; check "trusted: prints the text it checked" 0 $rc "$out" "$(printf '| yes, as\n| proposed \357\277\275X')"
+trust 2026-11-30T12:00:00Z "$ap" '[]'; tr_; check "trusted: but no text that failed" 0 0 "$(grep -c '^| ' <<< "$out")" "0"
+trust "" null '[]'; jq 'del(.data.node.body)' "$FIX/trust.json" > "$FIX/x"; mv "$FIX/x" "$FIX/trust.json"; tr_; check "trusted: no text" 1 $rc "$out" "can't read its edits"
 trust "" null '[]'; tr_ body; check "trusted: not the body" 1 $rc "$out" "not the item's body"
 trust "" null '[]'; out=$("$BASH" "$op" trusted o/r 5 10 2>&1); check "trusted: without the options, the account gh works as" 0 $? "$out" "trusted: "
 trust "" null '[]'; out=$("$BASH" "$op" trusted o/r 6 10 2>&1); check "trusted: another item's comment" 1 $? "$out" "is on #5, not on #6"

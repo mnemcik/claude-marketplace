@@ -97,6 +97,12 @@ reset; runs runs 1 completed success push forks/r; run check o/r 5; t "only anot
 reset; runs runs 1 completed success pull_request outsider/r; run check o/r 5; t "only somebody else's" 2 "has no run yet"
 reset; runs runs 1 $W; run check o/r 5; approved "check starts nothing" ""
 
+for c in approve check; do
+  reset; runs runs 1 completed success pull_request forks/r 2 $W; jq '.workflow_runs[1].head_repository = null' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a run that names no repository" 1 "can't list the runs"
+  reset; runs runs 1 completed success pull_request forks/r; jq '.total_count = 5' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a list that isn't complete" 1 "can't list the runs"
+done
+reset; runs runs 1 completed success pull_request forks/r; runs more 2 $W; jq '.total_count = 2' "$FIX/runs" > "$FIX/x"; jq '.total_count = 2' "$FIX/more" >> "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run check o/r 5; t "a run on the second page" 2 "run 2 (CI) waits"
+
 # A conflict: GitHub starts nothing. Runs from before it still count.
 for c in approve check; do reset; pr pr '.mergeable = false'; run $c o/r 5; t "$c: a conflict" 3 "has a conflict with its base"; done
 reset; pr pr '.mergeable = false'; runs runs 1 $W; run approve o/r 5; t "a conflict with a run waiting" 0 "ok: 1 runs"
@@ -112,7 +118,7 @@ reset; rm "$FIX/wf/ci.yml"; none "an empty folder"
 reset; wf ci.yml 'on:\n  push:\njobs:\n  a:\n    if: github.event_name == '"'"'pull_request'"'"'\n'; none "named in a job only"
 reset; wf ci.yml '# pull_request\non: push # not pull_request\njobs: 1\n'; none "named in a comment only"
 reset; wf ci.yml 'on:\n  pull_request_target:\n  pull_request_review:\njobs: 1\n'; none "other events with that beginning"
-for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'name: no trigger found\n'; do
+for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: *all\n' 'on:\n  - *one\n' 'name: no trigger found\n'; do
   reset; wf ci.yml "$x"; run check o/r 5; t "a trigger: $x" 2 "has no run yet"; done
 reset; wf a.yml 'on: push\n'; wf b.yaml 'on: pull_request\n'; run check o/r 5; t "in the second file" 2 "has no run yet"
 reset; wf notes.md 'on: pull_request\n'; rm "$FIX/wf/ci.yml"; none "not a workflow file"

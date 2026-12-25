@@ -81,10 +81,13 @@ read_pr() {
   [ "$conflict" != false ] || [[ $merge =~ ^[0-9a-f]{40}$ ]] || die "can't read the test merge of $repo#$num"
 }
 # read_runs: the runs on that head that come from the fork, into runs: [{id, event, name, waits, open}]. The same commit
-# can be on somebody else's pull request too: its runs name another repository.
+# can be on somebody else's pull request too: its runs name another repository. A list that isn't complete, or a run that
+# names none, is a failed read, never a run less.
 read_runs() {
   runs=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&per_page=100" | jq -sce --arg f "$fork" --arg h "$head" '
-    if length > 0 and all(.[]; (.workflow_runs | type) == "array" and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string"))
+    if length > 0 and all(.[]; (.total_count | type) == "number" and (.workflow_runs | type) == "array"
+        and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string" and (.head_repository.full_name | type) == "string"))
+      and ([.[].workflow_runs[].id] | unique | length) >= .[-1].total_count
     then [.[].workflow_runs[] | select(.head_sha == $h and ((.head_repository.full_name // "") | ascii_downcase) == $f)
       | {id, event, name: ((.name // "") | tostring | gsub("[^A-Za-z0-9 ._/-]"; "?") | .[:60]),
          waits: (.status == "action_required" or .conclusion == "action_required"), open: (.status != "completed")}] | unique_by(.id)
@@ -110,7 +113,8 @@ has_workflow() {
     on=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/^#.*//; s/[[:space:]]#.*//' \
       | awk '/^["\047]?(on|true)["\047]?[[:space:]]*:/ {on = 1; print; next} on && /^[^[:space:]-]/ {exit} on')
     [ -n "$on" ] || return 0
-    grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)' <<< "$on" && return 0
+    # A YAML alias (*name) stands for text from elsewhere in the file: it counts as having one.
+    grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|(^|[[:space:],[{])\*[A-Za-z0-9_]' <<< "$on" && return 0
   done <<< "$files"
   return 1
 }

@@ -48,7 +48,8 @@
 #
 # `trusted` says whether a comment by the owner's account (--owner, else the authenticated one) still counts as the
 # owner's word. ID is a SHOWN other than `body`. It fails (exit 2, naming the reason) when another account wrote it or
-# edited it last, or deleted a comment on the item in or after its second.
+# edited it last, or deleted a comment on the item in or after its second. When it passes it prints the comment's text as
+# it was checked, each line after "| ": act on that text, not on one read at another time.
 #
 # Exit codes: 0 posted (or checked, with --dry-run) / shown / trusted; 1 usage or API error; 2 refused / not trusted.
 
@@ -154,20 +155,20 @@ take_who() {
   done
   who_check "$a" "$o"
 }
-# trust_facts NODE_ID: who edited it last and when, and every deletion of a comment on the item, as one JSON object.
+# trust_facts NODE_ID: its text, who edited it last and when, and every deletion of a comment on the item, as one JSON object.
 trust_facts() {
   # shellcheck disable=SC2016
-  local e='lastEditedAt editor{login __typename}' d='(first:100,after:$endCursor,itemTypes:[COMMENT_DELETED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CommentDeletedEvent{createdAt actor{login __typename} deletedCommentAuthor{login}}}}' q
+  local e='body lastEditedAt editor{login __typename}' d='(first:100,after:$endCursor,itemTypes:[COMMENT_DELETED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CommentDeletedEvent{createdAt actor{login __typename} deletedCommentAuthor{login}}}}' q
   # shellcheck disable=SC2016
   q='query($id:ID!,$o:String!,$r:String!,$n:Int!,$endCursor:String){node(id:$id){__typename ... on IssueComment{'"$e"'} ... on PullRequestReview{'"$e"'} ... on PullRequestReviewComment{'"$e"'}} repository(owner:$o,name:$r){issueOrPullRequest(number:$n){... on Issue{timelineItems'"$d"'} ... on PullRequest{timelineItems'"$d"'}}}}'
   gh api graphql --paginate -f query="$q" -f id="$1" -f o="${repo%%/*}" -f r="${repo#*/}" -F n="$num" | jq -sce '
     def who: . == null or (type == "object" and (.login | type) == "string");
-    if length > 0 and all(.[]; (has("errors") | not) and (.data.node | type) == "object" and (.data.node | has("lastEditedAt") and has("editor")) and (.data.node.editor | who)
+    if length > 0 and all(.[]; (has("errors") | not) and (.data.node | type) == "object" and (.data.node.body | type) == "string" and (.data.node | has("lastEditedAt") and has("editor")) and (.data.node.editor | who)
         and (.data.node.lastEditedAt == null or (.data.node.lastEditedAt | type) == "string")
         and (.data.repository.issueOrPullRequest.timelineItems | (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean"
           and all(.nodes[]; (.createdAt | type) == "string" and has("actor") and (.actor | who) and (.deletedCommentAuthor | who))))
       and (.[-1].data.repository.issueOrPullRequest.timelineItems.pageInfo.hasNextPage | not)
-    then {edited: .[-1].data.node.lastEditedAt, editor: .[-1].data.node.editor, deleted: [.[].data.repository.issueOrPullRequest.timelineItems.nodes[]]} else error("shape") end' 2>/dev/null
+    then {body: .[-1].data.node.body, edited: .[-1].data.node.lastEditedAt, editor: .[-1].data.node.editor, deleted: [.[].data.repository.issueOrPullRequest.timelineItems.nodes[]]} else error("shape") end' 2>/dev/null
 }
 # Links in a text to comments, reviews and review comments on this item: "TAG URL" lines, TAG c<id>, r<id> or rc<id>.
 linked_links() { # $1 = text
@@ -309,7 +310,8 @@ case "$cmd" in
       || die "can't compare its edits and the deleted comments"
     surl=$(printf '%s' "$shown" | jq -r .html_url)
     if [ -n "$causes" ]; then echo "NOT TRUSTED: $surl"; printf '%s\n' "$causes" | sed 's/^/  - /'; exit 2; fi
-    echo "trusted: $surl"
+    # The text comes from the same answer as its last editor, so what is acted on is what was checked.
+    echo "trusted: $surl"; printf '%s' "$facts" | quoted_body
     ;;
   post)
     take_who "$@"; set -- ${args[@]+"${args[@]}"}
