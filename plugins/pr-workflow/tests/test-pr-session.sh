@@ -44,7 +44,7 @@ run() { "$BASH" "$ps" --state-dir "$st" "$@" 2>&1; }
 # Each start writes into a folder of its own (#33); find it from the start's own output:
 # pm OUTPUT gives the prompt a manual-mode start printed; pl the launcher of the last
 # full-mode start (from the tmux stub's log); none() counts the folders for a window.
-pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))"$/\1/p' | tail -1; }
+pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))")\{0,1\}$/\1/p' | tail -1; }
 pl() { sed -n 's/.* bash \(.*launcher\.sh\)$/\1/p' "$LOG" | tail -1; }
 plp() { printf '%s/prompt.md' "$(dirname "$(pl)")"; }
 none() { ls -d "$st/prompts/$1".* 2>/dev/null | wc -l | tr -d ' '; }
@@ -371,7 +371,7 @@ export TMUX=fake; : > "$LOG"
 out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
 check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
 launch a-w1; s=$(setting "$tmp/args-a-w1")
-check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {standing_decisions:false, context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", profile:"a"}')"
+check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {standing_decisions:false, context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", author_login:"", author_app_client_id:"", author_app_key_file:"", push_app_client_id:"", push_app_key_file:"", fork_owner:"", owner_login:"", profile:"a"}')"
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
@@ -590,7 +590,7 @@ rm -f "${P:?}/e.json"
 # [8] an inherited profile.
 out=$(PR_WORKFLOW_PROFILE=a pa --profile b "${pid[@]}" --window b-x --orchestrator b-o); check "[8] another profile refused" 1 $? "$out" "this session runs profile a"
 out=$(PR_WORKFLOW_PROFILE=a run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[8] no profile refused" 1 $? "$out" "start children with --profile a"
-mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
+mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"; cp -R "$here/lib" "$tmp/cache/mk/pr-workflow/0.13.0/"
 cps() { "$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" "$@" 2>&1; }
 out=$(PR_WORKFLOW_PROFILE=a cps --profile a --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
 out=$(PR_WORKFLOW_PROFILE=a pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[8] a profiled session outside the plugin cache" 1 $? "$out" "plugin cache only"
@@ -632,6 +632,7 @@ launch intake-n
 same_settings "$tmp/args-intake-n" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
 check "[11] no variable in the launcher" 0 0 "$(grep -c PR_WORKFLOW_PROFILE "$(pl)")" "0"
 unset TMUX PR_SESSION_CLAUDE
+rm "$CLAUDE_CONFIG_DIR/settings.json"   # an author isn't started on settings that can't be read (test-pr-identity.sh)
 
 # Pane close-out (#65).
 nw() { ls -d "$watches"/w.* 2>/dev/null | wc -l | tr -d ' '; }

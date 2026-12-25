@@ -33,7 +33,8 @@
 #
 # --profile NAME runs the session on the profile ${XDG_CONFIG_HOME:-$HOME/.config}/
 # pr-workflow/profiles/NAME.json (the seven option values, optionally
-# standing_decisions, context_budget_tokens, end_check and the gate App's two options) instead of the user-scope
+# standing_decisions, context_budget_tokens, end_check, the gate App's two options and
+# the author identity's seven) instead of the user-scope
 # options: they go into the settings as pluginConfigs for the plugin (its id derived
 # from this script's cache path, or --plugin-id), the session's environment gets
 # PR_WORKFLOW_PROFILE=NAME, the first message a "profile: NAME" line, and --window and
@@ -53,6 +54,11 @@
 # its new pane. On exit 0 or 5 the watch is superseded-checked and started under the tmux
 # server (bin/pr-pane-close); a failed start discards it. Old watches are pruned.
 #
+# Author identity (#456 in mnemcik/consigliere): with its seven settings filled in, in the
+# profile or else in the user settings, an author runs under `pr-identity run`, signed in to
+# GitHub as the author App. `pr-identity check` runs first and refuses the start if it fails;
+# settings that can't be read, or only some of the seven, refuse an author too. Empty: as before.
+#
 # Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
 # 2 manual mode (command printed); 5 the session stopped at a trust prompt, the start
 # folder's or an added folder's (the owner answers it in that window); 6 the window
@@ -67,6 +73,15 @@ profile="" plugin_id=""
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
+# Started through a link, the plugin's other files are next to the file it leads to.
+self=$0; case "$self" in */*) ;; *) self=./$self ;; esac
+while [ -L "$self" ]; do
+  to=$(readlink "$self") && [ -n "$to" ] || die "can't follow the link $self"
+  case "$to" in /*) self=$to ;; *) self=${self%/*}/$to ;; esac
+done
+here=${self%/*}
+# shellcheck source=../lib/identity-settings.sh
+. "$here/../lib/identity-settings.sh" || die "can't read the plugin's lib/identity-settings.sh"
 # A value starting with -- is the next flag, not a value (--branch --continue).
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
@@ -221,7 +236,7 @@ fi
 # The plugin id from the cache layout …/<marketplace>/pr-workflow/<version>/bin/pr-session.
 derive_plugin_id() {
   local b v p m
-  b=$(cd -P "$(dirname "$0")" 2>/dev/null && pwd) || return 1
+  b=$(cd -P "$here" 2>/dev/null && pwd) || return 1
   [ "$(basename "$b")" = bin ] || return 1
   v=$(dirname "$b"); p=$(dirname "$v")
   [ "$(basename "$p")" = pr-workflow ] || return 1
@@ -233,7 +248,7 @@ derive_plugin_id() {
 # Checks a profile's values (or the user scope's repo values, $2 = user) with jq and
 # prints them normalised: "<intake repos, lower case, comma-separated>\t<resolved tracker>".
 # shellcheck disable=SC2016
-check_values='
+check_values="$ID_JQ"'
   def keys7: ["author_repos","intake_repos","gate_status","standing_merge","standing_triage","bot_logins","tracker_repo"];
   def strs: ["author_repos","intake_repos","gate_status","bot_logins","tracker_repo"];
   def gate_app: ["gate_app_client_id","gate_app_key_file"];
@@ -248,13 +263,14 @@ check_values='
           (["author_repos","intake_repos","tracker_repo"][] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string")
         else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
-          (keys[] as $k | select((keys7 + ["standing_decisions","context_budget_tokens","end_check"] + gate_app | index($k)) == null) | "unknown key \($k)"),
+          (keys[] as $k | select((keys7 + ["standing_decisions","context_budget_tokens","end_check"] + gate_app + id_keys | index($k)) == null) | "unknown key \($k)"),
           (select(has("end_check")) | .end_check | select(type != "string" or test("[[:cntrl:]\u2028\u2029]")) | "end_check must be a string without control characters"),
           (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number from 100000 to below 1e12"),
           (gate_app[] as $k | select(has($k)) | .[$k] | select(type != "string" or test("[[:cntrl:]\u2028\u2029\u0027]")) | "\($k) must be a string without control characters or a single quote"),
           (select((.gate_app_client_id | type) == "string" and (.gate_app_client_id | test("^[A-Za-z0-9._-]*$") | not)) | "gate_app_client_id may hold only letters, digits and . _ -"),
           (select((.gate_app_key_file | type) == "string" and .gate_app_key_file != "" and (.gate_app_key_file | startswith("/") | not)) | "gate_app_key_file must be an absolute path"),
           (select(((.gate_app_client_id // "") == "") != ((.gate_app_key_file // "") == "")) | "gate_app_client_id and gate_app_key_file go together: only one has a value"),
+          identity_errors,
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
           (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character"),
@@ -396,7 +412,7 @@ if [ "$profiled" = 1 ]; then
     done
   done
   if [ -n "$profile" ]; then
-    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, standing_decisions: (.standing_decisions // false), context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // ""), gate_app_client_id: (.gate_app_client_id // ""), gate_app_key_file: (.gate_app_key_file // "")} + {profile: $p}') \
+    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, standing_decisions: (.standing_decisions // false), context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // ""), gate_app_client_id: (.gate_app_client_id // ""), gate_app_key_file: (.gate_app_key_file // ""), author_login: (.author_login // ""), author_app_client_id: (.author_app_client_id // ""), author_app_key_file: (.author_app_key_file // ""), push_app_client_id: (.push_app_client_id // ""), push_app_key_file: (.push_app_key_file // ""), fork_owner: (.fork_owner // ""), owner_login: (.owner_login // "")} + {profile: $p}') \
       || die "can't read profile $profile"
   fi
 fi
@@ -409,11 +425,25 @@ if [ "$manual" = 0 ]; then
   fi
 fi
 
+# The author identity: read where the session itself will read it, and checked with GitHub.
+identity=0 pi="$(cd -P "$here" && pwd)/pr-identity"
+if [ "$role" = author ]; then
+  identity_load "$profile"
+  case $? in
+    0) identity=1 ;;
+    2) ;;
+    *) die "can't tell whether the author identity is configured: $ID_ERROR" ;;
+  esac
+  if [ "$identity" = 1 ]; then
+    PR_WORKFLOW_PROFILE=$profile bash "$pi" check >&2 || die "the author identity's check failed, so no author is started (README, pr-identity)"
+  fi
+fi
+
 # Every check is done; from here on files are written.
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
 
 # Pane close-out (#65): a watch made below is removed again unless the start succeeds.
-pc="$(cd -P "$(dirname "$0")" && pwd)/pr-pane-close"
+pc="$(cd -P "$here" && pwd)/pr-pane-close"
 watch="" keep=0
 trap '[ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1' EXIT
 # claude_pid: the first ancestor of this script whose command's basename is claude.
@@ -493,12 +523,29 @@ prompt="$run_dir/prompt.md"
   if [ -n "$watch" ]; then echo "predecessor-watch: $watch"; fi
 } > "$prompt" || die "can't write $prompt"
 
-args=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
+args=()
+[ "$identity" = 1 ] && args=(bash "$pi" run --)
+args+=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
 [ "$full" = 0 ] && args+=(--no-chrome)
-envp=""; [ -n "$profile" ] && envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") "
+envp="" envl="" endp=""
+if [ "$role" = author ]; then
+  # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
+  # this one's, so what decides which settings are read is written down, set or unset.
+  unsets="" sets=""
+  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE; do
+    case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=${!k:-}; case "$v" in ''|/*) ;; *) v="$PWD/$v" ;; esac ;; esac
+    if [ -n "$v" ]; then
+      v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
+    else unsets="$unsets $k"; envl="${envl}unset $k"$'\n'; fi
+  done
+  # In a subshell and without `env`, so that the owner's shell keeps its variables and an alias for claude still works.
+  if [ -n "$unsets" ]; then envp="(unset$unsets && $sets" endp=")"; else envp=$sets; fi
+elif [ -n "$profile" ]; then
+  envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
+fi
 
 if [ "$manual" = 1 ]; then
-  printf 'cd %q && %s%s -- "$(cat %q)"\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
+  printf 'cd %q && %s%s -- "$(cat %q)"%s\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
   exit 2
 fi
 
@@ -506,7 +553,7 @@ launcher="$run_dir/launcher.sh"
 {
   echo '#!/bin/bash'
   # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
-  if [ -n "$profile" ]; then printf 'export PR_WORKFLOW_PROFILE=%q\n' "$profile"; fi
+  printf '%s' "$envl"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
@@ -533,7 +580,7 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start (is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
