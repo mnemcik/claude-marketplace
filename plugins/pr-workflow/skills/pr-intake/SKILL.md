@@ -371,9 +371,15 @@ Posts an author made under the owner's account, before the identity was switched
 
 - **A tampered overturn** holds the item's PRs until the owner has confirmed. The App could also delete one, or rewrite its first line, and then no overturn is left to check. So each time these rules have you read the issue's overturns (at a wake for the PR, before the gate, before the approval, before the merge), also:
   - in that same read, take every comment by the owner's account that was edited (`lastEditedAt`) and whose `editor` is another account, or none, as tampered with, whatever it says now;
-  - **after that read**, not before it, run `trusted` on the agreement comment again: it fails when another account deleted a comment on its issue since. Where you read the overturns of two issues (a follow-up issue's), run it on each: on the overturn that is the agreement, and on the newest comment by the owner's account on the other issue, if there is one.
+  - **after that read**, not before it, list who deleted a comment of the owner's, on every issue whose overturns you read:
 
-  Either one holds the item's PRs, as a failed comparison does, and you ask the owner once, on the issue, to confirm. **An overturn that is gone stops counting only when the owner deleted it.** Once he has answered, his new comment is what you run `trusted` on, and it settles what happened before it: an edit or a deletion after his answer is a new question.
+    ```bash
+    gh api graphql --paginate -f o=<owner> -f r=<repo> -F n=<issue> -f query='query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){issue(number:$n){timelineItems(first:100,after:$endCursor,itemTypes:[COMMENT_DELETED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CommentDeletedEvent{createdAt actor{login __typename} deletedCommentAuthor{login}}}}}}}'
+    ```
+
+    Each entry counts whose `deletedCommentAuthor` is the owner's account, or null, and whose `actor` isn't the owner's account (null, or `__typename` `Bot`, is somebody else).
+
+  Any such edit or deletion, or a read that fails, holds the item's PRs, as a failed comparison does. Ask the owner once, on the issue, to say what holds now, and list each edit and deletion in the question with its time and account: **his answer settles only those**, and any other one is a new question. **An overturn that is gone stops counting only when the owner deleted it.**
 - **Work begun before the switch** goes on as it was; an item whose branch was in the repo can go on from a copy in the fork, with a new pull request that links the old one, which its author closes.
 
 ## A silent author
