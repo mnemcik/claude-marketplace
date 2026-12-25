@@ -84,7 +84,11 @@ read_pr() {
 # can be on somebody else's pull request too: its runs name another repository. A list that isn't complete, or a run that
 # names none, is a failed read, never a run less.
 read_runs() {
-  runs=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&per_page=100" | jq -sce --arg f "$fork" --arg h "$head" '
+  local all nameless
+  all=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$head&per_page=100") || die "can't list the runs on ${head:0:7}"
+  nameless=$(printf '%s' "$all" | jq -r '.workflow_runs[]? | select((.head_repository.full_name? | type) != "string") | .id | select(type == "number")' 2>/dev/null | tr '\n' ' ')
+  [ -z "$nameless" ] || die "can't list the runs on ${head:0:7}: GitHub doesn't say which repository these come from: ${nameless% }"
+  runs=$(printf '%s' "$all" | jq -sce --arg f "$fork" --arg h "$head" '
     if length > 0 and all(.[]; (.total_count | type) == "number" and (.workflow_runs | type) == "array"
         and all(.workflow_runs[]; (.id | type) == "number" and (.status | type) == "string" and (.event | type) == "string" and (.head_repository.full_name | type) == "string"))
       and ([.[].workflow_runs[].id] | unique | length) >= .[-1].total_count

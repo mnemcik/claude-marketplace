@@ -98,7 +98,7 @@ reset; runs runs 1 completed success pull_request outsider/r; run check o/r 5; t
 reset; runs runs 1 $W; run check o/r 5; approved "check starts nothing" ""
 
 for c in approve check; do
-  reset; runs runs 1 completed success pull_request forks/r 2 $W; jq '.workflow_runs[1].head_repository = null' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a run that names no repository" 1 "can't list the runs"
+  reset; runs runs 1 completed success pull_request forks/r 2 $W; jq '.workflow_runs[1].head_repository = null' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a run that names no repository" 1 "which repository these come from: 2"
   reset; runs runs 1 completed success pull_request forks/r; jq '.total_count = 5' "$FIX/runs" > "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run $c o/r 5; t "$c: a list that isn't complete" 1 "can't list the runs"
 done
 reset; runs runs 1 completed success pull_request forks/r; runs more 2 $W; jq '.total_count = 2' "$FIX/runs" > "$FIX/x"; jq '.total_count = 2' "$FIX/more" >> "$FIX/x"; mv "$FIX/x" "$FIX/runs"; run check o/r 5; t "a run on the second page" 2 "run 2 (CI) waits"

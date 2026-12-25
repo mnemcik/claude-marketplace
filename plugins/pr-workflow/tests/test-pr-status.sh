@@ -312,6 +312,8 @@ git init -q --bare "$tmp/r.git"; git init -q --bare "$tmp/f.git"; git init -q "$
 g checkout -b b --track origin/main; g commit --allow-empty -m 2
 un() { bash -c '. "$1"; unpushed "$2"' _ "$here/lib/session-state.sh" "$c"; }
 [ "$(un)" = none ] && ok || no "id: a branch the fork doesn't have" "$(un)"; g push fork b; [ "$(un)" = 0 ] && ok || no "id: pushed to the fork" "$(un)"; g commit --allow-empty -m 3; [ "$(un)" = 1 ] && ok || no "id: one commit more" "$(un)"
+for d in simple "" ; do if [ -n "$d" ]; then g config push.default "$d"; else g config --unset push.default; fi; [ "$(un)" = 1 ] && ok || no "id: pushed to the fork, push.default '$d'" "$(un)"; done
+g checkout -b c; [ "$(un)" = none ] && ok || no "id: a branch the fork lacks, git's default" "$(un)"; g checkout b
 g config remote.pushDefault origin; g config push.default simple; [ "$(un)" = 2 ] && ok || no "id: pushes where it fetches, as before" "$(un)"
 g config --unset remote.pushDefault; [ "$(un)" = 2 ] && ok || no "id: no push remote, as before" "$(un)"
 }

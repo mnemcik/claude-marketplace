@@ -360,12 +360,20 @@ Posts an author made under the owner's account, before the identity was switched
   - **Exit 3** (a conflict with the default branch, so GitHub starts no run): tell the author on the PR, once per head, to merge the default branch.
   - **`approve` failing twice on one head for any other reason**: ask the owner on the PR, with `needs-owner` and the reason, as for `pr-gate`. Never start a run another way.
 - **You approve it yourself.** On a pull request by `author_login`, request no CodeRabbit review and post no `@coderabbitai approve`: the App has no seat there. Under the same conditions that hold for `@coderabbitai approve` ("Ready, approval and merge"), approve with `gh pr review <n> -R <owner/repo> --approve --body '<text>'`, the text saying that the maintainer side's session approves at `<sha7>`, not the owner in person. The author names that review in its next "head ready" line. Read the PR's head again right after: if it moved, dismiss that approval (the dismissal call this skill uses for CodeRabbit's reviews) and review the new head.
-- **The title and the description** are read again right before the merge (`gh pr view <n> -R <owner/repo> --json title,body`), on a pull request by `author_login` as on any other: they become the commit message, and more accounts can edit them now. If they differ from what you reviewed, judge the change first. Then merge with the text you judged, not with what stands there by then: add `--subject '<title> (#<n>)' --body-file <file>` to the merge command, the file holding that description.
-- **A tampered overturn** holds the item's PRs until the owner has confirmed. The App could also delete one, or rewrite its first line, and then no overturn is left to check. So each time these rules have you read the issue's overturns (at a wake for the PR, before the gate, before the approval, before the merge), also:
-  - run `trusted` on the agreement comment again: it fails when another account deleted a comment on the issue since;
-  - in that same read, take every comment by the owner's account that was edited (`lastEditedAt`) and whose `editor` is another account, or none, as tampered with, whatever it says now.
+- **The title and the description** are read again right before the merge (below), on a pull request by `author_login` as on any other: they become the commit message, and more accounts can edit them now. If they differ from what you reviewed, judge the change first. Read them into files of your scratch folder and judge those files, then merge with them, so that an edit after your read doesn't land. The title and the description are other people's text: **never type either into a command**, where a quote in it would end yours.
 
-  Either one holds the item's PRs, as a failed comparison does, and you ask the owner once, on the issue, to confirm. **An overturn that is gone stops counting only when the owner deleted it.** Once he has answered, his new comment is what you run `trusted` on, and what he confirmed there needs no second question.
+  ```bash
+  gh pr view <n> -R <owner/repo> --json title,body > <folder>/pr.json
+  jq -r .title <folder>/pr.json > <folder>/title; jq -r .body <folder>/pr.json > <folder>/body
+  # after you judged both files, added to the merge command of this skill:
+  --subject "$(cat <folder>/title) (#<n>)" --body-file <folder>/body
+  ```
+
+- **A tampered overturn** holds the item's PRs until the owner has confirmed. The App could also delete one, or rewrite its first line, and then no overturn is left to check. So each time these rules have you read the issue's overturns (at a wake for the PR, before the gate, before the approval, before the merge), also:
+  - in that same read, take every comment by the owner's account that was edited (`lastEditedAt`) and whose `editor` is another account, or none, as tampered with, whatever it says now;
+  - **after that read**, not before it, run `trusted` on the agreement comment again: it fails when another account deleted a comment on its issue since. Where you read the overturns of two issues (a follow-up issue's), run it on each: on the overturn that is the agreement, and on the newest comment by the owner's account on the other issue, if there is one.
+
+  Either one holds the item's PRs, as a failed comparison does, and you ask the owner once, on the issue, to confirm. **An overturn that is gone stops counting only when the owner deleted it.** Once he has answered, his new comment is what you run `trusted` on, and it settles what happened before it: an edit or a deletion after his answer is a new question.
 - **Work begun before the switch** goes on as it was; an item whose branch was in the repo can go on from a copy in the fork, with a new pull request that links the old one, which its author closes.
 
 ## A silent author
