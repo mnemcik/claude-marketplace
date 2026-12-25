@@ -257,6 +257,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.25.0 — 2026-12-25 — author sessions can get a GitHub identity of their own (off by default)
+
+- **Added:** `pr-identity` signs an author session in to GitHub as two GitHub Apps instead of the account `gh` is signed in as: one that works on pull requests and issues in the repos, and one that can push only to their forks. The session gets tokens that end after an hour and are renewed while it runs, never a key, and it never falls back to your account. `check`, `run`, `whoami`, `checkout` and `fork` are described in the README ("pr-identity"). ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 2)
+- **Added:** seven settings, `author_login` to `owner_login`, also allowed in a profile. Leave them empty for now: the role skills learn the identity in the next version. With all seven empty nothing changes; with only some of them filled in, or settings that can't be read, `pr-session` starts no author.
+- **Changed:** with the settings filled in, `pr-session` checks the two Apps' rights and installations before it starts an author, and runs the author under `pr-identity run`. The intake and the orchestrator start as before.
+
 ### 0.24.0 — 2026-12-25 — role sessions start without the tools they never use, and `pr-usage`
 
 - **Changed:** `pr-session` starts every author, intake and orchestrator lean: without the claude.ai connectors, the browser, the artifact and workflow tools, three other tools and 16 built-in skills that no role used in a measured week. A session's first request holds about 26,000 tokens less of 62,000 to 64,000. Only the flow's own sessions change, and no settings file is written. ([#89](https://github.com/mnemcik/claude-marketplace/issues/89))

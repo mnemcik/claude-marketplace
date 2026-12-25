@@ -1,7 +1,7 @@
 {
   "name": "pr-workflow",
-  "version": "0.24.0",
-  "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), pr-head-ready for the author's hand-over line, pr-gate to set and read the gate status through a dedicated GitHub App, pr-status to print the orchestrator's message to the owner, pr-usage to report what the flow's sessions cost, and a hook that names the rules before the first gh call to a configured repo.",
+  "version": "0.25.0",
+  "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), pr-head-ready for the author's hand-over line, pr-gate to set and read the gate status through a dedicated GitHub App, pr-identity to give author sessions a GitHub identity of their own, pr-status to print the orchestrator's message to the owner, pr-usage to report what the flow's sessions cost, and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
   },
@@ -83,6 +83,48 @@
       "type": "string",
       "title": "Gate App key file",
       "description": "Absolute path of that App's private key on the machine the intake runs on: a file only you can read (mode 600), outside every repository.",
+      "default": ""
+    },
+    "author_login": {
+      "type": "string",
+      "title": "Author App login",
+      "description": "Login of the GitHub App author sessions work as, with its [bot] (README, pr-identity). This and the next six go together: all filled in, or all empty (author sessions then work as the account gh is signed in as).",
+      "default": ""
+    },
+    "author_app_client_id": {
+      "type": "string",
+      "title": "Author App client ID",
+      "description": "Client ID of that App.",
+      "default": ""
+    },
+    "author_app_key_file": {
+      "type": "string",
+      "title": "Author App key file",
+      "description": "Absolute path of that App's private key on the machine pr-session runs on: a file only you can read (mode 600), outside every repository.",
+      "default": ""
+    },
+    "push_app_client_id": {
+      "type": "string",
+      "title": "Push App client ID",
+      "description": "Client ID of the GitHub App author sessions push to the forks as.",
+      "default": ""
+    },
+    "push_app_key_file": {
+      "type": "string",
+      "title": "Push App key file",
+      "description": "Absolute path of the push App's private key: a file only you can read (mode 600), outside every repository.",
+      "default": ""
+    },
+    "fork_owner": {
+      "type": "string",
+      "title": "Fork owner",
+      "description": "Organisation that holds a fork, under the same name, of each author and intake repo.",
+      "default": ""
+    },
+    "owner_login": {
+      "type": "string",
+      "title": "Owner login",
+      "description": "Your own GitHub login, an admin of those repos.",
       "default": ""
     },
     "profile": {

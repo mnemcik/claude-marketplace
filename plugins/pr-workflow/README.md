@@ -172,6 +172,24 @@ The only way the intake sets or reads the gate status. Anything that can post a 
 
 **Limits:** a session running as your user can read the key file, and one with your admin rights can merge past the gate or change branch protection. The gate proves who set it, not that the review was any good. The key check reads the owner and mode bits of the file itself, not ACLs and not the folders above it: keep it in a folder only you can write to. Each check, and then `openssl`, looks the file up again, so a file swapped in between isn't noticed. Bash 5.2 can, very rarely, lose an interrupt (Ctrl-C) by itself, and the gate is then posted: after an interrupt, `pr-gate check` shows what happened.
 
+### pr-identity
+
+```sh
+pr-identity check                                  # is the setup complete, with no more rights than agreed?
+pr-identity run -- COMMAND…                        # start a command with the identity (pr-session does this for authors)
+pr-identity whoami --expect LOGIN                  # which account gh works as here; fails unless it is LOGIN
+pr-identity checkout OWNER/REPO DIR [--branch B]   # an author's clone: fetches from the repo, pushes to the fork
+pr-identity fork -- gh …                           # inside such a session: one gh command as the push App
+```
+
+Gives author sessions a GitHub identity of their own instead of the account `gh` is signed in as, with two GitHub Apps: the **author App** works on pull requests and issues in the repos and can't write code there; the **push App** can write only to the repos' forks, which an organisation holds. So an author session can't push to the repos, merge, set the gate or give an approval that counts. It is off while the seven settings (`author_login` to `owner_login`, "Settings") are empty, and every script then works as before. **Leave them empty for now:** the role skills don't know this identity yet; they learn it, and this section gets its setup guide, in the next version.
+
+With the settings filled in, `pr-session` runs `pr-identity check` before it starts an author and refuses the start if it fails; the author then runs under `pr-identity run`. That makes one token per App, limited to these repos or their forks, and writes both to a folder only you can read (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/identity/`). A helper beside the session renews them until the session ends, then revokes them. `gh` gets a config folder of its own with the author App's token. git over HTTPS to github.com gets one credential helper, which serves the fork owner's repositories and stops git for any other. When a token has ended or is refused, `gh` and git fail; they never fall back to your account. The two keys never leave the helper: they aren't in an argument, the output or the session's environment.
+
+`check` compares both Apps with the agreed rights, neither more nor less: the author App Pull requests and Issues write, Contents, Actions, Checks and Commit statuses read; the push App Contents, Workflows and Actions write; Metadata read for both. It also checks that each App is installed where it should be and nowhere else, that every author and intake repo has its fork under the same name, and that `owner_login` is an admin of each repo. All these repos must belong to one account.
+
+**Limits:** this stops mistakes and shows who did what; it is no wall. Your own sign-ins are still on the machine, so a session could go round its identity on purpose, for example with git over SSH, which is unchanged. `run` refuses while `~/.netrc` has a login for github.com. If the helper is killed, the tokens end within an hour and the session's `gh` and git fail.
+
 ### pr-usage
 
 ```sh
@@ -205,7 +223,7 @@ Because of `bin/`, claude.ai and Cowork don't install this plugin; it is for Cla
 /plugin install pr-workflow@mnemcik
 ```
 
-Requires `jq` 1.6 or newer, `openssl` and `curl` 7.55 or newer (only for `pr-gate` with a GitHub App), `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.334 or newer.
+Requires `jq` 1.6 or newer, `openssl` and `curl` 7.55 or newer (only for `pr-gate` with a GitHub App and for `pr-identity`), `realpath` (coreutils; built into macOS 13 and newer) and `independent-review@mnemcik` 0.4.0 or newer; the orchestrator also needs tmux (or runs in manual mode) and Claude Code 2.1.334 or newer.
 
 ## Settings
 
@@ -218,6 +236,11 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `gate_status` | commit status the intake sets, with `pr-gate`, on an agreed head, or on a bot PR's head after the bot-PR check; through the GitHub App below when one is configured | empty |
 | `gate_app_client_id` | client ID of the GitHub App that sets the gate status ("pr-gate"); set it together with the next one | empty (the account `gh` is signed in as sets it) |
 | `gate_app_key_file` | absolute path of that App's private key on the machine the intake runs on | empty |
+| `author_login` | login of the GitHub App author sessions work as, with its `[bot]` ("pr-identity"); this and the next six are all filled in or all empty | empty (authors work as the account `gh` is signed in as) |
+| `author_app_client_id`, `author_app_key_file` | that App's client ID, and the absolute path of its private key: a file only you can read | empty |
+| `push_app_client_id`, `push_app_key_file` | the same for the App that pushes to the forks | empty |
+| `fork_owner` | organisation that holds the forks | empty |
+| `owner_login` | your own GitHub login | empty |
 | `standing_merge` | merge ready PRs without asking (release PRs never) | `false` |
 | `standing_triage` | apply the intake's triage proposal without asking (the exceptions still ask) | `false` |
 | `standing_decisions` | settle gaps of the allowed kinds in an agreed spec without asking, recorded on GitHub (the exceptions still ask) ("Standing decisions") | `false` |
@@ -229,7 +252,7 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 
 `gate_status` and the two gate App settings must not contain a `'` (the intake passes them in single quotes; `pr-session` refuses one in a profile).
 
-The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, and the gate App's client ID and key path), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
+The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, and the Apps' client IDs and key paths), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
 
 In a permission mode that checks each action (auto mode), three of the intake's steps can need your own authorisation, which the plugin never adds: setting the gate (`pr-gate post`; its allow rule is below), resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. For the two CodeRabbit steps the choices are, from narrowest:
 - a line in the intake workspace's `CLAUDE.md` stating the standing rule (project-scoped; whether the auto-mode check accepts it as enough for these actions isn't documented, so check it);
@@ -251,6 +274,7 @@ bash plugins/pr-workflow/tests/test-pr-status.sh
 bash plugins/pr-workflow/tests/test-pr-usage.sh
 bash plugins/pr-workflow/tests/test-pr-head-ready.sh
 bash plugins/pr-workflow/tests/test-pr-gate.sh
+bash plugins/pr-workflow/tests/test-pr-identity.sh
 bash plugins/pr-workflow/tests/test-pr-pane-close.sh
 bash plugins/pr-workflow/tests/test-done-gate.sh
 bash plugins/pr-workflow/tests/test-skill-text.sh

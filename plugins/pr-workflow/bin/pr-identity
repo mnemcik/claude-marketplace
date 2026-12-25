@@ -1,0 +1,444 @@
+#!/bin/bash
+# pr-identity — gives an author session a GitHub identity of its own: two GitHub Apps, one that works on pull requests
+# and issues in the repos, and one that pushes to their forks. Part of the pr-workflow plugin (README, pr-identity).
+#
+# Usage:
+#   pr-identity check                                  is the setup complete, with no more rights than agreed?
+#   pr-identity run -- COMMAND…                        start a command with the identity
+#   pr-identity whoami --expect LOGIN                  which account gh works as here; fails unless it is LOGIN
+#   pr-identity checkout OWNER/REPO DIR [--branch B]   make an author's clone
+#   pr-identity fork -- gh …                           (inside run) one gh command as the push App, for the forks
+#
+# The seven settings are read from the profile $PR_WORKFLOW_PROFILE names, else from the user settings; with all of
+# them empty every command here refuses. `run` never starts a command without the identity.
+#
+# `run` makes one token per App, limited to the repos or their forks, writes them to a folder only you can read, and
+# starts a helper that renews them until the command ends and then revokes them. It then becomes the command (exec).
+# gh gets a config folder of its own; git over HTTPS to github.com gets one credential helper, which serves the fork
+# owner's repositories and stops git for any other. git over SSH is unchanged. A renewal that fails keeps the token
+# there is; when that one ends, gh and git fail. Nothing here falls back to the account you are signed in as.
+#
+# Exit codes: 0 done; 1 usage, a refusal or a failed check; `run` and `fork`: the command's own.
+# Tests only: PR_IDENTITY_POLL, PR_IDENTITY_RETRY and PR_IDENTITY_GRACE (seconds).
+#
+# Secrets: the keys are read by openssl only; JWTs and tokens reach curl on its standard input. None of them is ever
+# in an argument, in the output or in an error. The two tokens are in files, in that folder, while the command runs.
+
+# Tracing would print the secrets, and a variable keeps the export attribute of one the caller exported under the same
+# name: so every name that ever holds one is unset here (see pr-gate).
+set +x +v +a +e
+unset token jwt resp auth out sig t m new author_token push_token old_tokens l
+set -u -o pipefail
+# The command `run` starts, and a clone, get the caller's own locale and umask back.
+had_lc=${LC_ALL+x} was_lc=${LC_ALL:-} was_umask=$(umask)
+export LC_ALL=C
+umask 077
+API=https://api.github.com
+token="" jwt="" shield=0 caught=0 slug="" author_token="" push_token="" old_tokens=() code="" resp=""
+
+warn() { printf 'pr-identity: %s\n' "$*" >&2; }
+die() { warn "$*"; exit 1; }
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
+lib="$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd)/identity-settings.sh"
+# shellcheck source=../lib/identity-settings.sh
+# shellcheck disable=SC2154
+. "$lib" 2>/dev/null || die "can't read the plugin's lib/identity-settings.sh"
+
+# What each App may do, as agreed (metadata comes with every App). `check` accepts neither more nor less.
+AUTHOR_RIGHTS='{"pull_requests":"write","issues":"write","contents":"read","actions":"read","checks":"read","statuses":"read"}'
+PUSH_RIGHTS='{"contents":"write","workflows":"write","actions":"write"}'
+
+# Text from GitHub, safe to print: one line of printable ASCII, without a token or the JWT.
+safe() {
+  local t=$1 s
+  for s in "$token" "$jwt" "$author_token" "$push_token"; do [ -n "$s" ] && t=${t//"$s"/[redacted]}; done
+  printf '%s' "$t" | tr '\n\t' '  ' | tr -cd ' -~' | cut -c1-300
+}
+# call AUTH METHOD PATH [BODY]: one request to GitHub's API. Sets code (000 without an answer) and resp; returns curl's
+# exit code. -q: a ~/.curlrc could trace the request. No redirect is followed. With shield=1 no signal reaches curl.
+call() {
+  local auth=$1 method=$2 path=$3 out rc a
+  a=(-q -s --proto "=https" --connect-timeout 10 --max-time 30 -X "$method" -H @-
+     -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -w '\n%{http_code}')
+  [ $# -ge 4 ] && a+=(-H "Content-Type: application/json" --data "$4")
+  out=$([ "$shield" = 1 ] && trap '' INT TERM HUP QUIT; printf 'Authorization: Bearer %s\n' "$auth" 2>/dev/null | curl "${a[@]}" "$API/$path" 2>/dev/null); rc=$?
+  code=${out##*$'\n'}; resp=${out%$'\n'*}
+  [[ $code =~ ^[0-9]{3}$ ]] || { code=000; resp=""; }
+  return $rc
+}
+why() {
+  local m
+  [ "$code" = 000 ] && { printf 'no answer from GitHub (curl exit %s)' "$1"; return; }
+  m=$(printf '%s' "$resp" | jq -r '.message? // "" | strings' 2>/dev/null) || m=""
+  printf 'HTTP %s%s' "$code" "${m:+: $(safe "$m")}"
+}
+field() { printf '%s' "$resp" | jq -er "$1" 2>/dev/null; }
+
+# The functions below return 1 with the reason in err, so that the helper can go on after a failed renewal.
+err=""
+fail() { err=$*; return 1; }
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+# sign_in WHICH (author or push): the App's JWT, from its key file, into jwt.
+sign_in() {
+  local id file opt now head claims sig
+  opt="$1_app_key_file"
+  if [ "$1" = author ]; then id=$ID_author_app_client_id file=$ID_author_app_key_file; else id=$ID_push_app_client_id file=$ID_push_app_key_file; fi
+  is() { [ -n "$(find -L "$file" -prune "$@" -print 2>/dev/null)" ]; }
+  { [ -r "$file" ] && is -type f; } || { fail "$opt: no such file, or not one you can read"; return; }
+  is -user "$(id -u)" || { fail "$opt: the file isn't owned by you"; return; }
+  is ! -perm -040 ! -perm -020 ! -perm -004 ! -perm -002 || { fail "$opt: group or others can read or write the file (fix: chmod 600)"; return; }
+  now=$(date +%s) && head=$(printf '{"typ":"JWT","alg":"RS256"}' | b64url) \
+    && claims=$(jq -nc --argjson n "$now" --arg i "$id" '{iat: ($n - 60), exp: ($n + 540), iss: $i}' | b64url) \
+    && sig=$(printf '%s.%s' "$head" "$claims" | openssl dgst -sha256 -passin pass: -sign "$file" 2>/dev/null | b64url) \
+    && [ -n "$sig" ] || { fail "$opt: can't sign with it (is it the App's private key?)"; return; }
+  jwt="$head.$claims.$sig"
+}
+# mint INSTALLATION BODY: a token limited by BODY, into token, and its end (epoch seconds) into ends. A signal meanwhile
+# is noted in caught, and the token is stored first: one GitHub made isn't lost before it can be revoked.
+mint() {
+  local rc re='"token"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._~+/=-]+)"'
+  token=""
+  [ -n "$2" ] || { fail "can't build the token request"; return; }
+  shield=1; call "$jwt" POST "app/installations/$1/access_tokens" "$2"; rc=$?; shield=0
+  [ "$code" = 201 ] || { fail "can't get a token ($(why $rc))"; return; }
+  [[ $resp =~ $re ]] || { fail "unexpected answer to the token request"; return; }
+  token=${BASH_REMATCH[1]}
+  ends=$(field '.expires_at | fromdateiso8601') || ends=$(($(date +%s) + 3600))
+  resp=""
+}
+# session_token WHICH: signs in and mints the token a session gets, into token and ends.
+session_token() {
+  local names rights inst rc r=${ID_REPOS[0]}
+  sign_in "$1" || return
+  if [ "$1" = author ]; then rights=$AUTHOR_RIGHTS; else rights=$PUSH_RIGHTS r="$ID_fork_owner/${r#*/}"; fi
+  call "$jwt" GET "repos/$r/installation"; rc=$?
+  [ $rc = 0 ] && [ "$code" = 200 ] || { fail "can't read the $1 App's installation on $r ($(why $rc))"; return; }
+  inst=$(field '.id | numbers') || { fail "unexpected answer about the $1 App's installation"; return; }
+  names=$(printf '%s\n' "${ID_REPOS[@]#*/}" | jq -Rnc --argjson p "$rights" '{repositories: [inputs], permissions: $p}') || names=""
+  mint "$inst" "$names" || { err="$1 App: $err"; return 1; }
+}
+# revoke TOKEN: true when GitHub confirms that it has ended (401: it had already).
+revoke() { [ -n "$1" ] || return 0; call "$1" DELETE installation/token; [ "$code" = 204 ] || [ "$code" = 401 ]; }
+
+need() { local n; for n in "$@"; do command -v "$n" >/dev/null || die "needs $n"; done; }
+# settings: loads the seven, or refuses.
+settings() {
+  identity_load "${PR_WORKFLOW_PROFILE:-}"
+  case $? in
+    0) ;;
+    2) die "the author identity isn't configured (README, pr-identity)" ;;
+    *) die "$ID_ERROR" ;;
+  esac
+}
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# --- check ------------------------------------------------------------------------------------------------------------
+bad=0
+problem() { warn "$*"; bad=1; }
+# rights_diff WHAT ACTUAL AGREED: a line for each right that isn't as agreed.
+rights_diff() {
+  local d
+  d=$(jq -rn --argjson a "$2" --argjson w "$3" '
+    def rank: {"read":1,"write":2,"admin":3}[.] // 9;
+    ($w + {metadata: "read"}) as $w
+    | ($a | to_entries[] | select((.value | rank) > (($w[.key] // "") | if . == "" then 0 else rank end)) | "has more rights than agreed: \(.key): \(.value)"),
+      ($w | to_entries[] | select((($a[.key] // "") | if . == "" then 0 else rank end) < (.value | rank)) | "lacks a right it needs: \(.key): \(.value)")' 2>/dev/null) \
+    || { problem "$1: its rights can't be read"; return; }
+  [ -z "$d" ] || while IFS= read -r l; do problem "$1 $(safe "$l")"; done <<< "$d"
+}
+# check_app WHICH ACCOUNT AGREED REPO…: the App, its installations, and the repos it must be on. Leaves a token that can
+# read metadata there in token, for the caller to use and revoke; returns 1 without one.
+check_app() {
+  local which=$1 account=$2 agreed=$3 rc list i n acct sel id got="" page total count names r; shift 3
+  sign_in "$which" || { problem "$err"; return 1; }
+  call "$jwt" GET app; rc=$?
+  [ $rc = 0 ] && [ "$code" = 200 ] || { problem "the $which App can't sign in ($(why $rc))"; return 1; }
+  slug=$(field '.slug | strings') || { problem "unexpected answer about the $which App"; return 1; }
+  rights_diff "the $which App" "$(field '.permissions | objects | tojson')" "$agreed"
+  [ "$which" != author ] || [ "${slug}[bot]" = "$ID_author_login" ] || problem "author_login is $ID_author_login, but the author App is $(safe "$slug")[bot]"
+  call "$jwt" GET "app/installations?per_page=100"; rc=$?
+  [ $rc = 0 ] && [ "$code" = 200 ] || { problem "can't list the $which App's installations ($(why $rc))"; return 1; }
+  list=$(field 'arrays | select(length < 100 and all(.[]; (.id | type) == "number" and (.permissions | type) == "object" and (.account.login | type) == "string"))
+    | map({id, a: .account.login, s: .repository_selection, p: .permissions, off: (.suspended_at != null)}) | tojson') \
+    || { problem "unexpected answer about the $which App's installations"; return 1; }
+  n=$(printf '%s' "$list" | jq length) id=""
+  for ((i = 0; i < n; i++)); do
+    acct=$(printf '%s' "$list" | jq -r ".[$i].a"); sel=$(printf '%s' "$list" | jq -r ".[$i].s")
+    if [ "$(lower "$acct")" != "$(lower "$account")" ]; then problem "the $which App is installed on $(safe "$acct"), where it shouldn't be"; continue; fi
+    [ "$(printf '%s' "$list" | jq -r ".[$i].off")" = false ] || { problem "the $which App is suspended on $account"; continue; }
+    [ "$which" != author ] || [ "$sel" = selected ] || problem "the author App is installed on all repositories of $account, not on selected ones"
+    rights_diff "the $which App on $account" "$(printf '%s' "$list" | jq -c ".[$i].p")" "$agreed"
+    id=$(printf '%s' "$list" | jq -r ".[$i].id")
+  done
+  [ -n "$id" ] || { problem "the $which App isn't installed on $account"; return 1; }
+  mint "$id" '{"permissions":{"metadata":"read"}}' || { problem "the $which App: $err"; return 1; }
+  page=1 count=0
+  while :; do
+    call "$token" GET "installation/repositories?per_page=100&page=$page"; rc=$?
+    [ $rc = 0 ] && [ "$code" = 200 ] && total=$(field '.total_count | numbers') \
+      && names=$(field '.repositories | arrays | map(.full_name | strings) | join("\n")' || [ "$total" = "$count" ]) \
+      || { problem "can't list the $which App's repositories ($(why $rc))"; return 0; }
+    [ -n "$names" ] || break
+    got="$got"$'\n'"$names"; count=$((count + $(printf '%s\n' "$names" | wc -l))); page=$((page + 1))
+    [ "$count" -lt "$total" ] || break
+  done
+  [ "$count" = "$total" ] || problem "the $which App's repository list is incomplete"
+  got=$(lower "$got")
+  for r in "$@"; do grep -Fxq -- "$(lower "$r")" <<< "$got" || problem "the $which App isn't installed on $r"; done
+}
+cmd_check() {
+  [ $# = 0 ] || die "check takes no arguments"
+  need jq curl openssl
+  settings
+  trap 'revoke "$token"' EXIT; trap 'exit 1' INT TERM HUP
+  local r rc p forks=()
+  for r in "${ID_REPOS[@]}"; do forks+=("$ID_fork_owner/${r#*/}"); done
+  if check_app author "${ID_REPOS[0]%%/*}" "$AUTHOR_RIGHTS" "${ID_REPOS[@]}"; then
+    for r in "${ID_REPOS[@]}"; do
+      call "$token" GET "repos/$r/collaborators/$ID_owner_login/permission"; rc=$?
+      [ $rc = 0 ] && [ "$code" = 200 ] || { problem "can't read $ID_owner_login's rights on $r ($(why $rc))"; continue; }
+      [ "$(field '.permission | strings')" = admin ] || problem "owner_login $ID_owner_login isn't an admin of $r"
+    done
+  fi
+  revoke "$token" || warn "warning: a token couldn't be revoked; it ends by itself within an hour"
+  token=""
+  if check_app push "$ID_fork_owner" "$PUSH_RIGHTS" "${forks[@]}"; then
+    for r in "${ID_REPOS[@]}"; do
+      call "$token" GET "repos/$ID_fork_owner/${r#*/}"; rc=$?
+      [ $rc = 0 ] && [ "$code" = 200 ] || { problem "can't read the fork of $r ($(why $rc))"; continue; }
+      p=$(field '.parent.full_name | strings') || p=""
+      [ "$(lower "$p")" = "$(lower "$r")" ] || problem "$ID_fork_owner/${r#*/} isn't a fork of $r"
+    done
+  fi
+  revoke "$token" || warn "warning: a token couldn't be revoked; it ends by itself within an hour"
+  token=""
+  [ "$bad" = 0 ] || die "the author identity isn't set up as agreed"
+  echo "ok: $ID_author_login on ${#ID_REPOS[@]} repos, forks in $ID_fork_owner"
+}
+
+# --- run --------------------------------------------------------------------------------------------------------------
+# put FILE TEXT: replaced in one step, so a reader sees the old text or the new one.
+put() { local n; n=$(mktemp "$(dirname "$1")/.new.XXXXXX") && printf '%s\n' "$2" > "$n" && mv -f "$n" "$1" && return 0; rm -f "${n:-}"; return 1; }
+# store WHICH: writes token where gh (and for the push App git) reads it. gh's file always holds the token next to the
+# account's name: one that only names the account would make gh take a token from the system's keychain (#456, A4).
+store() {
+  local d=gh login=$ID_author_login
+  [ "$1" = author ] || { d=push login="push-app[bot]"; }
+  put "$dir/$d/hosts.yml" "github.com:
+    git_protocol: https
+    users:
+        \"$login\":
+            oauth_token: $token
+    user: \"$login\"
+    oauth_token: $token" || return 1
+  [ "$1" = author ] || put "$dir/push.token" "$token"
+}
+int_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+
+# helper PID: runs next to the command until it ends. Renews each token when a third of its life is left; the replaced
+# one is revoked a little later, for calls that still use it. Time is read from the clock, so sleep counts.
+helper() {
+  local pid=$1 now w i retry poll grace keep
+  local a_ends=$2 a_next=$3 p_ends=$4 p_next=$5
+  poll=$(int_or "${PR_IDENTITY_POLL:-}" 10) retry=$(int_or "${PR_IDENTITY_RETRY:-}" 60) grace=$(int_or "${PR_IDENTITY_GRACE:-}" 300)
+  trap '' INT HUP QUIT PIPE; trap 'caught=1' TERM
+  # Its own process id ($$ is the command's here), for a look at it from outside.
+  sh -c 'echo $PPID' > "$dir/helper"
+  while [ "$caught" = 0 ] && kill -0 "$pid" 2>/dev/null; do
+    now=$(date +%s)
+    for w in author push; do
+      if [ "$w" = author ]; then [ "$now" -ge "$a_next" ] || continue; else [ "$now" -ge "$p_next" ] || continue; fi
+      if session_token "$w" && store "$w"; then
+        if [ "$w" = author ]; then
+          old_tokens+=("$((now + grace)) $author_token"); author_token=$token a_ends=$ends a_next=$((ends - (ends - now) / 3))
+        else
+          old_tokens+=("$((now + grace)) $push_token"); push_token=$token p_ends=$ends p_next=$((ends - (ends - now) / 3))
+        fi
+      else
+        # Not stored, so nobody uses it.
+        [ -z "$token" ] || revoke "$token"
+        if [ "$w" = author ]; then a_next=$((now + retry)); else p_next=$((now + retry)); fi
+      fi
+      token="" jwt=""
+    done
+    keep=()
+    for i in ${old_tokens[@]+"${old_tokens[@]}"}; do
+      if [ "${i%% *}" -le "$now" ]; then revoke "${i#* }" || keep+=("$((now + retry)) ${i#* }"); else keep+=("$i"); fi
+    done
+    old_tokens=(${keep[@]+"${keep[@]}"})
+    sleep "$poll"
+  done
+  # The files stay as they are, with tokens that no longer work; a later run deletes the folder.
+  for i in "0 $author_token" "0 $push_token" ${old_tokens[@]+"${old_tokens[@]}"}; do
+    for w in 1 2 3; do revoke "${i#* }" && break; sleep 2; done
+  done
+  : > "$dir/ended"
+}
+
+# state_root: the folder the sessions' folders are in: yours alone, no link.
+state_root() {
+  root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/identity"
+  case "$root" in /*) ;; *) die "the state folder isn't an absolute path" ;; esac
+  mkdir -p "$root" 2>/dev/null; { [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] && chmod 700 "$root"; } || die "can't use the state folder $root"
+}
+# sweep: deletes folders whose session ended more than a day ago. Renamed first, so none is ever seen half deleted.
+sweep() {
+  local d p
+  for d in "$root"/s.??????; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -n "$(find "$d" -prune -mtime +0 -print 2>/dev/null)" ] || continue
+    p=$(cat "$d/pid" 2>/dev/null); case "$p" in ''|*[!0-9]*) ;; *) kill -0 "$p" 2>/dev/null && continue ;; esac
+    mv "$d" "$root/.del.${d##*/}" 2>/dev/null
+  done
+  for d in "$root"/.del.s.??????; do [ -d "$d" ] && [ ! -L "$d" ] && rm -rf "$d"; done
+}
+# netrc_names_github: git takes a login from ~/.netrc before it asks a credential helper.
+netrc_names_github() {
+  [ -r "${HOME:-}/.netrc" ] || return 1
+  tr -s '[:space:]' '\n' < "$HOME/.netrc" | awk 'p == "machine" && tolower($0) == "github.com" || $0 == "default" {f = 1} {p = $0} END {exit !f}'
+}
+# shellcheck disable=SC2329
+not_handed_over() { local s; for s in "$token" "$author_token" "$push_token"; do revoke "$s"; done; [ -z "${dir:-}" ] || rm -rf "$dir"; }
+cmd_run() {
+  [ "${1:-}" = -- ] && [ $# -ge 2 ] || die "usage: pr-identity run -- COMMAND…"
+  shift
+  need jq curl openssl gh git
+  command -v "$1" >/dev/null || die "no command $1"
+  settings
+  netrc_names_github && die "the file .netrc in your home folder has a login for github.com, which git would use instead of the identity; remove it first"
+  local now a_ends a_next p_ends p_next n v root=""
+  state_root; sweep
+  dir=$(mktemp -d "$root/s.XXXXXX") || die "can't create a folder in $root"
+  trap not_handed_over EXIT; trap 'exit 1' INT TERM HUP
+  mkdir "$dir/gh" "$dir/push" && echo $$ > "$dir/pid" || die "can't write to $dir"
+  # version: without it gh rewrites hosts.yml by itself.
+  for v in gh push; do printf 'version: "1"\ngit_protocol: https\nprompt: disabled\n' > "$dir/$v/config.yml" || die "can't write to $dir"; done
+  now=$(date +%s)
+  session_token author && store author || die "can't sign in as $ID_author_login: ${err:-its token can\'t be written}"
+  author_token=$token a_ends=$ends a_next=$((ends - (ends - now) / 3)) token=""
+  session_token push && store push || die "can't sign in as the push App: ${err:-its token can\'t be written}"
+  push_token=$token p_ends=$ends p_next=$((ends - (ends - now) / 3)) token="" jwt=""
+  # git's credential helper. quit=1 stops git: it asks no other helper and no person.
+  { printf '#!/bin/sh\n# git credential helper of pr-identity: the fork owner'"'"'s repositories on github.com only.\n'
+    printf 'dir=%q owner=%q\n' "$dir" "$(lower "$ID_fork_owner")"
+    cat <<'EOS'
+[ "$1" = get ] || exit 0
+p="" h="" path=""
+while IFS= read -r l && [ -n "$l" ]; do
+  case "$l" in protocol=*) p=${l#*=} ;; host=*) h=${l#*=} ;; path=*) path=${l#*=} ;; esac
+done
+path=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
+case "$p $h $path" in
+  *..*) ;;
+  "https github.com $owner/"*) t=$(cat "$dir/push.token" 2>/dev/null) && [ -n "$t" ] && { printf 'username=x-access-token\npassword=%s\n' "$t"; exit 0; } ;;
+esac
+echo quit=1
+EOS
+  } > "$dir/credential" && chmod 700 "$dir/credential" || die "can't write to $dir"
+  # Handed over: from here on the helper revokes. Its parent is gone at once, so it isn't the command's child.
+  ( helper $$ "$a_ends" "$a_next" "$p_ends" "$p_next" </dev/null >/dev/null 2>&1 & ) || die "can't start the helper"
+  trap - EXIT INT TERM HUP
+  author_token="" push_token=""
+  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
+  export GH_CONFIG_DIR="$dir/gh" PR_IDENTITY_DIR="$dir"
+  # An empty helper clears the ones set up on the machine, for this host only.
+  n=$(int_or "${GIT_CONFIG_COUNT:-}" 0)
+  gitconf() { export "GIT_CONFIG_KEY_$n=$1" "GIT_CONFIG_VALUE_$n=$2"; n=$((n + 1)); export GIT_CONFIG_COUNT=$n; }
+  gitconf credential.https://github.com.helper ""
+  gitconf credential.https://github.com.helper "!$(printf %q "$dir/credential")"
+  gitconf credential.https://github.com.useHttpPath true
+  gitconf http.https://github.com/.extraHeader ""
+  umask "$was_umask"
+  if [ -n "$had_lc" ]; then LC_ALL=$was_lc; else unset LC_ALL; fi
+  exec "$@"
+}
+
+# --- whoami, fork -----------------------------------------------------------------------------------------------------
+cmd_whoami() {
+  [ "${1:-}" = --expect ] && [ $# = 2 ] && [ -n "$2" ] || die "usage: pr-identity whoami --expect LOGIN"
+  need jq gh
+  settings
+  local me r p
+  me=$(gh api --hostname github.com graphql -f query='{viewer{login}}' 2>/dev/null | jq -er '.data.viewer.login | strings' 2>/dev/null) \
+    || die "can't read which account gh works as here (its sign-in fails)"
+  [ "$me" = "$2" ] || die "gh works as $(safe "$me") here, not as $2"
+  for r in "${ID_REPOS[@]}"; do
+    p=$(gh api --hostname github.com "repos/$r" 2>/dev/null | jq -r '.permissions | objects | [.admin, .maintain, .push] | if all(.[]; . == false) then "none" elif any(.[]; . == true) then "push" else "unknown" end' 2>/dev/null)
+    case "$p" in
+      none) ;;
+      push) die "gh can push to $r here, so it doesn't work as $2 there: does a gh wrapper switch accounts per repo? gh is $(command -v gh)" ;;
+      *) die "can't read the rights gh has on $r" ;;
+    esac
+  done
+  echo "account: $me"; echo "owner: $ID_owner_login"
+}
+cmd_fork() {
+  [ "${1:-}" = -- ] && [ "${2:-}" = gh ] || die "usage: pr-identity fork -- gh …"
+  shift 2
+  need gh
+  [ -n "${PR_IDENTITY_DIR:-}" ] || die "fork works only in a session that pr-identity run started"
+  grep -q '^    oauth_token: .' "$PR_IDENTITY_DIR/push/hosts.yml" 2>/dev/null || die "the push App's sign-in is gone"
+  unset GH_TOKEN GITHUB_TOKEN
+  export GH_CONFIG_DIR="$PR_IDENTITY_DIR/push"
+  exec gh "$@"
+}
+
+# --- checkout ---------------------------------------------------------------------------------------------------------
+cmd_checkout() {
+  local repo=${1:-} to=${2:-} branch="" r found="" fork url id rc made=0
+  [ $# -ge 2 ] || die "usage: pr-identity checkout OWNER/REPO DIR [--branch NAME]"
+  shift 2
+  if [ $# -gt 0 ]; then
+    [ "$1" = --branch ] && [ $# = 2 ] && [ -n "$2" ] || die "checkout doesn't take '$1'"
+    branch=$2
+    git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "bad branch name"
+  fi
+  need jq curl openssl git
+  settings
+  for r in "${ID_REPOS[@]}"; do [ "$(lower "$r")" = "$(lower "$repo")" ] && found=$r; done
+  [ -n "$found" ] || die "$repo isn't one of the author or intake repos"
+  repo=$found fork="$ID_fork_owner/${repo#*/}"
+  case "$to" in /*) ;; *) to="$PWD/$to" ;; esac
+  [ ! -e "$to" ] && [ ! -L "$to" ] || die "$to exists already"
+  # shellcheck disable=SC2329
+  undo() { revoke "$token"; [ "$made" = 1 ] && rm -rf "$to"; }
+  trap undo EXIT; trap 'exit 1' INT TERM HUP
+  # The App's user id, for its noreply address.
+  session_token author || die "can't sign in as $ID_author_login: $err"
+  call "$token" GET "users/${ID_author_login%\[bot\]}%5Bbot%5D"; rc=$?
+  [ $rc = 0 ] && [ "$code" = 200 ] && [ "$(field .login)" = "$ID_author_login" ] && id=$(field '.id | numbers') || die "can't read the account $ID_author_login ($(why $rc))"
+  revoke "$token" || warn "warning: a token couldn't be revoked; it ends by itself within an hour"
+  token=""
+  export GIT_TERMINAL_PROMPT=0
+  made=1
+  umask "$was_umask"
+  git clone -q "https://github.com/$repo" "$to" || die "can't clone $repo"
+  g() { git -C "$to" "$@"; }
+  url="https://github.com/$fork"
+  { g remote set-url --push origin "no-push://an-author-pushes-to-the-fork" && g remote add fork "$url" \
+      && g config remote.pushDefault fork && g config push.default current && g config push.autoSetupRemote true \
+      && g config user.name "$ID_author_login" && g config user.email "$id+$ID_author_login@users.noreply.github.com" \
+      && g config commit.gpgSign false && g config tag.gpgSign false; } || die "can't set up the clone"
+  # What git would really use, after every url.*.insteadOf of the machine.
+  [ "$(g remote get-url --push fork)" = "$url" ] && [ "$(g remote get-url fork)" = "$url" ] \
+    || die "a git setting on this machine rewrites https://github.com addresses, so a push to the fork wouldn't use the identity; remove it (git config --get-regexp 'url\\..*')"
+  g fetch -q fork || die "can't fetch $fork"
+  if [ -n "$branch" ]; then
+    if g rev-parse -q --verify "refs/remotes/fork/$branch" >/dev/null; then r=fork
+    elif g rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then r=origin
+    else die "no branch $branch in $fork or $repo"; fi
+    if [ "$(g symbolic-ref --short HEAD)" = "$branch" ]; then g reset -q --hard "refs/remotes/$r/$branch"
+    elif [ $r = fork ]; then g checkout -q -b "$branch" --track "fork/$branch"
+    else g checkout -q --no-track -b "$branch" "refs/remotes/origin/$branch"; fi || die "can't check out $branch"
+  fi
+  made=0
+  echo "$to: $repo${branch:+, branch $branch from $([ "$r" = fork ] && echo "$fork" || echo "$repo")}; pushes go to $fork"
+}
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case "$cmd" in
+  check|run|whoami|fork|checkout) "cmd_$cmd" "$@" ;;
+  -h|--help) usage ;;
+  '') usage >&2; exit 1 ;;
+  *) die "unknown command $cmd (check, run, whoami, checkout or fork)" ;;
+esac
