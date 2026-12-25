@@ -133,6 +133,10 @@ has "limits: one session" '| 0 (0, 0, 0) | 1 (1, 0, 0) | 0 (0, 0, 0) |'; has "li
 has "limits: largest" '| Largest, median | – | 100,000 | – |'; has "limits: idle" '| 0 (–) | 1 (21%) | 0 (–) |'
 has "limits: quiet" 'estimate | 0 (–) | 0 (0%) | 0 (–) |'; has "limits: another hook's notice" "None yet."; has "limits: lines" "0 logs or log folders, 0 lines."
 rm "$P/g.jsonl"
+# A linked subagents folder counts too.
+mv "$P/a/subagents" "$tmp/subs"; ln -s "$tmp/subs" "$P/a/subagents"
+run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"; [ "$OUT" = "$whole" ] && ok || no "linked subagents folder" "$OUT"
+rm "$P/a/subagents"; mv "$tmp/subs" "$P/a/subagents"
 # CDPATH doesn't change what a relative --dir means.
 mkdir -p "$tmp/cd/ws"; OUT=$(cd "$tmp" && CDPATH="$tmp/cd" "$BASH" "$pu" --since 2026-03-02 --until 2026-03-03 --dir ws 2>&1); [ "$OUT" = "$whole" ] && ok || no "CDPATH" "$OUT"
 
@@ -146,6 +150,8 @@ if [ "$(id -u)" != 0 ]; then
   run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"
   has "c9 folders that can't be read" "Couldn't read: 2 logs or log folders, 1 lines."; hasnt "c9 folders: no path" "$tmp"
   chmod 700 "$tmp/cfg/projects/closed" "$P/a/subagents/deep"; rmdir "$tmp/cfg/projects/closed"
+  chmod 000 "$P/a"; run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"; chmod 700 "$P/a"
+  has "c9 a closed session folder" "Couldn't read: 1 logs or log folders, 1 lines."; hasnt "c9 closed session folder: no path" "$tmp"
 else echo "skip: unreadable logs (running as root)"; fi
 
 # A valid line with wrong types counts as broken; the rest of its log still counts.
@@ -179,7 +185,9 @@ w() { # want command
   local g; g=$(jq -nr -L "$here/lib" --arg c "$2" 'include "usage"; $c | writes')
   [ "$g" = "$1" ] && ok || no "writes($2) = $g, want $1"; }
 w false "git$many status"; w true "git$many push"
-w true $'git \\\n  commit -m x'; w true $'gh pr \\\n  create'; w true 'q="mutation {x}"; gh api graphql -f query="$q"'
+w true $'git \\\n  commit -m x'; w true $'gh pr \\\n  create'; w true $'gh api repos/x -X \\\n    DELETE'; w false $'gh api repos/x --method \\\n    GET -f a=b'
+[ "$(jq -n -L "$here/lib" 'include "usage"; {name: "Bash", input: {command: "\"$b/pr-session\" --role author"}} | acts')" = true ] && ok || no "a quoted pr-session path is an action"
+w true 'q="mutation {x}"; gh api graphql -f query="$q"'
 while IFS= read -r c; do w true "$c"; done <<'E'
 gh pr -R "$o"/r comment 1
 git -c user.name="A B" commit -m x
@@ -200,6 +208,7 @@ gh label edit x
 gh run rerun 1
 gh api -X POST repos/o/r/x
 gh api repos/o/r/x --method=PATCH
+gh api -X $M repos/o/r/x
 gh api repos/o/r/x -f a=b
 gh api repos/o/r/x -F body=@f --jq '.a | .b'
 gh api repos/o/r/x --input f

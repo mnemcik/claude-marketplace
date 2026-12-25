@@ -11,7 +11,7 @@
 #
 # Prints only numbers, role names, dates and fixed words: no text, path, name or ID from a session. A log, a log folder or a line that
 # can't be read is counted in the last line. The logs are Claude Code's own (${CLAUDE_CONFIG_DIR:-~/.claude}/projects);
-# their format is internal to it (checked on 2.1.358).
+# their format is internal to it (checked on 2.1.358). A project folder or a log that is a link is skipped.
 # Exit codes: 0 printed, also when no session was found; 1 usage error, no jq, or no logs folder.
 
 set -u
@@ -60,7 +60,9 @@ session() {
   [ -n "$c" ] || return 0
   # The start folder may be gone or be reached through a link: compare both ways.
   if [ "$c" != "$dir" ]; then s=$(cd -P -- "$c" 2>/dev/null && pwd -P) || return 0; [ "$s" = "$dir" ] || return 0; fi
-  subs=$([ ! -d "${1%.jsonl}/subagents" ] || find "${1%.jsonl}/subagents" -type f -name '*.jsonl' 2>"$tmp/err/$2" | while IFS= read -r f; do record true "$f"; done)
+  # In a session folder that can't be opened, "no subagents" and "can't look" are the same to a test: count it.
+  if [ -d "${1%.jsonl}" ] && [ ! -x "${1%.jsonl}" ]; then echo "find: closed" > "$tmp/err/$2"; fi
+  subs=$([ ! -d "${1%.jsonl}/subagents" ] || find "${1%.jsonl}/subagents/" -type f -name '*.jsonl' 2>"$tmp/err/$2" | while IFS= read -r f; do record true "$f"; done)
   jq -c -s '.[0] as $m | .[1:] as $s | $m | del(.cwd)
     | .sub_cost = ([$s[].cost // 0] | add // 0) | .sub_unreadable = ([$s[] | select(.unreadable)] | length)
     | .broken += ([$s[].broken // 0] | add // 0) | .other_model = (.other_model or any($s[]; .other_model == true))' <<< "$r"$'\n'"$subs"

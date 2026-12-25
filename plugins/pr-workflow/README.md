@@ -183,7 +183,7 @@ What the flow's sessions used and cost, from Claude Code's local logs. It is rea
 - **Per role:** the first request, the size at the first command that writes to GitHub or git, the largest request, the cost and its share, the subagents' part, reviewers and review rounds, cache rewrites after a long pause, and turns that led to no action (an estimate).
 - **Intakes that started lean and reached the stop level,** one column per context budget: the room left after the start, and the review rounds of those that did at least one. That mean is the number the decision on #88's worker waits for (fewer than 1.8 after 20 such intakes: build it).
 
-It prints numbers only: no text, path, name or ID from a session. Cost is in input tokens at the price ratios of Claude Opus 5.5 and 5.6; how your plan's limits count tokens isn't known. A review round is one `independent-review` reviewer whose description doesn't name security, so a review split over several reviewers counts more than once. The last line counts the logs and lines it couldn't read. The log format is internal to Claude Code (checked on 2.1.358).
+It prints numbers only: no text, path, name or ID from a session. Cost is in input tokens at the price ratios of Claude Opus 5.5 and 5.6; how your plan's limits count tokens isn't known. A review round is one `independent-review` reviewer whose description doesn't name security, so a review split over several reviewers counts more than once. The last line counts the logs, log folders and lines it couldn't read. The log format is internal to Claude Code (checked on 2.1.358).
 
 ### pr-pane-close
 

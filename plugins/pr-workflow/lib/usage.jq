@@ -22,9 +22,9 @@ def api_writes:
   | [splits("(^|[^A-Za-z0-9_.-])gh[ \\t]+api(?=[ \\t])")][1:]
   | any(.[];
       if test("^[^|;&\\n]*graphql") then $mutation
-      else (gsub("(?<o>-X|--method)(?<s>[ =]*)[\"'](?<m>[A-Za-z]+)[\"']"; "\(.o)\(.s)\(.m)")
+      else (gsub("(?<o>-X|--method)(?<s>[ =\\t]*)[\"'](?<m>[A-Za-z]+)[\"']"; "\(.o)\(.s)\(.m)")
           | gsub("\"(\\\\.|[^\"\\\\])*\"|'[^']*'"; "Q") | [splits("[|;&\\n]")][0] // "") as $call
-        | if ($call | test("[ \\t](-X|--method)[ =]?[A-Za-z\"']")) then $call | test("[ \\t](-X|--method)[ =]?GET\\b"; "i") | not
+        | if ($call | test("[ \\t](-X|--method)[ =\\t]*[A-Za-z\"'$]")) then $call | test("[ \\t](-X|--method)[ =\\t]*GET\\b"; "i") | not
           else $call | test("[ \\t](-f|-F|--field|--raw-field|--input)([ =]|[A-Za-z])") end
       end);
 def writes: gsub("\\\\\\n"; " ") | test(writing_words) or api_writes;
@@ -38,7 +38,7 @@ def text: if type == "string" then . elif type == "array" then [.[]? | if type =
 
 def acts: # a tool call that counts as an action of its turn
   .name as $n | (["Agent", "Skill", "Edit", "Write", "NotebookEdit", "SendMessage"] | index($n)) != null
-  or ($n == "Bash" and ((.input.command // "") | tostring | writes or test("(^|[^A-Za-z0-9_.-])pr-session[ \\t]")));
+  or ($n == "Bash" and ((.input.command // "") | tostring | writes or test("(^|[^A-Za-z0-9_.-])pr-session[\"']?[ \\t]")));
 
 # A line whose fields don't have the types read below counts as broken, so it can't stop the rest of its log.
 def object_or_none: . == null or type == "object";
