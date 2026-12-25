@@ -41,7 +41,13 @@ token="" jwt="" shield=0 caught=0 in_helper=0 slug="" author_token="" push_token
 warn() { printf 'pr-identity: %s\n' "$*" >&2; }
 die() { warn "$*"; exit 1; }
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
-lib="$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd)/identity-settings.sh"
+# Started through a link, the plugin's other files are next to the file it leads to.
+self=$0; case "$self" in */*) ;; *) self=./$self ;; esac
+while [ -L "$self" ]; do
+  to=$(readlink "$self") && [ -n "$to" ] || die "can't follow the link $self"
+  case "$to" in /*) self=$to ;; *) self=${self%/*}/$to ;; esac
+done
+lib="$(cd -P "$(dirname "$self")/../lib" 2>/dev/null && pwd)/identity-settings.sh"
 # shellcheck source=../lib/identity-settings.sh
 # shellcheck disable=SC2154
 . "$lib" 2>/dev/null || die "can't read the plugin's lib/identity-settings.sh"
@@ -288,11 +294,13 @@ helper() {
   : > "$dir/ended"
 }
 
-# state_root: the folder the sessions' folders are in: yours alone, no link.
+# state_root: the folder the sessions' folders are in: yours alone, no link, and nobody else can write above it.
 state_root() {
   root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/identity"
   case "$root" in /*) ;; *) die "the state folder isn't an absolute path" ;; esac
   mkdir -p "$root" 2>/dev/null; { [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] && chmod 700 "$root"; } || die "can't use the state folder $root"
+  id_safe_dir "$root" || die "can't use the state folder: $ID_ERROR"
+  root=$ID_DIR
 }
 # sweep: deletes folders whose session ended more than a day ago. Renamed first, so none is ever seen half deleted.
 sweep() {
@@ -352,6 +360,17 @@ netrc_names_github() {
   done
   return 1
 }
+# sq TEXT: in single quotes, which every sh reads (bash's %q writes $'…' for some characters).
+sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+# git_refuses: true when git, asked for a login to a repo outside the forks, is stopped by the identity's helper. Any
+# other end, a prompt that is only switched off included, means that git would have gone on to another source.
+git_refuses() {
+  local out
+  out=$(git rev-parse --git-dir >/dev/null 2>&1 || unset GIT_DIR
+    printf 'protocol=https\nhost=github.com\npath=%s\n\n' "${ID_REPOS[0]}" | GIT_TERMINAL_PROMPT=0 git credential fill 2>&1) && return 1
+  case "$out" in *"told us to quit"*) return 0 ;; esac
+  return 1
+}
 # shellcheck disable=SC2329
 not_handed_over() { local s; for s in "$token" "$author_token" "$push_token"; do revoke "$s"; done; [ -z "${dir:-}" ] || rm -rf "$dir"; }
 cmd_run() {
@@ -364,7 +383,18 @@ cmd_run() {
   git_bypass && die "git would go past the identity ($err); change that first"
   # git reads settings from the environment from 2.31 on; an older one would ignore the identity's without a word.
   [ "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=pr.identity GIT_CONFIG_VALUE_0=yes git config --get pr.identity 2>/dev/null)" = yes ] || die "needs git 2.31 or newer"
-  local now a_ends a_next p_ends p_next n v root=""
+  local now a_ends a_next p_ends p_next n v k root=""
+  # These win over a clone's own name, so commits there would be yours. Refused, not dropped: commits in your workspace
+  # may rely on them.
+  for v in GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL; do
+    [ -z "${!v+x}" ] || die "$v is set, so commits in the author's clone would carry that name; unset it (user.name and user.email in your git settings do the same for your own commits)"
+  done
+  # Decimal, as git reads it: bash would take 010 for eight.
+  n=$((10#$(int_or "${GIT_CONFIG_COUNT:-}" 0)))
+  for ((v = 0; v < n; v++)); do
+    k="GIT_CONFIG_KEY_$v"
+    case "$(lower "${!k:-}")" in user.name|user.email|author.*|committer.*) die "$k sets a name for commits, which would win over the one in the author's clone; unset it" ;; esac
+  done
   state_root; sweep
   dir=$(mktemp -d "$root/s.XXXXXX") || die "can't create a folder in $root"
   trap not_handed_over EXIT; trap 'exit 1' INT TERM HUP QUIT
@@ -378,7 +408,7 @@ cmd_run() {
   push_token=$token p_ends=$ends p_next=$((ends - (ends - now) / 3)) token="" jwt=""
   # git's credential helper. quit=1 stops git: it asks no other helper and no person.
   { printf '#!/bin/sh\n# git credential helper of pr-identity: the fork owner'"'"'s repositories on github.com only.\n'
-    printf 'dir=%q owner=%q\n' "$dir" "$(lower "$ID_fork_owner")"
+    printf 'dir=%s owner=%s\n' "$(sq "$dir")" "$(sq "$(lower "$ID_fork_owner")")"
     cat <<'EOS'
 [ "$1" = get ] || exit 0
 p="" h="" path=""
@@ -401,13 +431,17 @@ EOS
   author_token="" push_token=""
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
   export GH_CONFIG_DIR="$dir/gh" PR_IDENTITY_DIR="$dir"
+  # No askpass program and no prompt: both can answer with your own login. An empty GIT_ASKPASS switches off
+  # core.askPass and SSH_ASKPASS too.
+  export GIT_ASKPASS="" GIT_TERMINAL_PROMPT=0
   # An empty helper clears the ones set up on the machine, for this host only.
-  n=$(int_or "${GIT_CONFIG_COUNT:-}" 0)
   gitconf() { export "GIT_CONFIG_KEY_$n=$1" "GIT_CONFIG_VALUE_$n=$2"; n=$((n + 1)); export GIT_CONFIG_COUNT=$n; }
   gitconf credential.https://github.com.helper ""
-  gitconf credential.https://github.com.helper "!$(printf %q "$dir/credential")"
+  # The setting itself stops git when the script is gone or can't run.
+  gitconf credential.https://github.com.helper "!f() { $(sq "$dir/credential") \"\$@\" || echo quit=1; }; f"
   gitconf credential.https://github.com.useHttpPath true
   gitconf http.https://github.com/.extraHeader ""
+  git_refuses || die "git doesn't refuse a repo outside the forks here, so it could use a login of yours"
   umask "$was_umask"
   if [ -n "$had_lc" ]; then LC_ALL=$was_lc; else unset LC_ALL; fi
   exec "$@"
@@ -431,6 +465,7 @@ cmd_whoami() {
     esac
   done
   git_bypass && die "git would go past the identity here ($err)"
+  git_refuses || die "git doesn't refuse a repo outside the forks here, so it could use another login than the identity's"
   echo "account: $me"; echo "owner: $ID_owner_login"
 }
 cmd_fork() {
@@ -446,15 +481,19 @@ cmd_fork() {
 
 # --- checkout ---------------------------------------------------------------------------------------------------------
 cmd_checkout() {
-  local repo=${1:-} to=${2:-} branch="" r found="" fork url id rc made=0
+  local repo=${1:-} to=${2:-} branch="" r v found="" fork url id mail rc made=0
   [ $# -ge 2 ] || die "usage: pr-identity checkout OWNER/REPO DIR [--branch NAME]"
   shift 2
+  need jq curl openssl git
+  # Inside a git hook, for example, git's variables name another repository, and `git -C` follows them. The count stays:
+  # a session's identity is in those settings.
+  r=$(git rev-parse --local-env-vars) && [ -n "$r" ] || die "git can't list its own variables"
+  for v in $r; do [ "$v" = GIT_CONFIG_COUNT ] || unset "$v"; done
   if [ $# -gt 0 ]; then
     [ "$1" = --branch ] && [ $# = 2 ] && [ -n "$2" ] || die "checkout doesn't take '$1'"
     branch=$2
     git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "bad branch name"
   fi
-  need jq curl openssl git
   settings
   for r in "${ID_REPOS[@]}"; do [ "$(lower "$r")" = "$(lower "$repo")" ] && found=$r; done
   [ -n "$found" ] || die "$repo isn't one of the author or intake repos"
@@ -471,21 +510,26 @@ cmd_checkout() {
   [ $rc = 0 ] && [ "$code" = 200 ] && [ "$(field .login)" = "$ID_author_login" ] && id=$(field '.id | numbers') || die "can't read the account $ID_author_login ($(why $rc))"
   revoke "$token" || warn "warning: a token couldn't be revoked; it ends by itself within an hour"
   token=""
-  export GIT_TERMINAL_PROMPT=0
+  export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=""
   umask "$was_umask"
   # mkdir says whether this run made the folder: only then may a failure delete it.
   mkdir "$to" 2>/dev/null || die "can't create $to"
   made=1
   git clone -q "https://github.com/$repo" "$to" || die "can't clone $repo"
   g() { git -C "$to" "$@"; }
-  url="https://github.com/$fork"
+  url="https://github.com/$fork" mail="$id+$ID_author_login@users.noreply.github.com"
   { g remote set-url --push origin "no-push://an-author-pushes-to-the-fork" && g remote add fork "$url" \
       && g config remote.pushDefault fork && g config push.default current && g config push.autoSetupRemote true \
-      && g config user.name "$ID_author_login" && g config user.email "$id+$ID_author_login@users.noreply.github.com" \
+      && g config user.name "$ID_author_login" && g config author.name "$ID_author_login" && g config committer.name "$ID_author_login" \
+      && g config user.email "$mail" && g config author.email "$mail" && g config committer.email "$mail" \
       && g config commit.gpgSign false && g config tag.gpgSign false; } || die "can't set up the clone"
   # What git would really use, after every url.*.insteadOf of the machine.
   [ "$(g remote get-url --push fork)" = "$url" ] && [ "$(g remote get-url fork)" = "$url" ] \
     || die "a git setting on this machine rewrites https://github.com addresses, so a push to the fork wouldn't use the identity; remove it"
+  # The names git would really put on a commit: a variable or a setting from the environment wins over the clone's own.
+  for v in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+    case "$(g var $v 2>/dev/null)" in "$ID_author_login <$mail> "*) ;; *) die "commits in this clone would carry another name than $ID_author_login (is a GIT_AUTHOR_… or GIT_COMMITTER_… variable set?)" ;; esac
+  done
   g fetch -q fork || die "can't fetch $fork"
   if [ -n "$branch" ]; then
     if g rev-parse -q --verify "refs/remotes/fork/$branch" >/dev/null; then r=fork

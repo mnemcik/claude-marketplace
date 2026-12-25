@@ -50,6 +50,26 @@ id_hidden() {
   done
 }
 
+# id_safe_dir DIR: true when the folder is yours and writable by you alone, and every folder above it is yours or root's
+# and not writable by group or others, unless sticky: nobody else can swap a part of the path. Sets ID_DIR, its path
+# without links, for all later use; or ID_ERROR.
+# shellcheck disable=SC2034
+id_safe_dir() {
+  local d o u
+  ID_DIR=""
+  u=$(id -u) && d=$(CDPATH="" cd -P -- "$1" 2>/dev/null && pwd -P) && [ -n "$d" ] || { ID_ERROR="can't open the folder $1"; return 1; }
+  case "$d" in *[[:cntrl:]]*) ID_ERROR="a control character in the path of the folder $1"; return 1 ;; esac
+  # A find that fails or complains counts as a hit.
+  o=$(find "$d" -prune \( ! -user "$u" -o -perm -020 -o -perm -002 \) -print 2>&1) && [ -z "$o" ] \
+    || { ID_ERROR="the folder $d isn't yours, or group or others can write to it"; return 1; }
+  ID_DIR=$d
+  while [ "$d" != / ]; do
+    d=$(dirname "$d")
+    o=$(find "$d" -prune \( ! -user "$u" ! -user 0 -o \( -perm -020 -o -perm -002 \) ! -perm -1000 \) -print 2>&1) && [ -z "$o" ] \
+      || { ID_ERROR="the folder $d, above $1, isn't yours or root's, or group or others can write to it"; ID_DIR=""; return 1; }
+  done
+}
+
 # identity_load [PROFILE]: the settings of that profile, or without one of the user settings.
 # Returns 0 configured (sets ID_<setting> and the array ID_REPOS), 2 not configured, 1 with the reason in ID_ERROR.
 # ID_* are read by the scripts that source this file.
@@ -61,7 +81,8 @@ identity_load() {
   command -v jq >/dev/null 2>&1 || { ID_ERROR="jq not found (needed to read the settings)"; return 1; }
   if [ -n "$profile" ]; then
     case "$profile" in *[!A-Za-z0-9_]*|_*) ID_ERROR="bad profile name"; return 1 ;; esac
-    f="${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles/$profile.json"
+    id_safe_dir "${XDG_CONFIG_HOME:-${HOME:-}/.config}/pr-workflow/profiles" || { ID_ERROR="profile $profile: $ID_ERROR"; return 1; }
+    f="$ID_DIR/$profile.json"
     { [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && [ -z "$(find "$f" -prune \( -perm -020 -o -perm -002 \) -print 2>&1)" ]; } \
       || { ID_ERROR="profile $profile: no such file, a link, not yours, or writable by others"; return 1; }
     out=$(jq -c -s "$ID_JQ"' if length != 1 or (.[0] | type) != "object" then {error: "not one JSON object"} else identity_read end' "$f" 2>/dev/null) \

@@ -73,7 +73,13 @@ profile="" plugin_id=""
 adddirs=()
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
-case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
+# Started through a link, the plugin's other files are next to the file it leads to.
+self=$0; case "$self" in */*) ;; *) self=./$self ;; esac
+while [ -L "$self" ]; do
+  to=$(readlink "$self") && [ -n "$to" ] || die "can't follow the link $self"
+  case "$to" in /*) self=$to ;; *) self=${self%/*}/$to ;; esac
+done
+here=${self%/*}
 # shellcheck source=../lib/identity-settings.sh
 . "$here/../lib/identity-settings.sh" || die "can't read the plugin's lib/identity-settings.sh"
 # A value starting with -- is the next flag, not a value (--branch --continue).
@@ -230,7 +236,7 @@ fi
 # The plugin id from the cache layout …/<marketplace>/pr-workflow/<version>/bin/pr-session.
 derive_plugin_id() {
   local b v p m
-  b=$(cd -P "$(dirname "$0")" 2>/dev/null && pwd) || return 1
+  b=$(cd -P "$here" 2>/dev/null && pwd) || return 1
   [ "$(basename "$b")" = bin ] || return 1
   v=$(dirname "$b"); p=$(dirname "$v")
   [ "$(basename "$p")" = pr-workflow ] || return 1
@@ -420,7 +426,7 @@ if [ "$manual" = 0 ]; then
 fi
 
 # The author identity: read where the session itself will read it, and checked with GitHub.
-identity=0 pi="$(cd -P "$(dirname "$0")" && pwd)/pr-identity"
+identity=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 if [ "$role" = author ]; then
   identity_load "$profile"
   case $? in
@@ -437,7 +443,7 @@ fi
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
 
 # Pane close-out (#65): a watch made below is removed again unless the start succeeds.
-pc="$(cd -P "$(dirname "$0")" && pwd)/pr-pane-close"
+pc="$(cd -P "$here" && pwd)/pr-pane-close"
 watch="" keep=0
 trap '[ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1' EXIT
 # claude_pid: the first ancestor of this script whose command's basename is claude.
@@ -521,7 +527,21 @@ args=()
 [ "$identity" = 1 ] && args=(bash "$pi" run --)
 args+=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
 [ "$full" = 0 ] && args+=(--no-chrome)
-envp=""; [ -n "$profile" ] && envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") "
+envp="" envl=""
+if [ "$role" = author ]; then
+  # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
+  # this one's, so all three are written down, set or unset.
+  unsets="" sets=""
+  for k in CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE; do
+    case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=${!k:-}; case "$v" in ''|/*) ;; *) v="$PWD/$v" ;; esac ;; esac
+    if [ -n "$v" ]; then
+      v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
+    else unsets="$unsets-u $k "; envl="${envl}unset $k"$'\n'; fi
+  done
+  envp="env $unsets$sets"
+elif [ -n "$profile" ]; then
+  envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
+fi
 
 if [ "$manual" = 1 ]; then
   printf 'cd %q && %s%s -- "$(cat %q)"\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
@@ -532,7 +552,7 @@ launcher="$run_dir/launcher.sh"
 {
   echo '#!/bin/bash'
   # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
-  if [ -n "$profile" ]; then printf 'export PR_WORKFLOW_PROFILE=%q\n' "$profile"; fi
+  printf '%s' "$envl"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
