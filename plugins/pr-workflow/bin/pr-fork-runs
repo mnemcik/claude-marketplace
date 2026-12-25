@@ -119,13 +119,16 @@ has_workflow() {
     [ -n "$p" ] || continue
     [[ $p =~ ^\.github/workflows/[A-Za-z0-9._-]+$ ]] || return 0   # a name that isn't put into a request
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
+    # A carriage return inside a line is a line break in YAML, and not here.
+    grep -q $'\r.' <<< "$text" && return 0
     raw=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/^[[:space:]]*#.*//' \
       | awk '/^["\047]?(on|true)["\047]?[[:space:]]*:/ {on = 1; print; next} on && /^[^[:space:]-]/ {exit} on')
     [ -n "$raw" ] || return 0
     on=$(sed 's/[[:space:]]#.*//' <<< "$raw")
-    # Unclear: a backslash, a # on a line with a quote, a quote that isn't closed on its line, or brackets that don't
-    # balance (a list that goes on in the first column was cut off).
-    awk -v q="'" '/\\/ {u = 1} /#/ && (/"/ || index($0, q)) {u = 1} {l = $0; if (gsub(/"/, "", l) % 2 || gsub(q, "", l) % 2) u = 1} END {exit !u}' <<< "$raw" && return 0
+    # Unclear: a backslash, a quote that isn't closed on its line, a # or a bracket inside quotes, or brackets that
+    # don't balance (a list that goes on in the first column was cut off).
+    awk -v q="'" '/\\/ {u = 1} {l = $0; if (gsub(/"/, "", l) % 2 || gsub(q, "", l) % 2) u = 1}
+      {l = $0; while (match(l, "\"[^\"]*\"|" q "[^" q "]*" q)) {if (substr(l, RSTART, RLENGTH) ~ /[][{}#]/) u = 1; l = substr(l, RSTART + RLENGTH)}} END {exit !u}' <<< "$raw" && return 0
     [ "$(tr -cd '[{' <<< "$on" | wc -c)" -eq "$(tr -cd ']}' <<< "$on" | wc -c)" ] || return 0
     # A YAML alias (*name) stands for text from elsewhere in the file: it counts as having one.
     grep -Eq '(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|(^|[[:space:],[{])\*[A-Za-z0-9_]' <<< "$on" && return 0

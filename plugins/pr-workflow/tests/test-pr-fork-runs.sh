@@ -126,8 +126,10 @@ reset; rm "$FIX/wf/ci.yml"; none "an empty folder"
 reset; wf ci.yml 'on:\n  push:\njobs:\n  a:\n    if: github.event_name == '"'"'pull_request'"'"'\n'; none "named in a job only"
 reset; wf ci.yml '# pull_request\non: push # not pull_request\njobs: 1\n'; none "named in a comment only"
 reset; wf ci.yml 'on:\n  # don'"'"'t run on pull_request\n  push:\n    branches: ["main"]\njobs: 1\n'; none "a comment line with a quote"
+reset; wf ci.yml 'on:\r\n  push: {branches: ["main", '"'"'v*'"'"'], tags: ["v1"]}\r\njobs: 1\r\n'; none "quotes and brackets, all clear"
+reset; wf ci.yml 'on:\n  schedule:\n    - cron: "0 3 * * 1"  # Mondays, not on pull_request\njobs: 1\n'; none "a comment after a quoted value"
 reset; wf ci.yml 'on:\n  pull_request_target:\n  pull_request_review:\njobs: 1\n'; none "other events with that beginning"
-for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: *all\n' 'on:\n  - *one\n' 'on: [push,\npull_request]\njobs: 1\n' 'on: {push: {branches: ["a #b"]}, pull_request: {}}\n' "on: {push: {branches: ['a #b']}, pull_request: {}}\n" 'on: "pull\\\\x5frequest"\n' 'on: "pull_\n  request"\n' 'on: ["push", "a\n#b", pull_request]\n' 'name: no trigger found\n'; do
+for x in 'on: pull_request\n' 'on: [push, pull_request]\n' '"on":\n  pull_request:\n    branches: [main]\n' "'on':\n- push\n- pull_request\njobs: 1\n" 'on:\r\n  pull_request:\r\njobs: 1\r\n' 'on: {pull_request: {}}\n' 'on: *all\n' 'on:\n  - *one\n' 'on: [push,\npull_request]\njobs: 1\n' 'on: {push: {branches: ["a #b"]}, pull_request: {}}\n' "on: {push: {branches: ['a #b']}, pull_request: {}}\n" 'on: "pull\\\\x5frequest"\n' 'on: "pull_\n  request"\n' 'on: [push, "]",\npull_request]\njobs: 1\n' "on: [push, '}]',\npull_request]\njobs: 1\n" 'on: # x\r  pull_request:\njobs: 1\n' 'on: ["push", "a\n#b", pull_request]\n' 'name: no trigger found\n'; do
   reset; wf ci.yml "$x"; run check o/r 5; t "a trigger: $x" 2 "has no run yet"; done
 reset; wf a.yml 'on: push\n'; wf b.yaml 'on: pull_request\n'; run check o/r 5; t "in the second file" 2 "has no run yet"
 reset; wf notes.md 'on: pull_request\n'; rm "$FIX/wf/ci.yml"; none "not a workflow file"
