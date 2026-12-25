@@ -44,7 +44,7 @@ for f in owner-questions.sh session-state.sh status.jq; do [ -f "$lib/$f" ] || d
 . "$lib/session-state.sh"
 
 repos="" tracker="" gate="" version="" now="" root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow"
-record=false full=false explain=false redo=false json=0 listed=0
+given=0 record=false full=false explain=false redo=false json=0 listed=0
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,7 +53,7 @@ while [ $# -gt 0 ]; do
     --gate) need "$@"; gate=$2; shift 2 ;;
     --version) need "$@"; version=$2; shift 2 ;;
     --now) need "$@"; now=$2; shift 2 ;;
-    --state-dir) need "$@"; root=$2; shift 2 ;;
+    --state-dir) need "$@"; root=$2 given=1; shift 2 ;;
     --record) record=true; shift ;;
     --full) full=true; shift ;;
     --explain) explain=true; shift ;;
@@ -91,7 +91,7 @@ j_record='
   def list(f): type == "array" and all(.[]; f);
   def good: type == "object" and .v == 1 and (.time | str) and (.time | fromdateiso8601 | type) == "number"
     and (.rows | list(type == "object" and (.window | str) and (.item | opt) and (.state | str) and (.mark | str)))
-    and (.sessions | list(type == "object" and (.window | str) and (.start | str) and (.stop | opt) and all(.item, .repo, .pr, .takeover; opt) and (.branches | list(str))))
+    and (.sessions | list(type == "object" and (.window | str) and (.start | str) and (.stop | opt) and (.wid | opt) and all(.item, .repo, .pr, .takeover; opt) and (.branches | list(str))))
     and (.now | opt) and (.explained | type == "object" and all(.[]; str))
     and (.listed | type == "object" and (.triage | list(str)) and (.decided | list(type == "object" and (.url | str) and (.decisions | list(str)))));
   select(good and (.before == null or (.before | good)))'
@@ -145,11 +145,12 @@ q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owne
 # One page to an item's facts. The entries of further pages are appended.
 j_item='
   def who: {login: (.author.login // null), bot: (.author.__typename == "Bot")};
-  def entry($k; $at): {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
+  def whole: if (.url | type) == "string" then . else error("shape") end;
+  def entry($k; $at): whole | if ($at | type) == "string" then . else error("shape") end | {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
   .data.repository.issueOrPullRequest
   | (.commits.nodes[0].commit) as $k
   | {url, is_pr: (.__typename == "PullRequest"), state, body: (.body // ""), created: .createdAt, closed: .closedAt, edited: .lastEditedAt,
-     labels: [.labels.nodes[].name],
+     labels: [.labels.nodes[].name | if type == "string" then . else error("shape") end],
      events: [.timelineItems.nodes[] | select(.createdAt != null) | {type: (if has("label") then "labeled" else "reopened" end), label: (.label.name // ""), login: (.actor.login // null), at: .createdAt}],
      closing: [(.closingIssuesReferences.nodes // [])[] | if (.state | type) == "string" then . else error("shape") end | {state, closed: .closedAt}],
      prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and .author.login == $owner) | .url] | unique),
@@ -158,7 +159,7 @@ j_item='
        then {name, workflow: (.checkSuite.workflowRun.workflow.name // ""), at: .startedAt, state: (if .status == "COMPLETED" then .conclusion else .status end)}
        else {name: .context, workflow: "", at: .createdAt, state} end],
      entries: ([.comments.nodes[] | entry("comment"; .createdAt)]
-       + [(.reviews.nodes // [])[] | select(.submittedAt != null) | entry("review"; .submittedAt), (.comments.nodes[] | entry("review-comment"; .createdAt))]),
+       + [(.reviews.nodes // [])[] | whole | select(.submittedAt != null) | entry("review"; .submittedAt), (.comments.nodes[] | entry("review-comment"; .createdAt))]),
      cut: ([(.reviews.nodes // [])[] | .comments.pageInfo.hasNextPage] + [$k.statusCheckRollup.contexts.pageInfo.hasNextPage, .closingIssuesReferences.pageInfo.hasNextPage] | any),
      cut_prs: ([.closedByPullRequestsReferences.pageInfo.hasNextPage, .refs.pageInfo.hasPreviousPage] | any)} + who
   | if (.url | type) == "string" and (.created | type) == "string" then . else error("shape") end'
@@ -239,7 +240,7 @@ done
 if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
 
 # --- the sessions -----------------------------------------------------------------------------------------------------
-prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
+wid=""; prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
 iso() { jq -nr --argjson t "$1" '$t | todate'; }
 : > "$T/sessions"; : > "$T/others"; : > "$T/intakes"; manual=true seen_tmux=0
 # add_session FILE WINDOW STATE PUSH DIALOG: an author's row facts from its first message.
@@ -256,18 +257,18 @@ add_session() {
   # With no branch at all, the PR can't be found.
   [ -n "$br" ] || case "$(start_field "$f" checkout)/$(start_field "$f" stop)" in /analysis|/spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" ;; esac
   jq -nc --arg w "$2" --arg item "$item" --arg stop "$(start_field "$f" stop)" --arg cont "$(start_field "$f" continue)" --arg start "$(iso "$(file_time "$f")")" \
-    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
+    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg wid "${wid:-}" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
     'def n: if . == "" then null else . end;
-     {window: $w, item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
+     {window: $w, wid: ($wid | n), item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
 }
 : > "$T/unclear"
 # check_start WINDOW FILE: reports start folders that don't say clearly what runs in that window.
 check_start() { ! start_unclear "$prompts" "$1" "$2" || { printf '%s\n' "$1" >> "$T/unclear"; failed "window $1" "its start folder can't be read or has no usable first message"; }; }
-# With no folder yet and no earlier message, nothing was ever started here.
+# With no folder yet, no --state-dir and no session in an earlier message, nothing was ever started here.
 if ! { [ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ]; }; then
   up=$prompts; while [ ! -e "$up" ] && [ ! -L "$up" ] && [ "$up" != "${up%/*}" ] && [ -n "${up%/*}" ]; do up=${up%/*}; done
-  if [ "$up" = "$prompts" ] || [ ! -x "$up" ] || [ "$prev" != null ] || [ "$damaged" = 1 ]; then failed "the start folders" "$prompts isn't there or can't be read"; fi
+  if [ "$up" = "$prompts" ] || [ ! -x "$up" ] || [ "$given" = 1 ] || [ "$damaged" = 1 ] || jq -e '. != null and (.sessions | length) > 0' <<< "$prev" >/dev/null; then failed "the start folders" "$prompts isn't there or can't be read"; fi
 fi
 if [ -n "${TMUX:-}" ]; then
   manual=false
@@ -279,8 +280,8 @@ if [ -n "${TMUX:-}" ]; then
       [ -n "$wid" ] && [ "$wid" != "$self" ] || continue
       f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
       check_start "$name" "$f"
-      # An open window nobody can tell the session of isn't closed.
-      [ -n "$role" ] || printf '%s\n' "$name" >> "$T/unclear"
+      # An open window nobody can tell the session of isn't closed, under this name or the one it had.
+      [ -n "$role" ] || printf '%s\n' "$name" "$wid" >> "$T/unclear"
       if [ -n "$f" ] && [ "$(start_field "$f" profile)" != "$profile" ]; then continue; fi
       case "$role" in
         author|intake)
@@ -306,7 +307,7 @@ if [ -n "${TMUX:-}" ]; then
   else failed "the tmux session" "tmux didn't answer"; echo '{"window":"intake","session":"unknown"}' > "$T/intakes"; fi
 else
   jq -nc --arg w "${profile:+$profile-}intake" '{window: $w, session: "unknown"}' > "$T/intakes"
-  while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")"; done <<< "$(for f in "$prompts"/*.??????; do [ -e "$f" ] || [ -L "$f" ] || continue; f=${f##*/}; printf '%s\n' "${f%.??????}"; done | sort -u)"
+  while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")"; done <<< "$(find "$prompts" -mindepth 1 -maxdepth 1 -name '*.??????' -mtime -7 2>/dev/null | sed 's#^.*/##; s/[.]......$//' | sort -u)"
   while IFS= read -r f; do
     [ -n "$f" ] && [ -r "$f" ] || continue
     name=$(start_field "$f" window)
@@ -320,7 +321,7 @@ jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tm
   . as $open
   | [ .[] | . as $s | ([$old[] | select(.window == $s.window and .item == $s.item) | .branches[]] ) as $b | .branches |= (. + $b | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)) ]
     + (if $manual then [] else [ $old[] | . as $o | select($open | any(.window == $o.window and .item == $o.item) | not)
-        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unclear | split("\n") | index($o.window) == null) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
+        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unclear | split("\n") | index($o.window) == null and ($o.wid == null or index($o.wid) == null)) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
   || die "can't put the sessions together"
 
 # The PR of each session.

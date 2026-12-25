@@ -63,14 +63,14 @@ screen_state() {
   text=$(grep -v '^[[:space:]]*$')
   # A choice cursor below the input box, or without one, is a dialog's: an input box is a `❯` right under a rule, so a line
   # of a wrapped choice that starts with that character isn't one, and neither is a dialog a message above the box quotes.
-  below=$(awk -v p="$PAT_INPUT" -v c="$PAT_CHOICE" '{l[NR]=$0; if ($0 ~ c) cur=NR; else if ($0 ~ p) {any=NR; if (l[NR-1] ~ /^─/) box=NR}}
-    END {if (cur > box) {print "choice"; any=cur} else print "box"; if (any) for (i = any + 1; i <= NR; i++) print l[i]}' <<< "$text")
-  [ "${below%%$'\n'*}" = box ] || choice=1
+  below=$(awk -v p="$PAT_INPUT" -v c="$PAT_CHOICE" '{l[NR]=$0; if ($0 ~ c) {cur=NR; typed=(l[NR-1] ~ /^─/)} else if ($0 ~ p) {any=NR; if (l[NR-1] ~ /^─/) box=NR}}
+    END {if (cur > box) {print typed ? "typed" : "choice"; any=cur} else print "box"; if (any) for (i = any + 1; i <= NR; i++) print l[i]}' <<< "$text")
+  case "${below%%$'\n'*}" in choice) choice=1 ;; typed) choice=2 ;; esac
   case "$below" in *$'\n'*) below=${below#*$'\n'} ;; *) below="" ;; esac
-  # The choices can quote any text, so Claude Code's own footer is only what stands below a rule under them (an input box
-  # ends with one, with a list typed into it too).
+  # The choices can quote any text, so Claude Code's own footer is only what stands below a rule under them. That is an input
+  # box only when the cursor itself stands right under a rule too ("typed": a list typed into the box).
   footer=$below
-  if [ "$choice" = 1 ]; then
+  if [ "$choice" != 0 ]; then
     footer=$(awk 'on {print} /^─/ {on=1}' <<< "$below")
     if grep -qiF "$PAT_CANCEL" <<< "$below" || tail -20 <<< "$text" | grep -Eq "$PAT_TRUST"; then
       if grep -Eq "$PAT_IDLE|$PAT_WORKING" <<< "$footer"; then echo unknown; else echo dialog; fi
@@ -79,9 +79,9 @@ screen_state() {
   fi
   if [ "$3" = 1 ] || grep -Eq "$PAT_SHELL" <<< "$2"; then echo ended; return; fi
   # A list of choices with a footer this script doesn't know, and no input box.
-  if [ "$choice" = 1 ] && [ -z "$footer" ]; then echo unknown; return; fi
+  if [ "$choice" = 1 ] || { [ "$choice" = 2 ] && [ -z "$footer" ]; }; then echo unknown; return; fi
   if grep -qF "$PAT_WORKING" <<< "$footer
-$([ "$choice" = 1 ] || tail -5 <<< "$text")"; then echo working; return; fi
+$([ "$choice" != 0 ] || tail -5 <<< "$text")"; then echo working; return; fi
   # The session's last printed line: the one above the last timer, or, when a message without a timer follows it, the
   # last line above the input box or the recap under it. Only what stands below the last thing typed counts.
   above=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" -v t="$PAT_TIMER" -v m="$PAT_MESSAGE" -v r="$PAT_RECAP" '{l[NR]=$0; if ($0 ~ p) {prev=last; last=NR}}

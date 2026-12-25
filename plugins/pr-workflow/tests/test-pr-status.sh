@@ -384,7 +384,7 @@ part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
 s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s done-after-recap ended; s done-recap-sign-inside ended; s done-no-timer ended; s done-then-recap-then-more "at prompt"; s done-then-more-no-timer "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
-s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
+s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-over-rule unknown; s choice-over-rule-idle unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
 # What runs on while a prompt is open doesn't make it a new one; another command or address does.
 d() { # what, sed edit, same|other
   local a b; a=$(. "$here/lib/session-state.sh"; dialog_sum < "$panes/dialog-busy"); b=$(sed -E "$2" "$panes/dialog-busy" | (. "$here/lib/session-state.sh"; dialog_sum)); [ "$a" = "$b" ] && b=same || b=other; [ "$b" = "$3" ] && ok || no "c9: a prompt with $1 is $b, not $3"; }
@@ -439,7 +439,16 @@ f 'echo "take-over: nope" >> "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"'
 f 'edit 7 ".closingIssuesReferences.pageInfo.hasNextPage=true"' "o/r#7 (more than 100 comments" hidden
 f 'rec; mv "$S/sessions/prompts" "$S/away"' "the start folders (" hidden
 # Before the first session was ever started there is no such folder, and nothing hides.
-reset; rm -r "$S"; run; has "c11 a new computer" "✅ Needs you: nothing"; hasnt "c11 a new computer" "Couldn't read"
+reset; for i in 1 2 3; do OUT=$(XDG_STATE_HOME="$tmp/new" "$ps" --repos o/r --record --full 2>&1); has "c11 a new computer, message $i" "✅ Needs you: nothing"; hasnt "c11 a new computer, message $i" "Couldn't read"; done
+rm -r "$S"; run; has "c11 a wrong --state-dir" "Couldn't read: the start folders ("; has "c11 a wrong --state-dir" "## ⚠️ Needs you: unknown"
+# A window that got another name is still open; once closed, it is closed.
+reset; intake; author a-one 1 spec dialog; issue 1 OPEN; rec; sed -i.bak 's/	a-one$/	my-note/' "$FIX/windows"; rec; is_row "c7 renamed" a-one ⚠️ "spec: couldn't be read"; has "c7 renamed" "## ⚠️ Needs you: unknown"; hasnt "c7 renamed" "closed before"
+close my-note; rec; is_row "c7 renamed, then closed" a-one ⚠️ "spec: closed before its work was finished"
+# Without tmux, an old folder without a first message is history; a new one isn't.
+reset; mkdir "$S/sessions/prompts/a-old.zzzzzz"; touch_at "$S/sessions/prompts/a-old.zzzzzz" 90000; ( unset TMUX TMUX_PANE; run; hasnt "c11 an old empty folder" "Couldn't read"; touch "$S/sessions/prompts/a-old.zzzzzz"; run; has "c11 a new empty folder" "Couldn't read: window a-old ("; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"
+f 'edit 1 ".comments.nodes=[null]"' "o/r#1 (GitHub didn't answer)" hidden
+f 'edit 7 ".reviews.nodes=[null]"' "o/r#7 (GitHub didn't answer)" hidden
+f 'edit 1 ".labels.nodes=[null]"' "o/r#1 (GitHub didn't answer)" hidden
 # A checkout that is gone, and no branch in the first message.
 for x in analysis spec implementation; do reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: $x" "checkout: $tmp/nowhere"; window a-one prompt; issue 1 OPEN; run
   has "c11 lost checkout, $x" "Couldn't read: window a-one (neither its checkout"; has "c11 lost checkout, $x" "## ⚠️ Needs you: unknown"; done
