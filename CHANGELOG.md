@@ -257,6 +257,14 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.23.0 — 2026-12-24 — messages that lead with what needs you, and `pr-status`
+
+- **Changed (breaking):** the status block is now the whole message, in one layout for the three roles: what happened, what needs the owner (one decision explained, the others as one line each), a table or a line with the state, what to check, and the question again. The marks are 🔵 working, 🟡 waiting but not on you, 🔴 waiting on you, 🟢 finished, ⚠️ problem; the old words and the seven-column table are gone, and every link is a full URL. Restart the orchestrator, the intake and the authors to get it; a session on an older version keeps its block. ([#55](https://github.com/mnemcik/claude-marketplace/issues/55))
+- **Added:** `pr-status` prints the orchestrator's message from tmux and GitHub, and the session fills in only the parts that need judgement. It lists every open session of the run, marks what changed since the last message, prints one line when nothing did, and names every read that failed. `--json` gives the same data to scripts.
+- **Changed:** the output of `pr-owner-post show` no longer goes into the orchestrator's messages. The session reads all of it before it explains a question and again before it posts the answer, and tells the owner what changed in between.
+- **Changed:** two first lines are fixed, so the state can be read from GitHub: a maintainer review starts ``Review <n> (maintainer side) at `<sha7>`: clean`` or `: not clean`, and an author's proposal `Question for the owner: proposed analysis` or `: proposed agreement`.
+- **Fixed:** a PR whose "head ready" line was refused, and a draft PR, no longer count as handed over, and a release hold that fits none of the words waits on the owner. ([#107](https://github.com/mnemcik/claude-marketplace/issues/107))
+
 ### 0.22.0 — 2026-12-23 — standing decisions
 
 - **Added:** `standing_decisions` (default `false`). With it on, an author or the intake settles a gap in an agreed spec without asking, when the gap is of an allowed kind and no exception applies. Each decision is recorded in one comment, checked by the other role before the gate, listed in the status block while its issue is open (label `decision-applied`), and can be overturned with a `Decision overturned:` post on the issue (label `decision-overturned`): before the gate, the approval and every merge the intake compares the PR with the overturns as they read then and holds a PR that doesn't do what one says, after the merge it opens a follow-up issue. An agreement can opt its item out. ([#54](https://github.com/mnemcik/claude-marketplace/issues/54))

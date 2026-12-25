@@ -1,0 +1,15 @@
+ Bash command
+
+   rm -r build
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ tab to amend · esc to cancel
+  ◯ reviewer 0  Running tests
+  ◯ reviewer 1  Running tests
+  ◯ reviewer 2  Running tests
+  ◯ reviewer 3  Running tests
+  ◯ reviewer 4  Running tests
+  ◯ reviewer 5  Running tests
+  esc to interrupt

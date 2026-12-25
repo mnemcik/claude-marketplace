@@ -1,0 +1,393 @@
+#!/bin/bash
+# pr-status — read tmux and GitHub, and print the orchestrator's message to the owner: what waits on the owner, every
+# open session with its state, and what else to check. Part of the pr-workflow plugin (skill pr-workflow:pr-orchestrator).
+#
+# Usage:
+#   pr-status [--record [--version V] [--full] [--now URL|step] [--explain] [--redo]] [--json]
+#             --repos OWNER/REPO[,…] [--tracker URL] [--gate NAME] [--state-dir DIR]
+#   pr-status --listed --repos OWNER/REPO[,…] [--tracker URL] [--state-dir DIR]
+#
+# The message has slots, "<<…>>", for what needs judgement; the session replaces each one and copies the rest as printed.
+# --record    this output goes to the owner: compare with the last recorded message, mark what changed, and remember this
+#             one. Nothing changed: one line. Without it the full message is printed and nothing is stored.
+# --version V the first message of a session: names the version. It and --full always print the whole message.
+# --now       the entry explained in full: a URL "Needs you" lists (kept until it is answered), or `step` for a step only
+#             the session knows of (for this run only).
+# --explain   print the explanation slots again for a question that was explained before.
+# --redo      the last recorded message never reached the owner: start from the one before it.
+# --json      the same data as JSON. --gate is the gate status's name; it isn't counted as a check.
+# --listed    print the applied issues and decisions the last recorded message listed ("triage URL", "decision URL").
+#
+# Which sessions: the windows of this tmux session that pr-session started (their start folder under DIR/sessions/prompts),
+# except the caller's own, with the caller's PR_WORKFLOW_PROFILE; plus windows of the last recorded message that are gone.
+# Without tmux: the start folders of the last 7 days. DIR defaults to ${XDG_STATE_HOME:-~/.local/state}/pr-workflow; the
+# record is DIR/status/<key>.json, one per tracker, or per repo set without one.
+#
+# GitHub calls (gh): 1 for the login; per repo 3 label lists and 1 list of draft advisories (the tracker's repo, if it is
+# another: 1 label list); per session branch 1; per issue, PR and advisory read 1; plus further pages, and 1 more for a PR
+# whose merge state GitHub is still computing. Issues and PRs read: those of the sessions, those labelled needs-owner, and
+# those labelled decision-applied with their PRs. Each is read once.
+#
+# Titles and comment texts are never printed. A read that fails is listed under "Couldn't read".
+# Exit codes: 0 printed; 1 usage error, or no message could be built.
+
+set -u
+export LC_ALL=C
+die() { echo "pr-status: $*" >&2; exit 1; }
+command -v jq >/dev/null || die "needs jq"
+command -v gh >/dev/null || die "needs gh"
+lib=$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd) || die "missing the plugin's lib folder"
+for f in owner-questions.sh session-state.sh windows.jq status.jq; do [ -f "$lib/$f" ] || die "missing $lib/$f"; done
+# shellcheck source=../lib/owner-questions.sh
+. "$lib/owner-questions.sh"
+# shellcheck source=../lib/session-state.sh
+. "$lib/session-state.sh"
+
+repos="" tracker="" gate="" version="" now="" root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow"
+given=0 record=false full=false explain=false redo=false json=0 listed=0
+need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repos) need "$@"; repos="$repos,$2"; shift 2 ;;
+    --tracker) need "$@"; tracker=$2; shift 2 ;;
+    --gate) need "$@"; gate=$2; shift 2 ;;
+    --version) need "$@"; version=$2; shift 2 ;;
+    --now) need "$@"; now=$2; shift 2 ;;
+    --state-dir) need "$@"; root=$2 given=1; shift 2 ;;
+    --record) record=true; shift ;;
+    --full) full=true; shift ;;
+    --explain) explain=true; shift ;;
+    --redo) redo=true; shift ;;
+    --json) json=1; shift ;;
+    --listed) listed=1; shift ;;
+    -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument $1" ;;
+  esac
+done
+if [ "$record" = false ] && { [ -n "$version" ] || [ -n "$now" ] || [ "$full" = true ] || [ "$explain" = true ] || [ "$redo" = true ]; }; then
+  die "--version, --full, --now, --explain and --redo go with --record"
+fi
+case "$version" in *[!A-Za-z0-9._+-]*) die "bad --version" ;; esac
+list=$(printf '%s' "$repos" | tr ',' '\n' | tr -d ' \t' | tr '[:upper:]' '[:lower:]' | sed '/^$/d' | sort -u)
+[ -n "$list" ] || die "--repos needs at least one owner/repo"
+grep -Evq '^[a-z0-9_.-]+/[a-z0-9_.-]+$' <<< "$list" && die "bad owner/repo in --repos"
+url_re='^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[0-9]+$'
+trepo=""
+if [ -n "$tracker" ]; then
+  [[ "$tracker" =~ $url_re ]] || die "bad --tracker (an issue's URL)"
+  trepo=$(printf '%s' "$tracker" | cut -d/ -f4-5 | tr '[:upper:]' '[:lower:]')
+fi
+
+# --- the record -------------------------------------------------------------------------------------------------------
+key_of() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | cksum | tr ' ' '-'; }
+store="$root/status"; rkey=$(key_of "repos $(printf '%s' "$list" | tr '\n' ',')")
+rec="$store/$rkey.json"; from=$rec
+if [ -n "$tracker" ]; then rec="$store/$(key_of "tracker $tracker").json"; [ -e "$rec" ] || [ -L "$rec" ] || from="$store/$rkey.json"; [ -e "$rec" ] && from=$rec; fi
+prev=null damaged=0
+# A record whose parts, or those of the one before it, haven't the shape this script writes is damaged.
+j_record='
+  def str: type == "string";
+  def opt: . == null or type == "string";
+  def list(f): type == "array" and all(.[]; f);
+  def good: type == "object" and .v == 1 and (.time | str) and (.time | fromdateiso8601 | type) == "number"
+    and (.rows | list(type == "object" and (.window | str) and (.item | opt) and (.state | str) and (.mark | str)))
+    and (.sessions | list(type == "object" and (.window | str) and (.start | str) and (.stop | opt) and (.wid | opt) and all(.item, .repo, .pr, .takeover; opt) and (.branches | list(str))))
+    and (.now | opt) and (.explained | type == "object" and all(.[]; str))
+    and (.listed | type == "object" and (.triage | list(str)) and (.decided | list(type == "object" and (.url | str) and (.decisions | list(str)))));
+  def known: .intakes == null or (.intakes | list(type == "object" and (.window | str) and (.wid | opt)));
+  select(good and known and (.before == null or (.before | good and known)))'
+if [ -e "$from" ] || [ -L "$from" ]; then
+  if [ -f "$from" ] && [ ! -L "$from" ] && [ -O "$from" ] && prev=$(jq -ce "$j_record" "$from" 2>/dev/null) && [ -n "$prev" ]; then :
+  else prev=null damaged=1; fi
+elif { [ -e "$store" ] || [ -L "$store" ]; } && ! { [ -d "$store" ] && [ -r "$store" ] && [ -x "$store" ]; }; then damaged=1   # not "no record"
+fi
+if [ "$listed" = 1 ]; then
+  [ "$damaged" = 0 ] || die "the record $from can't be read; take no label off"
+  printf '%s' "$prev" | jq -r 'select(. != null) | (.listed.triage[] | "triage \(.)"), (.listed.decided[] | .url as $u | .decisions[] | "decision \($u) \(.)")'
+  exit 0
+fi
+
+T=$(mktemp -d) || die "can't create a temporary folder"
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/fail" "$T/item" "$T/adv" "$T/applied" "$T/decided" "$T/pr" "$T/want" "$T/done"
+# failed WHAT WHY: a read that failed or isn't clear. Something that waits on the owner can hide behind it, so the heading
+# never says "nothing". failed_check is only for the lists of what else to check, which never hold a question.
+failed() { local f; told=1; f=$(mktemp "$T/fail/XXXXXX"); jq -nc --arg w "$1" --arg y "$2" --argjson n "${3:-true}" '{what: $w, why: $y, needs: $n}' > "$f"; }
+failed_check() { failed "$1" "$2" false; }
+[ "$damaged" = 0 ] || failed "the last message's record" "damaged; nothing is compared with it"
+
+# --- GitHub reads -----------------------------------------------------------------------------------------------------
+# At most eight at a time. Every read either leaves its result or says that it failed; all_read counts them at the end.
+jobs_n=0 reads=0 told=0
+bg() { # RESULT-FILE COMMAND…
+  local out=$1; shift; reads=$((reads + 1))
+  { told=0; "$@"; [ -s "$out" ] || [ "$told" = 1 ] || failed "a GitHub read (${1#fetch_})" "it gave no result"; : > "$T/done/$reads"; } &
+  jobs_n=$((jobs_n + 1)); if [ "$jobs_n" -ge 8 ]; then wait; jobs_n=0; fi
+}
+all_read() { settle; [ "$(find "$T/done" -type f | wc -l | tr -d ' ')" = "$reads" ] || failed "a GitHub read" "it stopped before its end"; }
+settle() { wait; jobs_n=0; }
+name_of() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's#^https://github.com/##; s#/#+#g'; }
+short() { printf '%s' "$1" | sed 's#^https://github.com/##; s#/\(issues\|pull\)/#\##; s#/issues/#\##; s#/pull/#\##'; }
+
+# shellcheck disable=SC2016
+q_fields='
+  fragment C on IssueComment{url body createdAt lastEditedAt author{login __typename}}
+  fragment R on PullRequestReview{url body submittedAt lastEditedAt author{login __typename} comments(first:100){pageInfo{hasNextPage} nodes{url body createdAt lastEditedAt author{login __typename}}}}'
+# shellcheck disable=SC2016
+q_item='query($o:String!,$r:String!,$n:Int!,$c:String,$v:String){repository(owner:$o,name:$r){issueOrPullRequest(number:$n){__typename
+  ... on Issue{url body state createdAt closedAt lastEditedAt author{login __typename} labels(first:100){nodes{name}}
+    timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login}} ... on ReopenedEvent{createdAt actor{login}}}}
+    closedByPullRequestsReferences(first:50,includeClosedPrs:true){pageInfo{hasNextPage} nodes{url}}
+    refs:timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){pageInfo{hasPreviousPage} nodes{... on CrossReferencedEvent{source{... on PullRequest{url author{login}}}}}}
+    comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{...C}}}
+  ... on PullRequest{url body state createdAt closedAt mergedAt lastEditedAt isDraft headRefOid mergeStateStatus author{login __typename} labels(first:100){nodes{name}}
+    timelineItems(last:100,itemTypes:[LABELED_EVENT,REOPENED_EVENT]){nodes{... on LabeledEvent{createdAt label{name} actor{login}} ... on ReopenedEvent{createdAt actor{login}}}}
+    closingIssuesReferences(first:100){pageInfo{hasNextPage} nodes{state closedAt}}
+    commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename
+      ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}}
+    comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{...C}}
+    reviews(first:50,after:$v){pageInfo{hasNextPage endCursor} nodes{...R}}}}}}'"$q_fields"
+# One page to an item's facts. The entries of further pages are appended.
+j_item='
+  def who: {login: (.author.login // null), bot: (.author.__typename == "Bot")};
+  def whole: if (.url | type) == "string" then . else error("shape") end;
+  def entry($k; $at): whole | if ($at | type) == "string" and (.body | type) == "string" then . else error("shape") end | {kind: $k, url, body: (.body // ""), created: $at, edited: .lastEditedAt} + who;
+  def pages: (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean";
+  .data.repository.issueOrPullRequest
+  | if (.state | type) == "string" and (.comments | pages) and (.labels.nodes | type) == "array"
+      and (.__typename != "PullRequest" or ((.reviews | pages) and (.closingIssuesReferences.nodes | type) == "array")) then . else error("shape") end
+  | (.commits.nodes[0].commit) as $k
+  | {url, is_pr: (.__typename == "PullRequest"), state, body: (.body // ""), created: .createdAt, closed: .closedAt, edited: .lastEditedAt,
+     labels: [.labels.nodes[].name | if type == "string" then . else error("shape") end],
+     events: [.timelineItems.nodes[] | select(.createdAt != null) | {type: (if has("label") then "labeled" else "reopened" end), label: (.label.name // ""), login: (.actor.login // null), at: .createdAt}],
+     closing: [(.closingIssuesReferences.nodes // [])[] | if (.state | type) == "string" then . else error("shape") end | {state, closed: .closedAt}],
+     prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and .author.login == $owner) | .url] | unique),
+     draft: .isDraft, head: .headRefOid, merge: .mergeStateStatus, merged: .mergedAt, last_commit: $k.committedDate,
+     checks: [($k.statusCheckRollup.contexts.nodes // [])[] | if .__typename == "CheckRun"
+       then {name, workflow: (.checkSuite.workflowRun.workflow.name // ""), at: .startedAt, state: (if .status == "COMPLETED" then .conclusion else .status end)}
+       else {name: .context, workflow: "", at: .createdAt, state} end],
+     entries: ([.comments.nodes[] | entry("comment"; .createdAt)]
+       + [(.reviews.nodes // [])[] | whole | select(.submittedAt != null) | entry("review"; .submittedAt), (.comments.nodes[] | entry("review-comment"; .createdAt))]),
+     cut: ([(.reviews.nodes // [])[] | .comments.pageInfo.hasNextPage] + [$k.statusCheckRollup.contexts.pageInfo.hasNextPage, .closingIssuesReferences.pageInfo.hasNextPage] | any),
+     cut_prs: ([.closedByPullRequestsReferences.pageInfo.hasNextPage, .refs.pageInfo.hasPreviousPage] | any)} + who
+  | if (.url | type) == "string" and (.created | type) == "string" then . else error("shape") end'
+
+# fetch_item URL [pr]: the issue or PR into $T/item, or a failure. With "pr", an unknown merge state is read once more.
+fetch_item() {
+  local u=$1 o r n page all more c="" v="" out a one i=0
+  out="$T/item/$(name_of "$u").json"
+  o=$(printf '%s' "$u" | cut -d/ -f4); r=$(printf '%s' "$u" | cut -d/ -f5); n=${u##*/}; all=""
+  while :; do
+    a=(-f query="$q_item" -f o="$o" -f r="$r" -F n="$n")
+    [ -z "$c" ] || a+=(-f c="$c"); [ -z "$v" ] || a+=(-f v="$v")
+    page=$(gh api graphql "${a[@]}" 2>/dev/null) && one=$(printf '%s' "$page" | jq -c --arg owner "$owner" "$j_item" 2>/dev/null) && [ -n "$one" ] \
+      || { failed "$(short "$u")" "GitHub didn't answer"; return; }
+    if [ "${2:-}" = pr ] && [ -z "$all" ] && [ "$i" = 0 ] && printf '%s' "$one" | jq -e '.is_pr and .state == "OPEN" and .merge == "UNKNOWN"' >/dev/null; then
+      i=1; sleep "${PR_STATUS_RETRY:-3}"; continue
+    fi
+    if [ -z "$all" ]; then all=$one
+    else all=$(printf '%s\n%s\n' "$all" "$one" | jq -sc '.[0] + {entries: ((.[0].entries + .[1].entries) | unique_by(.url)), cut: (.[0].cut or .[1].cut)}'); fi
+    # A list that has ended keeps its last cursor, so its next page is empty.
+    more=$(printf '%s' "$page" | jq -r '.data.repository.issueOrPullRequest | [(.comments, .reviews) | select(. != null) | .pageInfo.hasNextPage] | any')
+    [ "$more" = true ] || break
+    a=$(printf '%s' "$page" | jq -r '.data.repository.issueOrPullRequest.comments.pageInfo.endCursor // empty'); [ -z "$a" ] || c=$a
+    a=$(printf '%s' "$page" | jq -r '.data.repository.issueOrPullRequest.reviews.pageInfo.endCursor // empty'); [ -z "$a" ] || v=$a
+  done
+  printf '%s' "$all" | jq -e .cut >/dev/null && failed "$(short "$u")" "more than 100 comments in one review, checks or linked issues; the rest wasn't read"
+  printf '%s' "$all" | jq -e '.cut_prs and (.labels | any(ascii_downcase == "decision-applied"))' >/dev/null && failed_check "$(short "$u")" "more linked pull requests than one read gives; decisions on the rest aren't listed"
+  printf '%s\n' "$all" | jq -c '.entries |= sort_by(.created)' > "$out"
+}
+# want URL [pr]: an issue or PR to read (once, whatever asks for it).
+want() { [[ "$1" =~ $url_re ]] || { failed "$(printf '%s' "$1" | tr -c 'A-Za-z0-9:/._#-' '?')" "not the URL of an issue or pull request"; return; }; local f; f="$T/want/$(name_of "$1" | sed 's/+pull+/+n+/; s/+issues+/+n+/')"; [ -s "$f" ] && [ "${2:-}" != pr ] || printf '%s %s\n' "$1" "${2:-}" > "$f"; }
+fetch_wanted() { local f u k; for f in "$T"/want/*; do [ -f "$f" ] || continue; read -r u k < "$f"; rm -f "$f"; [ -f "$T/item/$(name_of "$u").json" ] || bg "$T/item/$(name_of "$u").json" fetch_item "$u" "$k"; done; settle; }
+
+fetch_label() { # REPO LABEL STATE FILE
+  local out
+  out=$(gh api --paginate "repos/$1/issues?labels=$2&state=$3&per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end
+      | [.[] | if (.html_url | type) == "string" then . else error("shape") end | {url: .html_url, type: (.type.name // null), priority: ([(.issue_field_values // [])[] | select(.issue_field_name == "Priority") | .single_select_option.name // .value][0] // null),
+          size: ([(.issue_field_values // [])[] | select(.issue_field_name == "Size") | .single_select_option.name // .value][0] // null)}]' 2>/dev/null) \
+    && [ -n "$out" ] || { case "$2" in triage-applied|decision-applied) failed_check "$1, label $2" "GitHub didn't answer" ;; *) failed "$1, label $2" "GitHub didn't answer" ;; esac; return; }
+  printf '%s\n' "$out" > "$4"
+}
+fetch_advisory() { # REPO GHSA URL
+  local out
+  out=$(gh api --paginate "repos/$1/security-advisories/$2/comments?per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg u "$3" 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end
+      | {url: $u, entries: ([.[] | if all(.html_url, .created_at; type == "string") then . else error("shape") end | {kind: "comment", url: .html_url, body: (.body // ""), login: (.user.login // null), bot: (.user.type == "Bot"), created: .created_at,
+          edited: (if .updated_at == null or .updated_at == .created_at then null else .updated_at end)}] | sort_by(.created))}' 2>/dev/null) \
+    && [ -n "$out" ] || { failed "$2" "its comments couldn't be read"; return; }
+  printf '%s\n' "$out" > "$T/adv/$2.json"
+}
+fetch_advisories() { # REPO
+  local out g u
+  out=$(gh api --paginate "repos/$1/security-advisories?state=draft&per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sr 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end | .[]
+      | if (all(.ghsa_id, .html_url; type == "string") | not) or (.ghsa_id | test("^GHSA-[A-Za-z0-9-]+$") | not) then error("shape") else . end | "\(.ghsa_id) \(.html_url)"' 2>/dev/null) \
+    || { failed "$1, draft security advisories" "no answer or no access"; return; }
+  while read -r g u; do
+    case "$g" in GHSA-*) case "$g" in *[!A-Za-z0-9-]*) ;; *) fetch_advisory "$1" "$g" "$u" ;; esac ;; esac
+  done <<< "$out"
+  echo read > "$T/advs-$(name_of "$1")"
+}
+# shellcheck disable=SC2016
+q_branch='query($o:String!,$r:String!,$b:String!,$endCursor:String){repository(owner:$o,name:$r){pullRequests(headRefName:$b,first:50,after:$endCursor,orderBy:{field:CREATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{url state createdAt isCrossRepository author{login}}}}}'
+fetch_branch() { # REPO BRANCH FILE
+  local out
+  out=$(gh api graphql --paginate -f query="$q_branch" -f o="${1%%/*}" -f r="${1#*/}" -f b="$2" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg owner "$owner" \
+      'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" and (.isCrossRepository | type) == "boolean" then . else error("shape") end | select(.isCrossRepository == false and .author.login == $owner) | {url, state, created: .createdAt}]' 2>/dev/null) \
+    && [ -n "$out" ] || { failed "$1, the pull request of branch $(printf '%s' "$2" | tr -c 'A-Za-z0-9._/-' '?')" "GitHub didn't answer"; return; }
+  printf '%s\n' "$out" > "$3"
+}
+
+# The message's time is that of the first read: what comes in while this script reads is new to the next message.
+t_read=$(date -u +%s)
+owner=$(gh api user --jq .login 2>/dev/null) && [ -n "$owner" ] || die "can't read the authenticated login (gh api user)"
+for r in $list; do
+  bg "$T/want-$(name_of "$r").json" fetch_label "$r" needs-owner all "$T/want-$(name_of "$r").json"
+  bg "$T/applied/$(name_of "$r").json" fetch_label "$r" triage-applied open "$T/applied/$(name_of "$r").json"
+  bg "$T/decided/$(name_of "$r").json" fetch_label "$r" decision-applied open "$T/decided/$(name_of "$r").json"
+  bg "$T/advs-$(name_of "$r")" fetch_advisories "$r"
+done
+if [ -n "$trepo" ] && ! grep -Fxq "$trepo" <<< "$list"; then bg "$T/want-$(name_of "$trepo").json" fetch_label "$trepo" needs-owner all "$T/want-$(name_of "$trepo").json"; fi
+
+# --- the sessions -----------------------------------------------------------------------------------------------------
+wid="" server=""; prompts="$root/sessions/prompts"; profile=${PR_WORKFLOW_PROFILE:-}
+iso() { jq -nr --argjson t "$1" '$t | todate'; }
+: > "$T/sessions"; : > "$T/windows"; : > "$T/intakes"; mine=${profile:+$profile-}intake; manual=true seen_tmux=0
+# add_session FILE WINDOW STATE PUSH DIALOG: an author's row facts from its first message.
+add_session() {
+  local f=$1 co br repo item to up="" unread=false
+  to=$(start_field "$f" take-over | sed -E 's#(/pull/[0-9]+)[/?\#].*$#\1#')
+  [ -z "$to" ] || [[ "$to" =~ $url_re ]] || { to=""; unread=true; failed "window $2" "its take-over line names no pull request"; }
+  item=$(start_field "$f" item | sed -E 's#(/(issues|pull)/[0-9]+)[/?\#].*$#\1#'); [[ "$item" =~ $url_re ]] || { item=""; unread=true; failed "window $2" "its first message names no item"; }
+  co=$(start_field "$f" checkout); br=$(start_field "$f" branch); repo=""
+  if [ -n "$co" ] && git -C "$co" rev-parse --git-dir >/dev/null 2>&1; then
+    repo=$(repo_of "$co"); up=$(unpushed "$co"); co=$(git -C "$co" symbolic-ref --short -q HEAD) && br=$co
+  fi
+  [ -n "$repo" ] || repo=$(printf '%s' "$item" | cut -d/ -f4-5)
+  # With no branch at all, the PR can't be found.
+  [ -n "$br" ] || case "$(start_field "$f" checkout)/$(start_field "$f" stop)" in /analysis|/spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" ;; esac
+  jq -nc --arg w "$2" --arg item "$item" --arg stop "$(start_field "$f" stop)" --arg cont "$(start_field "$f" continue)" --arg start "$(iso "$(file_time "$f")")" \
+    --arg repo "$repo" --arg br "$br" --arg to "$to" --arg wid "${wid:+$wid.$server}" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
+    'def n: if . == "" then null else . end;
+     {window: $w, wid: ($wid | n), item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
+      session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
+}
+# check_start WINDOW FILE: reports start folders that don't say clearly what runs in that window, and is false for them.
+check_start() { ! start_unclear "$prompts" "$1" "$2" || { failed "window $1" "its start folder can't be read or has no usable first message"; return 1; }; }
+# With no folder yet, no --state-dir and no session in an earlier message, nothing was ever started here.
+if ! { [ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ]; }; then
+  up=$prompts; while [ ! -e "$up" ] && [ ! -L "$up" ] && [ "$up" != "${up%/*}" ] && [ -n "${up%/*}" ]; do up=${up%/*}; done
+  if [ "$up" = "$prompts" ] || [ ! -x "$up" ] || [ "$given" = 1 ] || [ "$damaged" = 1 ] || jq -e '. != null and (.sessions | length) > 0' <<< "$prev" >/dev/null; then failed "the start folders" "$prompts isn't there or can't be read"; fi
+fi
+if [ -n "${TMUX:-}" ]; then
+  manual=false
+  tses=$(tmux display -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) && [ -n "$tses" ] \
+    && server=$(tmux display -p -t "${TMUX_PANE:-}" '#{pid}' 2>/dev/null) && [ -n "$server" ] \
+    && self=$(tmux display -p -t "${TMUX_PANE:-}" '#{window_id}' 2>/dev/null) \
+    && all_panes=$(tmux list-panes -s -t "$tses" -F '#{window_id} #{pane_id} #{pane_dead} #{pane_current_command}	#{window_name}' 2>/dev/null) \
+    && grep -q "^$self " <<< "$all_panes" && seen_tmux=1
+  if [ "$seen_tmux" = 1 ]; then
+    # Every window gets one kind (lib/windows.jq lists them) and one line in the list; the count below checks that.
+    while IFS=$'\t' read -r wid name; do
+      f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
+      if [ "$wid" = "$self" ]; then kind=self
+      elif ! check_start "$name" "$f"; then kind=unclear
+      elif [ -z "$f" ]; then kind=none
+      elif [ "$(start_field "$f" profile)" != "$profile" ]; then kind=foreign
+      else case "$role" in author|intake|orchestrator) kind=$role ;; *) kind=unclear; failed "window $name" "its first message names a role this script doesn't know" ;; esac; fi
+      jq -nc --arg i "$wid.$server" --arg n "$name" --arg k "$kind" '{id: $i, name: $n, kind: $k}' >> "$T/windows"
+      case "$kind" in
+        author|intake)
+          read -r pane dead cmd <<< "$(awk -F'\t' -v w="$wid" '{split($1, a, " ")} a[1] == w {sub(/^[^ ]+ /, "", $1); print $1}' <<< "$all_panes" | pick_pane)"
+          if [ -z "$pane" ]; then text="" st=unknown; failed "window $name" "several panes, and it isn't clear which one runs the session"
+          else text=$(tmux capture-pane -p -t "$pane" 2>/dev/null) || text=""; st=$(printf '%s\n' "$text" | screen_state "$name" "$cmd" "$dead"); fi
+          push=false scr=""; [ "$st" != dialog ] || scr=$(printf '%s\n' "$text" | dialog_sum)
+          if [ "$kind" = intake ]; then jq -nc --arg w "$name" --arg i "$wid.$server" --arg s "$st" --arg scr "$scr" '{window: $w, wid: $i, session: $s, screen: $scr}' >> "$T/intakes"; continue; fi
+          add_session "$f" "$name" "$st" false "$scr"
+          # A refused push matters only while commits wait for it.
+          if grep -Eq "$PAT_PUSH" <<< "$text"; then
+            case "$(tail -1 "$T/sessions" | jq -r '.unpushed // ""')" in
+              0) ;;
+              '') [ "$st" = working ] || failed "window $name" "a push was refused there, and it isn't clear whether commits still wait for it" ;;
+              *) push=true ;;
+            esac
+          fi
+          [ "$push" = false ] || { sed '$d' "$T/sessions" > "$T/s2"; tail -1 "$T/sessions" | jq -c '.push = true' >> "$T/s2"; mv "$T/s2" "$T/sessions"; } ;;
+      esac
+    done <<< "$(awk -F'\t' '{split($1, a, " ")} !seen[a[1]]++ {print a[1] "\t" $2}' <<< "$all_panes")"
+    [ "$(wc -l < "$T/windows" | tr -d ' ')" = "$(cut -d' ' -f1 <<< "$all_panes" | sort -u | wc -l | tr -d ' ')" ] || { seen_tmux=0; failed "the tmux windows" "not all of them could be looked at"; }
+  else failed "the tmux session" "tmux didn't answer"; fi
+else
+  while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")" || :; done <<< "$(find "$prompts" -mindepth 1 -maxdepth 1 -name '*.??????' -mtime -7 2>/dev/null | sed 's#^.*/##; s/[.]......$//' | sort -u)"
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -r "$f" ] || continue
+    name=$(start_field "$f" window)
+    [ "$(start_field "$f" role)" = author ] && [ "$(start_field "$f" profile)" = "$profile" ] && [ "$(start_file "$prompts" "$name")" = "$f" ] || continue
+    add_session "$f" "$name" unknown false ""
+  done <<< "$(find "$prompts" -mindepth 2 -maxdepth 2 -name prompt.md -type f -mtime -7 2>/dev/null | sort)"
+fi
+# Which of them are the last message's sessions, and which of those are closed. With --redo that is the message before the
+# last, and what only the last one had seen. A record from before "intakes" has only the intake's row.
+jq -nc --argjson prev "$prev" --argjson redo "$redo" --argjson manual "$manual" --argjson seen "$seen_tmux" --arg name "$mine" --slurpfile w "$T/windows" --slurpfile s "$T/sessions" --slurpfile i "$T/intakes" '
+  def ss: .sessions // [];
+  def ii: [ss[].window] as $known | .intakes // [(.rows // [])[] | select(.item == null and .state != "not running" and (.window as $x | $known | index($x) == null)) | {window, wid: null}];
+  def same($o): .window == $o.window and .item == $o.item and (.wid == $o.wid or .wid == null or $o.wid == null);
+  def and_new($late): . as $early | [$early[] | . as $e | .wid = (.wid // [$late[] | select(same($e)) | .wid][0])] + [$late[] | . as $l | select(any($early[]; same($l)) | not)];
+  (if $redo then $prev.before | {sessions: (ss | and_new($prev | ss)), intakes: (ii | and_new($prev | ii))} else $prev | {sessions: ss, intakes: ii} end) as $old
+  | {seen: ($seen == 1), $manual, $name, windows: $w, sessions: $s, intakes: $i, $old}' \
+  | jq -c -f "$lib/windows.jq" > "$T/account.json" && jq -c .sessions "$T/account.json" > "$T/sessions.json" && [ -s "$T/sessions.json" ] || die "can't put the sessions together"
+
+# The PR of each session.
+settle
+i=0
+while IFS=$'\t' read -r idx repo br; do
+  [ -n "$repo" ] && [ -n "$br" ] || continue
+  bg "$T/pr/$idx.$i.json" fetch_branch "$repo" "$br" "$T/pr/$idx.$i.json"; i=$((i + 1))
+done <<< "$(jq -r 'to_entries[] | .key as $k | .value | select(.repo != null) | .repo as $r | .branches[] | "\($k)\t\($r)\t\(.)"' "$T/sessions.json")"
+settle
+n=$(jq length "$T/sessions.json"); i=0
+while [ "$i" -lt "$n" ]; do
+  cat "$T/pr/$i".*.json 2>/dev/null | jq -sc '(add // []) | ([.[] | select(.state == "OPEN")] | first) // (sort_by(.created) | last)' > "$T/pr.$i"
+  asked=$(jq -r --argjson i "$i" '.[$i].branches | length' "$T/sessions.json"); got=$(ls "$T/pr/$i".*.json 2>/dev/null | wc -l | tr -d ' ')
+  jq -c --argjson i "$i" --slurpfile p "$T/pr.$i" --argjson short "$([ "$got" -lt "$asked" ] && echo true || echo false)" \
+    --argjson all "$(cat "$T/pr/$i".*.json 2>/dev/null | jq -sc '[(add // [])[].url] | unique')" \
+    '.[$i].pr = ($p[0].url // .[$i].takeover) | .[$i].prs = $all | if $short then .[$i].unread = true else . end' "$T/sessions.json" > "$T/s2" && mv "$T/s2" "$T/sessions.json"
+  i=$((i + 1))
+done
+
+# The issues and PRs to read.
+while IFS= read -r u; do [ -n "$u" ] && want "$u"; done <<< "$(cat "$T"/want-*.json "$T"/decided/*.json 2>/dev/null | jq -r '.[].url'; jq -r '.[].item // empty' "$T/sessions.json")"
+while IFS= read -r u; do [ -n "$u" ] && want "$u" pr; done <<< "$(jq -r '.[].pr // empty' "$T/sessions.json")"
+fetch_wanted
+while IFS= read -r u; do
+  [ -n "$u" ] && [ -f "$T/item/$(name_of "$u").json" ] || continue
+  while IFS= read -r p; do [ -n "$p" ] && want "$p"; done <<< "$(jq -r '.prs[]' "$T/item/$(name_of "$u").json")"
+done <<< "$(cat "$T"/decided/*.json 2>/dev/null | jq -r '.[].url')"
+fetch_wanted
+all_read
+
+# --- the message ------------------------------------------------------------------------------------------------------
+# The facts: owner, now, manual, tracker, gate, opt, sessions, intakes, others, items, advisories, applied, decided, failed, prev.
+merge() { local f=$1; shift; cat "$@" 2>/dev/null | jq -sc "$f"; }   # FILTER FILE…
+merge . "$T"/item/*.json > "$T/items.json"; merge . "$T"/adv/*.json > "$T/adv.json"; merge . "$T"/fail/* > "$T/failed.json"
+merge 'add // []' "$T"/applied/*.json > "$T/applied.json"; merge '[(add // [])[].url]' "$T"/decided/*.json > "$T/decided.json"
+printf '%s\n' "$prev" > "$T/prev.json"
+jq -nc --arg owner "$owner" --argjson now "$t_read" --argjson manual "$manual" --arg tracker "$tracker" --arg gate "$gate" --arg version "$version" --arg pick "$now" \
+  --argjson record "$record" --argjson full "$full" --argjson explain "$explain" --argjson redo "$redo" --slurpfile account "$T/account.json" \
+  --slurpfile sessions "$T/sessions.json" --slurpfile items "$T/items.json" --slurpfile adv "$T/adv.json" --slurpfile applied "$T/applied.json" \
+  --slurpfile decided "$T/decided.json" --slurpfile failed "$T/failed.json" --slurpfile prev "$T/prev.json" '
+  def n: if . == "" then null else . end;
+  {owner: $owner, now: $now, manual: $manual, tracker: $tracker, gate: $gate, intakes: $account[0].intakes, others: $account[0].others, kept: $account[0].kept,
+   opt: {record: $record, version: ($version | n), now: ($pick | n), full: $full, explain: $explain, redo: $redo},
+   sessions: $sessions[0], items: $items[0], advisories: $adv[0], applied: $applied[0], decided: $decided[0], failed: $failed[0], prev: (if $record then $prev[0] else null end)}' > "$T/facts.json" \
+  || die "can't put the facts together"
+jq -c "$OWNER_JQ$(cat "$lib/status.jq")" "$T/facts.json" > "$T/result.json" || die "can't build the message"
+
+if [ "$record" = true ]; then
+  tmp=""
+  # A record that can't be kept must not stop the message; the next one then compares with an older one.
+  if ! { (umask 077; mkdir -p "$store") && [ -d "$store" ] && [ ! -L "$store" ] && [ -O "$store" ] && [ ! -d "$rec" ] && tmp=$(umask 077; mktemp "$store/.tmp.XXXXXX") \
+      && jq -c .record "$T/result.json" > "$tmp" && mv -f "$tmp" "$rec"; }; then
+    [ -z "$tmp" ] || rm -f "$tmp"; echo "pr-status: this message couldn't be recorded in $store; take no label off for it" >&2
+  fi
+fi
+if [ "$json" = 1 ]; then jq .json "$T/result.json"; else jq -r .out "$T/result.json"; fi
