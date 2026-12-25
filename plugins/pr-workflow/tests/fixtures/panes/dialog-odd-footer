@@ -1,0 +1,9 @@
+ Bash command
+
+   rm -r build
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Later
+   3. No
+ esc to cancel · esc to interrupt

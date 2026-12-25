@@ -74,37 +74,44 @@ In these repos every change starts as an issue. The maintainer side triages it; 
   - with a `take-over:` line too, it is a stand-in's successor: it carries the stand-in's branch and new PR, and still owes the take-over's duties (credit, the link, the original closed) if the new PR isn't open yet.
 
   Any other author behaves as before. Continuing is only the fallback: a later stage started on an earlier stage's branch gets a `branch:` line and claims as usual.
-- **End every message to the user with a status block**, this one, or with the one line "When" (below) gives. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`). In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
+- **End every message to the user with a status message**: this template, or the one line "When" (below) gives. **Under an orchestrator** the owner decides in its window: under the heading, give only the question's URL, explain nothing, and leave out the closing question.
 
 ```markdown
-**Status** <YYYY-MM-DD HH:MM> UTC · <item> · PR <PR, or "none">
+<<what just happened: one or two sentences, the outcome first>>
 
-**🔴 Owner to do: <count>**
-1. <what> (<where: a URL or a window>)
+## 👉 Needs you: one decision (1 of <M>)
 
-- **Now:** <now>
-- **Item state:** <item state>
-- **Next:** <the author's next step>
-- **Waits on:** <waits on>
+<<the question, as one full sentence in bold>>
+<the question's URL>
+<<what the item is about and why it matters, for someone who hasn't opened it>>
+<<the options, each with its catch>>
+<<My recommendation: the choice and its reason>>
+
+<mark> <the PR's URL, or the issue's>: <state>. Next: <the author's next step>.
+
+<<the question again, in bold, answerable in a word>>
 ```
 
 <!-- status-words -->
-**When.** The full status block goes in the session's first and last message, and in every message where something it shows changed since the last full block (a time or an age alone is no change; a read that newly fails is one). Any other message ends with one line instead, once this wake's reads show no change: `Status unchanged since <YYYY-MM-DD HH:MM> UTC · <the "Owner to do" heading of that block>`. That line is not a status block: a rule about the last status block means the last full one. If you can't tell what the last full block showed (after a compaction), write the full block.
+**When.** The full message is the session's first and last one, and every one where something it shows changed since the last full one (a time or an age alone is no change; a read that newly fails is one). Otherwise, once this wake's reads show no change, one line is enough, below an answer if the owner asked something: `Nothing new since <HH:MM> UTC. <the words of the "Needs you" heading>.` That line is not a status message: a rule about the last status message means the last full one. If you can't tell what the last full one showed (after a compaction), write the full one.
 
-**Status words.** *Now*, *Item state* and *Waits on* take these words and no others:
-- *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, the item is listed under "Owner to do", or the session is at a `dialog`), `✅ done` (*Waits on* is `none`; a queue entry or an author's block at `closed` only when its issue is closed too, or the owner dropped it), `⚠️ problem` (`closed` otherwise; the session is `ended` or `gone`, or sent its `DONE`, before its item is done, for an intake always; or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
-- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, which has no author to hand it over), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them (the last merged one stays the PR shown), and `merged` only after the last; another entry's PRs don't count.
-- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`.
-- `unknown` where it couldn't be read, `–` where a column doesn't apply.
+**Marks**, the first that applies: 🔴 waiting on you (the owner) · 🟢 finished · ⚠️ a problem: closed or ended before its work was finished, or couldn't be read · 🔵 working · 🟡 waiting, not on you. An asterisk marks a row that changed since the last full message.
 
-**Every block follows its template**: the same headings and fields in the same order, none added.
-- The session's first block ends its heading line with ` · pr-workflow <version>`.
-- The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
-- **Owner to do** comes first and names each thing only the owner can do, every entry under "Questions for the owner" included, the labelled ones too, one line per item even when several of these apply. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow, but only when every read behind it worked. When one failed, the heading is `**🔴 Owner to do: <count> + unknown**`, or `**⚠️ Owner to do: unknown**` with nothing known.
-- Any other empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
-- An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
-- Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
-- A session its profile check stopped writes no block, only which values differ.
+**A state** is `<stage>: <words>`, from what GitHub shows, never from a signal alone:
+- *Stage*: `analysis`, `spec`, `implementation` (no open PR yet, or between two PRs) or `pull request`.
+- *Words*, whose step is next, the first that applies: `waits for your answer`, `waits for you, no marked question` (`needs-owner` without one), `waits for you at a prompt in its window`, `waits for you to unlock the SSH agent`; the author's: `at its prompt, its own step is next`; `waits for CI` (only running checks hold it; with `, a check was cancelled` when one was), `waits for the intake`. Also `working`, `merged, the session is closing`, `item closed, the session is closing`, `finished, its window is still open`, `closed before its work was finished`, `ended before its work was finished`, `couldn't be read`.
+- *Handed over*: a PR waits for the intake only when its current head is: it isn't a draft, and the head is the one it was opened with, one the newest "head ready" line names, an outside contributor's hand-back, or any head of a bot PR. A `not ready:` reply after that line takes it back, and the next step is the author's again.
+
+**Every message follows its template**: the same parts in the same order, none added.
+- A line `<<…>>` is a slot: replace it with what it asks for, and leave none in the message.
+- **Needs you** names everything only the owner can do. Its heading is one of `## 👉 Needs you: one decision (1 of <M>)`, `## 👉 Needs you: one step (1 of <M>)` for something only the owner can do outside a question, such as a prompt in a window, `## ✅ Needs you: nothing`, only when every read behind it worked, and `## ⚠️ Needs you: unknown` when one failed and nothing is known to wait. When one failed and something does wait, the count reads `(1 of <M>, more may be hidden)`.
+- **One thing at a time.** One entry in full, the others as one line each: steps first, then questions, the oldest first, unless the owner asks for another or puts one off. Several steps in a row come one per message: wait for the owner's word, check the result where you can, then give the next. With nothing waiting, leave out the closing question.
+- A part that holds nothing is left out, except "Needs you" and the table. A failed read never reads as "nothing": it gets a `Couldn't read` line.
+- **Links are full URLs**, never Markdown link text, `#12` or a number of this session's, in the slots too: the owner's terminal can't open link text. No titles and no comment text outside the slots.
+- Times are UTC, from `date -u`, with the date in front when it isn't today's. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
+- The first message names the loaded version, `pr-workflow <version>` (the version in this skill's base directory, `…/pr-workflow/<version>/…`), on a line of its own below the table (an author's: below its state line).
+- Anything else the owner needs (a reason, a plan) goes in the first slot. A signal line goes below the message. In the last message the `DONE` line is the very last line, below the closing question: the `DONE` gate reads only that line.
+- A session its profile check stopped writes no status message, only which values differ.
 <!-- /status-words -->
 
 - **Don't change these settings yourself.** The repo lists, `standing_merge`, `standing_triage` and `standing_decisions` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/`, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder) to change them.
@@ -166,10 +173,12 @@ These apply when this session's first message has an `orchestrator:` line (a ses
 `<window>` is this session's `window:` line. Send to the `orchestrator:` line's name, or to the name in the latest orchestrator notice after a rotation.
 
 - **Your stop point** (the `stop:` line):
-  - `analysis`: post the analysis on the issue, signal `READY`, end.
-  - `spec`: post the proposed agreement on the issue, signal `READY`, end.
+  - `analysis`: post the analysis on the issue, in a comment whose first line starts `Question for the owner: proposed analysis`, signal `READY`, end.
+  - `spec`: post the proposed agreement on the issue, in a comment whose first line starts `Question for the owner: proposed agreement`, signal `READY`, end.
   - `implementation`: implement the agreed spec (the `contract:` comment), open the PR, carry it to the merge, end. With a `take-over:` PR, you are the stand-in author `pr-workflow:pr-intake` "A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`) describes.
-  - `spec-implementation`: propose, wait on the issue for the owner's agreement, then as `implementation`.
+  - `spec-implementation`: propose as for `spec`, wait on the issue for the owner's agreement, then as `implementation`.
+
+  `pr-status` tells a proposal from any other question by that first line, so use it for the proposal alone.
 
   Each ends with the workspace's end step (from its preamble), then `DONE`. The plugin's `DONE` gate refuses that `DONE` until the command in the plugin's `end_check` setting (the owner's, never yours to change) exits 0: run the end step, then `DONE` again. Once it passes, your pane is closed for you; after `DONE`, act on nothing. An author that can't recover ends early the same way (part 2, "Long items").
 - **A `continue: yes` line** (with the `branch:` line) makes you a continuing author (part 2, "Continuing an ended author's work"): the branch and its PRs are yours to carry.
