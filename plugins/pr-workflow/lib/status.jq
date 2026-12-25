@@ -140,7 +140,7 @@ def lc: ascii_downcase;
   | ([$all[] | select(.src.gone | not) | .src.item // "" | key]) as $openitems
   | def leaves: if .src.gone | not then null elif .finished then "its work is finished" elif .src.item == null then "it is closed, and its item was never known"
         elif (.src.item | key) as $i | $openitems | index($i) != null then "another session has its item" else null end;
-    [$all[] | leaves as $why | select($why != null) | {window, why: $why}] as $left
+    [$all[] | leaves as $why | select($why != null) | {window, why: $why, unknown: ((.finished | not) and .src.item == null)}] as $left
   | ([$all[] | select(.src.gone | not)] + [$all[] | select(.src.gone and leaves == null)]) as $authors
   | [if ($F.intakes | length) == 0 then {mark: "⚠️", state: "not running", window: "intake", none: true}
        else $F.intakes[] | {window: (.window | safe_name), session} + (.session
@@ -159,7 +159,8 @@ def lc: ascii_downcase;
           | select(.login == $owner and (first_line | startswith("Decision within the agreement"))) | .url ] | unique}] as $decided
   | ([$F.failed[] | {what, why, needs: (.needs // false)}] + [$badpick[] | {what: ., why: "nothing open has that URL", needs: false}]
       + [$rows[] | select(.session == "unknown" and ($F.manual | not) and (.src.gone // false | not)) | "window \(.window)" as $w
-          | select(any($F.failed[]; .what == $w and (.why | startswith("several panes"))) | not) | {what: $w, why: "its screen shows nothing this script knows", needs: true}]
+          | select(any($F.failed[]; .what == $w and (.why | startswith("several panes") or startswith("its start folder"))) | not) | {what: $w, why: "its screen shows nothing this script knows, or it has no start folder", needs: true}]
+      + [$left[] | select(.unknown) | {what: "window \(.window)", why: "it closed, and what waited there was never known", needs: true}]
       | unique_by([.what, .why])) as $failed
   # The one rule for "nothing": every failed read hides something, unless only a list to check hangs on it, and so does
   # every row that couldn't be read, also when no read of it reported a failure.
@@ -218,7 +219,7 @@ def lc: ascii_downcase;
   | {out: ($lines | join("\n")),
      json: {time: $nowz, needs: [$needs[] | {kind, url: (.url // null), window: (.window // null), item: (.item // null), asked: (.at // null)}], more_may_be_hidden: $hidden,
             sessions: [$rows[] | {window, item, mark, state, stage: (.stage // null), next: (.next // null), session: (.session // null), open: ((.src.gone // false) | not), changed}],
-            left: $left, others: [$F.others[] | safe_name], triage_applied: $triage, decision_applied: $decided, failed: $failed},
+            left: [$left[] | {window, why}], others: [$F.others[] | safe_name], triage_applied: $triage, decision_applied: $decided, failed: $failed},
      record: ({v: 1, time: (if $quiet then $P.time else $nowz end), sig: $sig, rows: $sig.rows,
          sessions: [$rows[] | select(.src != null) | .src | {window, item, stop, continue, start, repo, branches, pr, takeover}],
          now: (if $F.opt.now == "step" or ($picked == null and $hidden) then $P.now elif $picked != null then $picked.key else null end),

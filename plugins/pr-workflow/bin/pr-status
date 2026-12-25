@@ -98,6 +98,7 @@ j_record='
 if [ -e "$from" ] || [ -L "$from" ]; then
   if [ -f "$from" ] && [ ! -L "$from" ] && [ -O "$from" ] && prev=$(jq -ce "$j_record" "$from" 2>/dev/null) && [ -n "$prev" ]; then :
   else prev=null damaged=1; fi
+elif { [ -e "$store" ] || [ -L "$store" ]; } && ! { [ -d "$store" ] && [ -r "$store" ] && [ -x "$store" ]; }; then damaged=1   # not "no record"
 fi
 if [ "$listed" = 1 ]; then
   [ "$damaged" = 0 ] || die "the record $from can't be read; take no label off"
@@ -150,7 +151,7 @@ j_item='
   | {url, is_pr: (.__typename == "PullRequest"), state, body: (.body // ""), created: .createdAt, closed: .closedAt, edited: .lastEditedAt,
      labels: [.labels.nodes[].name],
      events: [.timelineItems.nodes[] | select(.createdAt != null) | {type: (if has("label") then "labeled" else "reopened" end), label: (.label.name // ""), login: (.actor.login // null), at: .createdAt}],
-     closing: [(.closingIssuesReferences.nodes // [])[] | {state, closed: .closedAt}],
+     closing: [(.closingIssuesReferences.nodes // [])[] | if (.state | type) == "string" then . else error("shape") end | {state, closed: .closedAt}],
      prs: ([(.closedByPullRequestsReferences.nodes // [])[].url] + [(.refs.nodes // [])[].source | select(.url != null and .author.login == $owner) | .url] | unique),
      draft: .isDraft, head: .headRefOid, merge: .mergeStateStatus, merged: .mergedAt, last_commit: $k.committedDate,
      checks: [($k.statusCheckRollup.contexts.nodes // [])[] | if .__typename == "CheckRun"
@@ -193,15 +194,15 @@ fetch_wanted() { local f u k; for f in "$T"/want/*; do [ -f "$f" ] || continue; 
 
 fetch_label() { # REPO LABEL STATE FILE
   local out
-  out=$(gh api --paginate "repos/$1/issues?labels=$2&state=$3&per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc 'if all(.[]; type == "array") then add // [] else error("shape") end
-      | [.[] | {url: .html_url, type: (.type.name // null), priority: ([(.issue_field_values // [])[] | select(.issue_field_name == "Priority") | .single_select_option.name // .value][0] // null),
+  out=$(gh api --paginate "repos/$1/issues?labels=$2&state=$3&per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end
+      | [.[] | if (.html_url | type) == "string" then . else error("shape") end | {url: .html_url, type: (.type.name // null), priority: ([(.issue_field_values // [])[] | select(.issue_field_name == "Priority") | .single_select_option.name // .value][0] // null),
           size: ([(.issue_field_values // [])[] | select(.issue_field_name == "Size") | .single_select_option.name // .value][0] // null)}]' 2>/dev/null) \
     && [ -n "$out" ] || { case "$2" in triage-applied|decision-applied) failed_check "$1, label $2" "GitHub didn't answer" ;; *) failed "$1, label $2" "GitHub didn't answer" ;; esac; return; }
   printf '%s\n' "$out" > "$4"
 }
 fetch_advisory() { # REPO GHSA URL
   local out
-  out=$(gh api --paginate "repos/$1/security-advisories/$2/comments?per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg u "$3" 'if all(.[]; type == "array") then add // [] else error("shape") end
+  out=$(gh api --paginate "repos/$1/security-advisories/$2/comments?per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg u "$3" 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end
       | {url: $u, entries: ([.[] | {kind: "comment", url: .html_url, body: (.body // ""), login: (.user.login // null), bot: (.user.type == "Bot"), created: .created_at,
           edited: (if .updated_at == null or .updated_at == .created_at then null else .updated_at end)}] | sort_by(.created))}' 2>/dev/null) \
     && [ -n "$out" ] || { failed "$2" "its comments couldn't be read"; return; }
@@ -209,7 +210,8 @@ fetch_advisory() { # REPO GHSA URL
 }
 fetch_advisories() { # REPO
   local out g u
-  out=$(gh api --paginate "repos/$1/security-advisories?state=draft&per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sr 'if all(.[]; type == "array") then add // [] else error("shape") end | .[] | "\(.ghsa_id) \(.html_url)"' 2>/dev/null) \
+  out=$(gh api --paginate "repos/$1/security-advisories?state=draft&per_page=100" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sr 'if length > 0 and all(.[]; type == "array") then add // [] else error("shape") end | .[]
+      | if (all(.ghsa_id, .html_url; type == "string") | not) or (.ghsa_id | test("^GHSA-[A-Za-z0-9-]+$") | not) then error("shape") else . end | "\(.ghsa_id) \(.html_url)"' 2>/dev/null) \
     || { failed "$1, draft security advisories" "no answer or no access"; return; }
   while read -r g u; do
     case "$g" in GHSA-*) case "$g" in *[!A-Za-z0-9-]*) ;; *) fetch_advisory "$1" "$g" "$u" ;; esac ;; esac
@@ -220,7 +222,7 @@ q_branch='query($o:String!,$r:String!,$b:String!,$endCursor:String){repository(o
 fetch_branch() { # REPO BRANCH FILE
   local out
   out=$(gh api graphql --paginate -f query="$q_branch" -f o="${1%%/*}" -f r="${1#*/}" -f b="$2" 2>/dev/null) && out=$(printf '%s' "$out" | jq -sc --arg owner "$owner" \
-      '[.[].data.repository.pullRequests.nodes[] | select(.isCrossRepository == false and .author.login == $owner) | {url, state, created: .createdAt}]' 2>/dev/null) \
+      'if length == 0 then error("shape") else . end | [.[].data.repository.pullRequests.nodes[] | if (.url | type) == "string" and (.state | type) == "string" then . else error("shape") end | select(.isCrossRepository == false and .author.login == $owner) | {url, state, created: .createdAt}]' 2>/dev/null) \
     && [ -n "$out" ] || { failed "$1, the pull request of branch $(printf '%s' "$2" | tr -c 'A-Za-z0-9._/-' '?')" "GitHub didn't answer"; return; }
   printf '%s\n' "$out" > "$3"
 }
@@ -252,19 +254,21 @@ add_session() {
   fi
   [ -n "$repo" ] || repo=$(printf '%s' "$item" | cut -d/ -f4-5)
   # With no branch at all, the PR can't be found.
-  [ -n "$br" ] || case "$(start_field "$f" stop)" in analysis|spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" ;; esac
+  [ -n "$br" ] || case "$(start_field "$f" checkout)/$(start_field "$f" stop)" in /analysis|/spec) ;; *) unread=true; failed "window $2" "neither its checkout nor its first message names a branch" ;; esac
   jq -nc --arg w "$2" --arg item "$item" --arg stop "$(start_field "$f" stop)" --arg cont "$(start_field "$f" continue)" --arg start "$(iso "$(file_time "$f")")" \
     --arg repo "$repo" --arg br "$br" --arg to "$to" --arg st "$3" --argjson push "$4" --arg up "$up" --argjson un "$unread" --arg scr "$5" \
     'def n: if . == "" then null else . end;
      {window: $w, item: ($item | n), stop: $stop, continue: ($cont == "yes"), start: $start, repo: ($repo | n), branches: ([$br | n | select(. != null)]), takeover: ($to | n),
       session: $st, screen: ($scr | n), push: $push, unpushed: ($up | n), gone: false, unread: $un}' >> "$T/sessions"
 }
-: > "$T/unread"
-# check_start WINDOW: reports a start folder that can't be read, and keeps the name: that window isn't known to be closed.
-check_start() {
-  ! start_unread "$prompts" "$1" || { printf '%s\n' "$1" >> "$T/unread"; failed "window $1" "its start folder can't be read"; }
-}
-[ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ] || failed "the start folders" "$prompts isn't there or can't be read"
+: > "$T/unclear"
+# check_start WINDOW FILE: reports start folders that don't say clearly what runs in that window.
+check_start() { ! start_unclear "$prompts" "$1" "$2" || { printf '%s\n' "$1" >> "$T/unclear"; failed "window $1" "its start folder can't be read or has no usable first message"; }; }
+# With no folder yet and no earlier message, nothing was ever started here.
+if ! { [ -d "$prompts" ] && [ -r "$prompts" ] && [ -x "$prompts" ]; }; then
+  up=$prompts; while [ ! -e "$up" ] && [ ! -L "$up" ] && [ "$up" != "${up%/*}" ] && [ -n "${up%/*}" ]; do up=${up%/*}; done
+  if [ "$up" = "$prompts" ] || [ ! -x "$up" ] || [ "$prev" != null ] || [ "$damaged" = 1 ]; then failed "the start folders" "$prompts isn't there or can't be read"; fi
+fi
 if [ -n "${TMUX:-}" ]; then
   manual=false
   tses=$(tmux display -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) && [ -n "$tses" ] \
@@ -273,8 +277,10 @@ if [ -n "${TMUX:-}" ]; then
   if [ "$seen_tmux" = 1 ]; then
     while IFS=$'\t' read -r wid name; do
       [ -n "$wid" ] && [ "$wid" != "$self" ] || continue
-      check_start "$name"
       f=$(start_file "$prompts" "$name"); role=""; [ -z "$f" ] || role=$(start_field "$f" role)
+      check_start "$name" "$f"
+      # An open window nobody can tell the session of isn't closed.
+      [ -n "$role" ] || printf '%s\n' "$name" >> "$T/unclear"
       if [ -n "$f" ] && [ "$(start_field "$f" profile)" != "$profile" ]; then continue; fi
       case "$role" in
         author|intake)
@@ -300,7 +306,7 @@ if [ -n "${TMUX:-}" ]; then
   else failed "the tmux session" "tmux didn't answer"; echo '{"window":"intake","session":"unknown"}' > "$T/intakes"; fi
 else
   jq -nc --arg w "${profile:+$profile-}intake" '{window: $w, session: "unknown"}' > "$T/intakes"
-  while IFS= read -r name; do check_start "$name"; done <<< "$(for f in "$prompts"/*.??????; do f=${f##*/}; printf '%s\n' "${f%.??????}"; done | sort -u)"
+  while IFS= read -r name; do [ -z "$name" ] || check_start "$name" "$(start_file "$prompts" "$name")"; done <<< "$(for f in "$prompts"/*.??????; do [ -e "$f" ] || [ -L "$f" ] || continue; f=${f##*/}; printf '%s\n' "${f%.??????}"; done | sort -u)"
   while IFS= read -r f; do
     [ -n "$f" ] && [ -r "$f" ] || continue
     name=$(start_field "$f" window)
@@ -310,11 +316,11 @@ else
 fi
 # Windows of the last message that are gone (with tmux unread, they are only unknown). A session keeps its earlier branches.
 base=$(printf '%s' "$prev" | jq -c --argjson redo "$redo" 'if . == null then [] elif $redo then (.before.sessions // []) else .sessions end')
-jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tmux" --rawfile unread "$T/unread" '
+jq -sc --argjson old "$base" --argjson manual "$manual" --argjson seen "$seen_tmux" --rawfile unclear "$T/unclear" '
   . as $open
   | [ .[] | . as $s | ([$old[] | select(.window == $s.window and .item == $s.item) | .branches[]] ) as $b | .branches |= (. + $b | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)) ]
     + (if $manual then [] else [ $old[] | . as $o | select($open | any(.window == $o.window and .item == $o.item) | not)
-        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unread | split("\n") | index($o.window) == null) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
+        | . + {push: false, unpushed: null, unread: false} + (if $seen == 1 and ($unclear | split("\n") | index($o.window) == null) then {gone: true, session: "gone"} else {gone: false, session: "unknown"} end)] end)' "$T/sessions" > "$T/sessions.json" \
   || die "can't put the sessions together"
 
 # The PR of each session.

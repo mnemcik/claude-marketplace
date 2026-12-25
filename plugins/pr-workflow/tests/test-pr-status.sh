@@ -270,7 +270,8 @@ reset; intake; pr 7 b MERGED; comment 7 40 "Question for the owner: a?"; Q=$LAST
 reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b MERGED "$CLOSES"; comment 7 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 7; pr 8 b OPEN
 jq -s '.[0].data.repository.pullRequests.nodes += .[1] | .[0]' "$FIX/branch_r_b" <(jq '[.data.repository.pullRequests.nodes[0] | .url |= sub("8$"; "7") | .state = "MERGED"]' "$FIX/branch_r_b") > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; q "on an earlier merged PR of an open issue" yes
 run; is_row "c8 a question on an earlier PR" a-one 🔴 "pull request: waits for your answer"
-# A long body still counts.
+# A body too long for a command's argument.
+( . "$here/lib/owner-questions.sh"; is_owner_post "$(head -c 300000 /dev/zero | tr '\0' x; printf '\n\nAnswers: %s\n%s' "$Q" "$M_SAID")" owner owner null ) && ok || no "c4: a long body"
 reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): Triage Switch-over"; Q=$LAST; label needs-owner 1; event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; q "a switch-over question in other letters" yes
 # Advisories.
 reset; intake; echo '[{"ghsa_id":"GHSA-aaaa-bbbb-cccc","html_url":"'$U'/security/advisories/GHSA-aaaa-bbbb-cccc"}]' > "$FIX/adv_r"; Q="$U/security/advisories/GHSA-aaaa-bbbb-cccc#advisory-comment-5"
@@ -383,12 +384,13 @@ part_screens() {
 s() { # pane, expected state
   local st; st=$(. "$here/lib/session-state.sh"; screen_state a-one "${3:-2.1.0}" "${4:-0}" < "$panes/$1"); [ "$st" = "$2" ] && ok || no "c8: screen $1 is '$st', not '$2'"; }
 s working working; s working-agents working; s prompt "at prompt"; s odd-footer unknown; s dialog dialog; s trust dialog; s done ended; s done-typed "at prompt"; s prompt ended zsh; s prompt ended 2.1.0 1; s push-refused "at prompt"; s done-refused "at prompt"; s done-recap ended; s done-after-recap ended; s done-recap-sign-inside ended; s done-no-timer ended; s done-then-recap-then-more "at prompt"; s done-then-more-no-timer "at prompt"; s talks-of-prompts "at prompt"; s talks-working working
-s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
+s done-no-timer-recap ended; s done-other-bullet ended; s done-other-bullet-more "at prompt"; s done-quoted-timer "at prompt"; s dialog-idle-choice dialog; s dialog-working-choice dialog; s dialog-odd-footer dialog; s dialog-agents dialog; s dialog-wrapped-cursor dialog; s choice-after-done unknown; s choice-wrapped unknown; s typed-list "at prompt"; s choice-unknown-footer unknown
 # What runs on while a prompt is open doesn't make it a new one; another command or address does.
 d() { # what, sed edit, same|other
   local a b; a=$(. "$here/lib/session-state.sh"; dialog_sum < "$panes/dialog-busy"); b=$(sed -E "$2" "$panes/dialog-busy" | (. "$here/lib/session-state.sh"; dialog_sum)); [ "$a" = "$b" ] && b=same || b=other; [ "$b" = "$3" ] && ok || no "c9: a prompt with $1 is $b, not $3"; }
 d "another running time" 's/1m 17s/2m 3s/' same; d "another token count" 's/5\.0k/6.1k/' same; d "another spinner line" 's/✽ Working…/✻ Thinking…/' same; d "another countdown" 's/1:24/0:59/' same
 d "an agent's running time" 's/3m 11s/3m 12s/' same; d "another time in the command" 's/10:30/11:45/' other; d "another listed file" 's/rm old/drop all/' other
+d "another time in brackets in the command" 's/sleep \(5s\)/sleep (6s)/' other; d "another count in the command" 's/↓ 7k/↓ 8k/' other; d "another blocked-in in the command" 's/blocked in 2:22/blocked in 3:33/' other
 d "another port" 's/0\.1:80/0.1:81/' other; d "another command" 's/curl/wget/' other
 # A split window: the pane Claude Code runs in counts, and with none or two of them nothing is claimed.
 reset; intake; author a-one 1 spec dialog; issue 1 OPEN; split a-one prompt zsh; run; is_row "s3 split" a-one 🔴 "spec: waits for you at a prompt in its window"; [ "$(printf '%s\n' "$OUT" | grep -c '| a-one ')" = 1 ] && ok || no "s3: one row for a split window" "$OUT"
@@ -435,12 +437,39 @@ f 'review 7 5 x; edit 7 ".reviews.nodes[0].comments.pageInfo.hasNextPage=true"' 
 f 'pr 8 zz OPEN; start a-two 100 "role: author" "item: $U/issues/1" "stop: implementation"; window a-two prompt' "window a-two (neither its checkout nor its first message names a branch)" hidden
 f 'echo "take-over: nope" >> "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its take-over line" hidden
 f 'edit 7 ".closingIssuesReferences.pageInfo.hasNextPage=true"' "o/r#7 (more than 100 comments" hidden
-f 'mv "$S/sessions/prompts" "$S/away"' "the start folders (" hidden
+f 'rec; mv "$S/sessions/prompts" "$S/away"' "the start folders (" hidden
+# Before the first session was ever started there is no such folder, and nothing hides.
+reset; rm -r "$S"; run; has "c11 a new computer" "✅ Needs you: nothing"; hasnt "c11 a new computer" "Couldn't read"
+# A checkout that is gone, and no branch in the first message.
+for x in analysis spec implementation; do reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: $x" "checkout: $tmp/nowhere"; window a-one prompt; issue 1 OPEN; run
+  has "c11 lost checkout, $x" "Couldn't read: window a-one (neither its checkout"; has "c11 lost checkout, $x" "## ⚠️ Needs you: unknown"; done
+# An open window isn't closed because its start folder went away or says nothing.
+open_window() { # what happens to the start folder D
+  reset; intake; author a-one 1 spec dialog; issue 1 OPEN; comment 1 5 "Question for the owner: proposed agreement."; answer 1 4 "$LAST"; rec; D=$(ls -d "$S"/sessions/prompts/a-one.*); eval "$1"; rec
+  hasnt "c7 open [$1]" "closed before"; hasnt "c7 open [$1]" "Left the table"; is_row "c7 open [$1]" a-one ⚠️ "spec: couldn't be read"; has "c7 open [$1]" "## ⚠️ Needs you: unknown"; has "c7 open [$1]" "Couldn't read: window a-one ("; close a-one; rec; has "c7 then closed [$1]" "$2"; }
+G="Left the table: a-one (its work is finished)"
+open_window 'rm -r "$D"' "$G"; open_window 'rm "$D/prompt.md"' "$G"; open_window 'mv "$D/prompt.md" "$D/x"; ln -s x "$D/prompt.md"' "$G"; open_window 'sed -i.bak "/^role:/d" "$D/prompt.md"' "$G"
+# A folder without a first message counts when it is the newer one.
+reset; intake; author a-one 1 spec prompt; issue 1 OPEN; mkdir "$S/sessions/prompts/a-one.zzzzzz"; run; has "c11 a newer empty folder" "Couldn't read: window a-one (its start folder"
+touch_at "$S/sessions/prompts/a-one.zzzzzz" 9000; run; hasnt "c11 an older empty folder" "Couldn't read"
+# A session that closed and whose item was never known.
+reset; intake; start a-one 100 "role: author" "stop: spec" "item: nonsense"; window a-one prompt; rec; close a-one; rec; has "c11 no item" "## ⚠️ Needs you: unknown"; has "c11 no item" "Couldn't read: window a-one (it closed, and"
+# Empty answers, and entries without what is needed of them.
+f ': > "$FIX/label_r_needs-owner"' "o/r, label needs-owner (GitHub didn't answer)" hidden
+f 'echo "[{}]" > "$FIX/label_r_needs-owner"' "o/r, label needs-owner (GitHub didn't answer)" hidden
+f ': > "$FIX/branch_r_b"' "o/r, the pull request of branch b" hidden
+f 'echo "{\"data\":{\"repository\":{\"pullRequests\":{\"nodes\":[null]}}}}" > "$FIX/branch_r_b"' "o/r, the pull request of branch b" hidden
+f ': > "$FIX/adv_r"' "o/r, draft security advisories" hidden
+f 'echo "[{}]" > "$FIX/adv_r"' "o/r, draft security advisories" hidden
+f 'edit 7 ".closingIssuesReferences.nodes=[null]"' "o/r#7 (GitHub didn't answer)" hidden
 # Root reads everything, so these two only run for another user.
-[ "$(id -u)" = 0 ] || { f 'chmod 000 "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its start folder can't be read)" hidden
-  f 'D=$(ls -d "$S"/sessions/prompts/a-one.*); chmod 000 "$D"' "window a-one (its start folder can't be read)" hidden; chmod 700 "$D"
+[ "$(id -u)" = 0 ] || { reset; intake; author a-one 1 spec prompt; issue 1 OPEN; rec; close a-one; for x in 000 600; do chmod $x "$S/status"; run --record; run --listed; [ "$RC" = 1 ] && ok || no "c11 --listed, record folder $x" "$OUT"; run --record; has "c11 record folder $x" "Couldn't read: the last message's record"; has "c11 record folder $x" "## ⚠️ Needs you: unknown"; done; chmod 700 "$S/status"
+  reset; intake; author a-one 1 spec working; issue 1 OPEN; rec; chmod 000 "$S/sessions"; rec; is_row "c7 folders unreadable" a-one ⚠️ "spec: couldn't be read"; hasnt "c7 folders unreadable" "closed before"; chmod 700 "$S/sessions"
+  reset; intake; chmod 000 "$S/sessions"; run; has "c11 never seen, but unreadable" "Couldn't read: the start folders ("; chmod 700 "$S/sessions"
+  f 'chmod 000 "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"' "window a-one (its start folder can't be read or has no usable first message)" hidden
+  f 'D=$(ls -d "$S"/sessions/prompts/a-one.*); chmod 000 "$D"' "window a-one (its start folder can't be read or has no usable first message)" hidden; chmod 700 "$D"
   # Without tmux too; and a window of the last message isn't called closed for it.
-  for x in prompt.md .; do ( unset TMUX TMUX_PANE; f "D=\$(ls -d \"\$S\"/sessions/prompts/a-one.*); chmod 000 \"\$D/$x\"" "window a-one (its start folder can't be read)" hidden; hasnt "c11 no tmux" "awk:"; chmod 700 "$D"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"; done
+  for x in prompt.md .; do ( unset TMUX TMUX_PANE; f "D=\$(ls -d \"\$S\"/sessions/prompts/a-one.*); chmod 000 \"\$D/$x\"" "window a-one (its start folder can't be read or has no usable first message)" hidden; hasnt "c11 no tmux" "awk:"; chmod 700 "$D"; echo "$pass $fail" > "$tmp/sub" ); read -r pass fail < "$tmp/sub"; done
   reset; intake; author a-one 1 spec prompt; issue 1 OPEN; rec; chmod 000 "$(ls -d "$S"/sessions/prompts/a-one.*)/prompt.md"; rec; is_row "c11 still open" a-one ⚠️ "spec: couldn't be read"; hasnt "c11 still open" "awk:"; }
 # A label list of what to check hides no question, and neither do a PR's further linked PRs.
 f 'touch "$FIX/label_r_decision-applied.fail"' "o/r, label decision-applied"; has "c11 a list to check" "✅ Needs you: nothing"

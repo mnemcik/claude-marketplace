@@ -4,7 +4,7 @@
 
 # The texts on Claude Code's screen, and on a refused push. They can change between versions: only here.
 PAT_WORKING='esc to interrupt'
-PAT_CHOICE='^[[:space:]│]*❯ [0-9]+\. '
+PAT_CHOICE='^[[:space:]│]*❯ [0-9]+[.] '
 PAT_CANCEL='esc to cancel'
 PAT_TRUST='Quick safety check|Adding a new directory|Is this a directory you created or one you trust'
 PAT_INPUT='^[[:space:]│]*❯'
@@ -27,18 +27,6 @@ start_field() {
     on && index($0, k) == 1 {v = substr($0, length(k) + 1)} END {print v}' "$1"
 }
 
-# start_unread PROMPTS WINDOW: true when a first message of that window name is there but can't be read.
-start_unread() {
-  local d
-  case "$2" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
-  for d in "$1/$2".??????; do
-    [ -d "$d" ] || continue
-    [ -x "$d" ] || return 0
-    [ ! -e "$d/prompt.md" ] || [ -r "$d/prompt.md" ] || return 0
-  done
-  return 1
-}
-
 # start_file PROMPTS WINDOW: the newest first message of that exact window name, or nothing.
 start_file() {
   local f t best="" bt=0
@@ -52,23 +40,46 @@ start_file() {
   [ -z "$best" ] || printf '%s\n' "$best"
 }
 
+# start_unclear PROMPTS WINDOW FILE: true when the start folders of that window name don't say clearly what runs in it: one
+# can't be read, one without a usable first message is newer than FILE (the newest usable one, or empty), or FILE has no role.
+start_unclear() {
+  local d f
+  case "$2" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  if [ -n "$3" ]; then case "$(start_field "$3" role)" in author|intake|orchestrator) ;; *) return 0 ;; esac; fi
+  for d in "$1/$2".??????; do
+    [ -d "$d" ] || [ -L "$d" ] || continue
+    f=$d/prompt.md
+    [ -x "$d" ] || return 0
+    [ ! -e "$f" ] || [ -r "$f" ] || return 0
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(start_field "$f" window)" = "$2" ] && continue
+    [ -n "$3" ] && [ ! "$d" -nt "$3" ] || return 0
+  done
+  return 1
+}
+
 # screen_state WINDOW COMMAND DEAD < the pane's visible text: dialog, working, ended, at prompt or unknown.
 screen_state() {
   local text below above choice=0 footer
   text=$(grep -v '^[[:space:]]*$')
-  # Below the input box: the status line, Claude Code's own footer, and a list of agents under it.
-  below=$(printf '%s\n' "$text" | awk -v p="$PAT_INPUT" '$0 ~ p {b=""; on=1; next} on {b = b $0 "\n"} END {printf "%s", b}')
-  # In a dialog the lowest `❯` stands on a choice, not in an input box. The choices can quote any text, so Claude Code's own
-  # footer is only what stands below a rule under them (an input box ends with one, with a list typed into it too).
+  # A choice cursor below the input box, or without one, is a dialog's: an input box is a `❯` right under a rule, so a line
+  # of a wrapped choice that starts with that character isn't one, and neither is a dialog a message above the box quotes.
+  below=$(awk -v p="$PAT_INPUT" -v c="$PAT_CHOICE" '{l[NR]=$0; if ($0 ~ c) cur=NR; else if ($0 ~ p) {any=NR; if (l[NR-1] ~ /^─/) box=NR}}
+    END {if (cur > box) {print "choice"; any=cur} else print "box"; if (any) for (i = any + 1; i <= NR; i++) print l[i]}' <<< "$text")
+  [ "${below%%$'\n'*}" = box ] || choice=1
+  case "$below" in *$'\n'*) below=${below#*$'\n'} ;; *) below="" ;; esac
+  # The choices can quote any text, so Claude Code's own footer is only what stands below a rule under them (an input box
+  # ends with one, with a list typed into it too).
   footer=$below
-  if printf '%s\n' "$text" | grep -E "$PAT_INPUT" | tail -1 | grep -Eq "$PAT_CHOICE"; then
-    choice=1; footer=$(awk 'on {print} /^─/ {on=1}' <<< "$below")
-    if grep -qiF "$PAT_CANCEL" <<< "$below" || printf '%s\n' "$text" | tail -20 | grep -Eq "$PAT_TRUST"; then
+  if [ "$choice" = 1 ]; then
+    footer=$(awk 'on {print} /^─/ {on=1}' <<< "$below")
+    if grep -qiF "$PAT_CANCEL" <<< "$below" || tail -20 <<< "$text" | grep -Eq "$PAT_TRUST"; then
       if grep -Eq "$PAT_IDLE|$PAT_WORKING" <<< "$footer"; then echo unknown; else echo dialog; fi
       return
     fi
   fi
   if [ "$3" = 1 ] || grep -Eq "$PAT_SHELL" <<< "$2"; then echo ended; return; fi
+  # A list of choices with a footer this script doesn't know, and no input box.
+  if [ "$choice" = 1 ] && [ -z "$footer" ]; then echo unknown; return; fi
   if grep -qF "$PAT_WORKING" <<< "$footer
 $([ "$choice" = 1 ] || tail -5 <<< "$text")"; then echo working; return; fi
   # The session's last printed line: the one above the last timer, or, when a message without a timer follows it, the
@@ -88,9 +99,10 @@ pick_pane() { awk -v p="$PAT_CLAUDE" '{all++; one = $0; c = $3; if ($2 != 1 && c
 
 # dialog_sum: a checksum of the whole screen a dialog is on, so that the next one in the same window counts as new. What runs
 # on while it is open doesn't change it: spinner lines, the countdown ("blocked in 1:24"), a running time in brackets or in a list of agents, a token count.
+# The command itself, indented by three or more, stays as it is.
 dialog_sum() {
   grep -v '^[[:space:]]*$' | grep -Ev '^(✻|✽|✶|✳|✢|·|\*) .*(…|\.\.\.)' \
-    | sed -E 's/blocked in [0-9]+:[0-9][0-9]([^0-9:]|$)/blocked in \1/g; /^ *(◯|⏺|●) /s/([0-9]+h )?([0-9]+m )?[0-9]+s( |$)//g; s/\(([0-9]+h )?([0-9]+m )?[0-9]+s( · [^)]*)?\)//g; s/(↑|↓) [0-9.]+k? tokens//g' | cksum | tr ' ' '-'
+    | sed -E -e '/^   /b' -e 's/blocked in [0-9]+:[0-9][0-9]([^0-9:]|$)/blocked in \1/g; /^ *(◯|⏺|●) /s/([0-9]+h )?([0-9]+m )?[0-9]+s( |$)//g; s/\(([0-9]+h )?([0-9]+m )?[0-9]+s( · [^)]*)?\)//g; s/(↑|↓) [0-9.]+k? tokens//g' | cksum | tr ' ' '-'
 }
 
 # repo_of DIR: owner/repo of the folder's origin on GitHub, or nothing.

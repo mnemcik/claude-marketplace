@@ -9,6 +9,7 @@
  Auto mode asks you, blocked in 1:24
  ↓ 5.0k tokens
    at-job in 10:30
+   sleep (5s); echo "↓ 7k tokens, blocked in 2:22"
    * rm old...
  Do you want to proceed?
  ❯ 1. Yes
