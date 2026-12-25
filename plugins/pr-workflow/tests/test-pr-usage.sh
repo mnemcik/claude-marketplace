@@ -187,6 +187,7 @@ w() { # want command
 w false "git$many status"; w true "git$many push"
 w true $'git \\\n  commit -m x'; w true $'gh pr \\\n  create'; w true $'gh api repos/x -X \\\n    DELETE'; w false $'gh api repos/x --method \\\n    GET -f a=b'
 [ "$(jq -n -L "$here/lib" 'include "usage"; {name: "Bash", input: {command: "\"$b/pr-session\" --role author"}} | acts')" = true ] && ok || no "a quoted pr-session path is an action"
+w true $'gh api repos/x -f\ta=b'; w true "gh api graphql -f query='"$'\n''mutation { x }'"'"
 w true 'q="mutation {x}"; gh api graphql -f query="$q"'
 while IFS= read -r c; do w true "$c"; done <<'E'
 gh pr -R "$o"/r comment 1
@@ -213,6 +214,10 @@ gh api repos/o/r/x -f a=b
 gh api repos/o/r/x -F body=@f --jq '.a | .b'
 gh api repos/o/r/x --input f
 gh api graphql -f query='mutation($i:ID!){x}'
+gh api "graphql" -f query='mutation($i:ID!){x}'
+gh api "repos/o/r/issues/1/comments" -f body="see graphql"
+gh api repos/x --jq '.graphql' -X POST
+gh api repos/x -f$A
 /x/bin/pr-head-ready post o/r 1 f
 "$b/pr-gate" post o/r abc
 pr-owner-post post --token t
@@ -235,6 +240,8 @@ gh api repos/o/r/x; grep -F x y
 gh api -X GET repos/o/r/x -f per_page=100
 gh api repos/o/r/x --method GET -f a=b
 gh api graphql -f query='query($o:String!){x}' -f o=a
+gh api 'graphql' -f query='query{x}'
+gh api repos/x --jq '.graphql'
 which pr-head-ready pr-gate
 pr-head-ready check o/r 1
 pr-owner-post show o/r 1 body

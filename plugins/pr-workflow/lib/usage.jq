@@ -16,17 +16,17 @@ def writing_words:
   + "|pr-(head-ready|gate|owner-post)[\"']?[ \\t]+post"
   + ")($|[^A-Za-z0-9_-])";
 # gh api writes with a method other than GET, with fields or --input and no method, or with a GraphQL mutation.
-# The mutation's text may stand in a variable, so the whole command is searched for it.
+# Quoted texts are taken out first, so only the call's own words decide: its endpoint, its method, its fields.
+# A mutation's text may stand in a variable, so the whole command is searched for it.
 def api_writes:
   test("(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)") as $mutation
   | [splits("(^|[^A-Za-z0-9_.-])gh[ \\t]+api(?=[ \\t])")][1:]
   | any(.[];
-      if test("^[^|;&\\n]*graphql") then $mutation
-      else (gsub("(?<o>-X|--method)(?<s>[ =\\t]*)[\"'](?<m>[A-Za-z]+)[\"']"; "\(.o)\(.s)\(.m)")
-          | gsub("\"(\\\\.|[^\"\\\\])*\"|'[^']*'"; "Q") | [splits("[|;&\\n]")][0] // "") as $call
-        | if ($call | test("[ \\t](-X|--method)[ =\\t]*[A-Za-z\"'$]")) then $call | test("[ \\t](-X|--method)[ =\\t]*GET\\b"; "i") | not
-          else $call | test("[ \\t](-f|-F|--field|--raw-field|--input)([ =]|[A-Za-z])") end
-      end);
+      (gsub("(?<o>-X|--method)(?<s>[ =\\t]*)[\"'](?<m>[A-Za-z]+)[\"']"; "\(.o)\(.s)\(.m)") | gsub("(?<s>[ \\t])[\"']graphql[\"']"; "\(.s)graphql")
+        | gsub("\"(\\\\.|[^\"\\\\])*\"|'[^']*'"; "Q") | [splits("[|;&\\n]")][0] // "") as $call
+      | if ($call | test("[ \\t]graphql([ \\t]|$)")) then $mutation
+        elif ($call | test("[ \\t](-X|--method)[ =\\t]*[A-Za-z\"'$]")) then $call | test("[ \\t](-X|--method)[ =\\t]*GET\\b"; "i") | not
+        else $call | test("[ \\t](-f|-F|--field|--raw-field|--input)([ =\\t]|[A-Za-z$])") end);
 def writes: gsub("\\\\\\n"; " ") | test(writing_words) or api_writes;
 
 def size: (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0);
@@ -111,7 +111,7 @@ def group: tostring | [while(length > 0; .[:-3]) | .[-3:]] | reverse | join(",")
 def int: if . == null then "–" else round | if . < 0 then "-" + (-. | group) else group end end;
 def one: if . == null then "–" else (. * 100 | round) as $n | "\($n / 100 | floor).\(($n % 100) + 100 | tostring | .[1:])" end;
 def pct($of): if $of == 0 then "–" else (100 * . / $of | round | tostring) + "%" end;
-def row($label; cells): "| \($label) | " + ([cells] | join(" | ")) + " |";
+def row($name; cells): "| \($name) | " + ([cells] | join(" | ")) + " |";
 
 # Input: {counted: [records with .sub: [subagent records]], short, unreadable, broken}.
 def tables($since; $until):
