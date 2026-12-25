@@ -240,7 +240,7 @@ Right after a push there may be no run yet: in a repo with a workflow for pull r
 
 A run belongs to the pull request when it is on its head commit and names its fork and its branch.
 
-**Limits:** two pull requests from one branch to different bases can't be told apart. Right after a push GitHub may not list all of its runs yet, and `check` goes by the ones it lists. A workflow counts when its file names the event `pull_request`, as a trigger or anywhere else: the script doesn't parse YAML, and rather waits than misses one. So in a repo where every such workflow has filters (`branches`, `paths`) that leave a pull request out, or only mentions the event, no run ever comes and both commands keep exiting 2.
+**Limits:** two pull requests from one branch to different bases can't be told apart. Right after a push GitHub may not list all of its runs yet, and `check` goes by the ones it lists. A workflow counts when its file names the event `pull_request`, as a trigger or anywhere else (`github.event.pull_request` too), or holds a backslash escape that could hide the name (`\x…`, `\u…`): the script doesn't parse YAML, and rather waits than misses one. So in a repo where every such workflow has filters (`branches`, `paths`) that leave a pull request out, or only mentions the event, no run ever comes and both commands keep exiting 2.
 
 ### pr-usage
 

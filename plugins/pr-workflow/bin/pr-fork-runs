@@ -106,7 +106,7 @@ some() { printf '%s' "$runs" | jq -e "$1" >/dev/null; }
 no_run() { ! some 'any(.[]; .event == "pull_request")'; }
 # has_workflow: true when a workflow file of the test merge names the event pull_request, anywhere in it: telling a
 # trigger from another mention would need a YAML parser, and a missed one would let `check` pass without a run. The other
-# patterns are the ways to write the name in a quoted string without its letters in a row.
+# patterns are the usual ways to write the name in a quoted string without its letters in a row.
 has_workflow() {
   local out files p text
   if ! out=$(gh api "repos/$repo/contents/.github/workflows?ref=$merge" 2>/dev/null); then
