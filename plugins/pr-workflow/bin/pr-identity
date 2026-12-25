@@ -312,7 +312,7 @@ sweep() {
 # It runs in a subshell and must end with "ok": anything else, a crash included, counts as true.
 git_bypass() { err=$(bypass_reason); [ "$err" != ok ] || return 1; err=${err:-"git's settings couldn't be checked"}; }
 bypass_reason() {
-  no=""; local r u out login='https?://[^/@[:space:]]*@(www\.)?github\.com' rc
+  no=""; local r u out login='https?://[^/@[:space:]]*@(www\.)?github\.com' n
   git config --list >/dev/null 2>&1 || { echo "git can't read its settings"; return; }
   # Without a repository here git answers for a new, empty one: the user's and the machine's settings.
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
@@ -334,11 +334,12 @@ bypass_reason() {
   # A user name alone counts too: a header set for the address with that name would go along.
   # Read whole before the search: a search that stops early could end git first and look like no match.
   out=$(g remote -v) || { echo "git can't list the remotes here"; return; }
-  grep -Eiq "[[:space:]]$login[:/]" <<< "$out"; rc=$?
-  case $rc in 0) echo "a remote here has a login in its address"; return ;; 1) ;; *) echo "the remotes here can't be searched"; return ;; esac
+  # Only a count of 0 means none: when the search can't even start, there is no count.
+  n=$(grep -Eic "[[:space:]]$login[:/]" <<< "$out")
+  case $n in 0) ;; ''|*[!0-9]*) echo "the remotes here can't be searched"; return ;; *) echo "a remote here has a login in its address"; return ;; esac
   out=$(g config --name-only --list) || { echo "git can't read its settings"; return; }
-  grep -Eiq "^url\.$login([:/]|\.(push)?insteadof\$)" <<< "$out"; rc=$?
-  case $rc in 0) echo "a url.….insteadOf setting has a login in its address"; return ;; 1) ;; *) echo "git's settings can't be searched"; return ;; esac
+  n=$(grep -Eic "^url\.$login([:/]|\.(push)?insteadof\$)" <<< "$out")
+  case $n in 0) ;; ''|*[!0-9]*) echo "git's settings can't be searched"; return ;; *) echo "a url.….insteadOf setting has a login in its address"; return ;; esac
   echo ok
 }
 # netrc_names_github: git takes a login from ~/.netrc (newer ones of its curl: from $NETRC) before it asks a credential
