@@ -257,6 +257,13 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.27.0 — 2026-12-26 — a resumed author's window closes again
+
+- **Fixed:** an author whose pane watch was lost, because tmux or the machine restarted or the watch gave up, kept its window open after its `DONE`. The `DONE` gate now makes the watch again and the window closes as usual. It works for authors started by `pr-session` 0.27.0 or newer in tmux and resumed under the same session ID. ([#117](https://github.com/mnemcik/claude-marketplace/issues/117), step 1)
+- **Added:** `pr-session` gives every session it starts in tmux a session ID and records it, with the profile, in the start folder.
+- **Added:** `pr-pane-close works` and `pr-pane-close rearm`, which the gate uses.
+- **Changed:** an author's window now also closes when Claude Code runs more than one level below the pane's own process, as when a script resumed it. A Claude Code session started from inside another one never closes that one's window.
+
 ### 0.26.0 — 2026-12-25 — the roles know the author sessions' own GitHub identity
 
 - **Added:** with the seven settings of 0.25.0 filled in, `pr-author`, `pr-intake` and `pr-orchestrator` follow rules for that identity: whose posts count (what the author App posts is an author's, never your word), pull requests from the fork, and the intake approving them itself instead of asking CodeRabbit. The README has the setup guide, how to change a key and how to switch it off ("pr-identity"). With the settings empty the roles work as before. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 2)
