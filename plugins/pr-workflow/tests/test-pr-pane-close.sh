@@ -20,7 +20,7 @@ case "$1" in
   kill-pane)
     t=""; while [ $# -gt 0 ]; do [ "$1" = -t ] && t=$2; shift; done
     grep -v "^$t " "$PANES" > "$PANES.n" 2>/dev/null; mv "$PANES.n" "$PANES" ;;
-  run-shell) : ;;
+  run-shell) [ -z "${RUN:-}" ] || ( bash -c "$3" >/dev/null 2>&1 & ) ;;
 esac
 EOF
 chmod +x "$tmp/bin/tmux"
@@ -225,5 +225,79 @@ sed -i.bak 's/^profile=.*/profile=x;y/' "$root/$ido/target"
 idc=$(run create --pane %16 --pid "$p12" --name orch-c --role orchestrator)
 run supersede "$idc" >/dev/null 2>&1
 ok "supersede skips another watch whose profile fails its check" '[ ! -e "$root/$ido/superseded" ]'
+# --- #117: works, rearm, and which process counts as running in an author's pane.
+proc; pw=$P; echo "%50 $pw" >> "$PANES"
+w=$(run create --pane %50 --pid "$pw" --name a-w --role author)
+works() { "$BASH" "$pc" works "$1" >/dev/null 2>&1; echo $?; }
+ok "works: no watcher: 1" '[ "$(works "$w")" = 1 ]'
+PR_PANE_CLOSE_POLL=30 bash "$pc" watch "$w" >/dev/null 2>&1 & ww=$!; disown "$ww"; pids+=("$ww"); sleep 0.5
+ok "works: a running watcher: 0" '[ "$(works "$w")" = 0 ]'
+ok "works: it doesn't take another watch's watcher for this one's" '[ "$(works "$id11")" = 1 ]'
+echo "1 x" > "$root/$w/notice"; ok "works: a notice: 1" '[ "$(works "$w")" = 1 ]'; rm "$root/$w/notice"
+run ack "$w" >/dev/null; ok "works: acked: 1" '[ "$(works "$w")" = 1 ]'; rm "$root/$w/acked"
+kill "$ww"; while kill -0 "$ww" 2>/dev/null; do sleep 0.1; done
+ok "works: the watcher died: 1" '[ "$(works "$w")" = 1 ]'
+ok "works: a bad id, no such watch, no id: 2" '[ "$(works ../x)$(works w.nothere1)$(works "")" = 222 ]'
+cp "$root/$w/target" "$tmp/target.w"; echo "pane=x" > "$root/$w/target"
+ok "works: a target that can't be used: 2" '[ "$(works "$w")" = 2 ]'; cp "$tmp/target.w" "$root/$w/target"
+mkdir -p "$tmp/nops"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nops/ps"; chmod +x "$tmp/nops/ps"
+ok "works: ps fails: 2" '[ "$(PATH="$tmp/nops:$PATH" works "$w")" = 2 ]'
+
+bash -c 'exec -a "tmux run-shell -b bash /x/pr-pane-close watch $1 x" sleep 20' x "$w" & hp=$!; disown "$hp"; pids+=("$hp"); sleep 0.3
+ok "works: a hung tmux client that names the watch is no watcher: 1" 'ps -p "$hp" -ww -o args= | grep -q "watch $w" && [ "$(works "$w")" = 1 ]'
+
+export TMUX=fake
+newest() { for d in "$root"/w.*; do [ "$(sed -n 's/^name=//p' "$d/target")" = "$1" ] && basename "$d"; done; }
+echo "1 gave up" > "$root/$w/notice"; : > "$LOG"
+out=$(run rearm --pane %50 --pid "$pw" --name a-dead "$w"); rc=$?; n=$(newest a-dead)
+check "rearm: tmux took the watcher, but it doesn't come up: 0" 0 $rc "$out"
+ok "then both watches stay open, and the old notice readable" '[ -n "$n" ] && [ ! -e "$root/$n/superseded" ] && [ ! -e "$root/$w/superseded" ]'
+run discard "$n"; : > "$LOG"
+out=$(RUN=1 run rearm --pane %50 --pid "$pw" --name a-new --profile px "$w"); rc=$?; n=$(newest a-new)
+check "rearm exits 0" 0 $rc "$out"
+ok "rearm prints nothing" '[ -z "$out" ]'
+ok "rearm: an author watch with the values given" 'grep -qx role=author "$root/$n/target" && grep -qx profile=px "$root/$n/target" && grep -qx "pid=$pw" "$root/$n/target"'
+ok "rearm starts its watcher" 'grep -q "run-shell -b .*watch $n" "$LOG"'
+ok "rearm marks the old one superseded by it" 'grep -qx "$n" "$root/$w/superseded"'
+ok "rearm leaves its own one open" '[ ! -e "$root/$n/superseded" ]'
+rm "$root/$w/superseded"
+out=$(unset TMUX; run rearm --pane %50 --pid "$pw" --name a-nostart "$w"); rc=$?
+check "rearm: the watcher can't start: 1" 1 $rc "$out"
+ok "rearm: then the new watch is gone and the old notice still open" '[ -z "$(newest a-nostart)" ] && [ ! -e "$root/$w/superseded" ]'
+proc; out=$(run rearm --pane %50 --pid "$P" --name a-other); rc=$?
+check "rearm refuses a process that isn't in the pane" 1 $rc "$out" "doesn't run in pane"
+check "rearm refuses a bad old id" 1 "$(run rearm --pane %50 --pid "$pw" --name a-other '../x' >/dev/null; echo $?)" ""
+ok "a refused rearm makes no watch" '[ -z "$(newest a-other)" ]'
+unset TMUX
+
+# tree NAMES…: processes, each the child of the one before it, under these names; sets T to their pids, first to last.
+for b in claude mid 2.1.358; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
+tree() {
+  local list=("$@") i cmd='echo $$ >> "$T_OUT"; sleep 60; :'
+  T_OUT="$tmp/tree.$RANDOM"; export T_OUT; : > "$T_OUT"
+  for ((i = ${#list[@]} - 1; i > 0; i--)); do cmd=$(printf 'echo $$ >> "$T_OUT"; %s -c %q; :' "$tmp/bin/${list[$i]}" "$cmd"); done
+  "$tmp/bin/${list[0]}" -c "$cmd" >/dev/null 2>&1 & disown $!
+  while [ "$(wc -l < "$T_OUT")" -lt $# ]; do sleep 0.1; done
+  T=($(cat "$T_OUT")); pids+=("${T[@]}")
+}
+# closes PANE PANE_PID PID ROLE: whether a watch on them closes the pane on `done`.
+closes() {
+  local i; echo "$1 $2" >> "$PANES"; i=$(run create --pane "$1" --pid "$3" --name x-1 --role "$4")
+  echo "$(date +%s) s" > "$root/$i/done"; : > "$LOG"; run watch "$i" >/dev/null; grep -q "kill-pane -t $1" "$LOG"
+}
+tree mid claude; ok "author one level below the pane's process: closes" 'closes %51 "${T[0]}" "${T[1]}" author'
+tree mid mid claude; ok "two levels: closes" 'closes %52 "${T[0]}" "${T[2]}" author'
+ok "two levels, an orchestrator's watch: as before, it doesn't" '! closes %53 "${T[0]}" "${T[2]}" orchestrator'
+tree mid mid mid claude; ok "three levels: closes" 'closes %54 "${T[0]}" "${T[3]}" author'
+tree claude mid claude; ok "below another Claude Code process that is the pane's own: never" '! closes %55 "${T[0]}" "${T[2]}" author'
+tree claude claude; ok "its direct child: never" '! closes %56 "${T[0]}" "${T[1]}" author'
+tree 2.1.358 mid claude; ok "a Claude Code binary started by its versioned path: never" '! closes %59 "${T[0]}" "${T[2]}" author'
+tree mid claude mid claude; ok "another Claude Code process in between: never" '! closes %57 "${T[0]}" "${T[3]}" author'
+# A wrapper script called claude that runs the real one without exec. (On Linux the process has the script's name.)
+mkdir -p "$tmp/wrap"; printf '#!/bin/bash\necho $$ >> "$T_OUT"\n"%s" -c '"'"'echo $$ >> "$T_OUT"; sleep 60; :'"'"'\n:\n' "$tmp/bin/claude" > "$tmp/wrap/claude"; chmod +x "$tmp/wrap/claude"
+T_OUT="$tmp/tree.wrap"; : > "$T_OUT"; "$tmp/wrap/claude" >/dev/null 2>&1 & disown $!
+while [ "$(wc -l < "$T_OUT")" -lt 2 ]; do sleep 0.1; done; T=($(cat "$T_OUT")); pids+=("${T[@]}")
+ok "below a wrapper script called claude: closes" 'closes %60 "${T[0]}" "${T[1]}" author'
+tree mid mid claude; tp=${T[2]}; proc; ok "not below the pane's process: never" '! closes %58 "$P" "$tp" author'
 echo "pr-pane-close: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -11,6 +11,10 @@
 #   pr-pane-close start ID            run `watch ID` under the tmux server (run-shell -b)
 #   pr-pane-close watch ID            the watcher: closes the pane on `done`, else writes a notice
 #   pr-pane-close wait ID             wait until the watch decides
+#   pr-pane-close works ID            exit 0: open, no notice and its watcher runs; 1: it doesn't work; 2: can't tell
+#   pr-pane-close rearm --pane %N --pid PID --name WINDOW [--profile NAME] [OLD_ID…]
+#                                     an author's lost watch made again (#117, the `DONE` gate calls it): creates and
+#                                     starts a watch, then marks the old ones superseded; prints nothing
 #   pr-pane-close ack ID              mark the watch acted on
 #   pr-pane-close list [--profile NAME]   open orchestrator watches of that profile
 #   pr-pane-close prune               remove watches older than 7 days
@@ -19,6 +23,8 @@
 # no links), with the files `target`, `done-unverified`, `done`, `notice`, `acked` and
 # `superseded`; the `DONE` gate hook (hooks/done-gate.sh) writes `done` and
 # `done-unverified`. A session is its pane id plus its Claude Code pid, never a window name.
+# The pid runs in the pane when it is the pane's own process or a child of it; for an author's watch also
+# further down (a script may have resumed the session), but never below another Claude Code process.
 #
 # `watch` and `wait` decide on each poll (PR_PANE_CLOSE_POLL seconds, default 15), the
 # first that holds:
@@ -89,15 +95,42 @@ note() { local t=""; regular "$1" && t=$(head -1 "$1" | cut -d' ' -f2- | tr -cd 
 # alive: the pane exists and runs the pid (pane_pid is the pid, or its parent: a shell the
 # owner started claude from).
 alive() {
-  local pane pid info ppid_ ppid2
+  local pane pid
   # The watcher reads the pane once ($wpane) and kills that same value.
   pane=${wpane:-}; [ -n "$pane" ] || pane=$(tget pane) || return 1
   pid=$(tget pid) || return 1
+  runs_in "$pane" "$pid" "$(tget role)"
+}
+# is_claude PID: 0: a Claude Code process, 1: not one, 2: no name to read. Its name is claude, or a version, the file
+# name of the native install's binary. A script of that name that an interpreter runs is a wrapper, not Claude Code.
+is_claude() {
+  local n a
+  n=$(ps -o comm= -p "$1" 2>/dev/null) && [ -n "$n" ] || return 2
+  case "${n##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
+  a=$(ps -o args= -p "$1" 2>/dev/null); a=${a%% *}; a=${a##*/}
+  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python*|perl*|ruby*) return 1 ;; esac
+  return 0
+}
+# runs_in PANE PID ROLE: PID runs, and in that pane.
+runs_in() {
+  local pane=$1 pid=$2 info ppid_ ppid2 p i=0
   info=$(tmux display -p -t "$pane" '#{pane_id} #{pane_pid}' 2>/dev/null) || return 1
   [ "${info%% *}" = "$pane" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
   ppid_=${info#* }
   [ "$ppid_" = "$pid" ] && return 0
+  if [ "$3" = author ]; then
+    p=$pid
+    while [ "$i" -lt 12 ]; do
+      p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+      case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
+      # Below another Claude Code process, the pane is that one's.
+      is_claude "$p"; [ $? = 1 ] || return 1
+      [ "$p" != "$ppid_" ] || return 0
+      i=$((i + 1))
+    done
+    return 1
+  fi
   ppid2=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
   [ -n "$ppid2" ] && [ "$ppid2" = "$ppid_" ]
 }
@@ -215,6 +248,42 @@ case "$cmd" in
       esac
       sleep "$poll"
     done ;;
+  works)
+    # Not check_root and wdir: they exit 1, which means "doesn't work" here.
+    id_ok "${1:-}" && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] || exit 2
+    W="$root/$1"
+    [ -d "$W" ] && [ ! -L "$W" ] && tget pane >/dev/null && tget pid >/dev/null || exit 2
+    open_watch "$W" && [ ! -e "$W/notice" ] && [ ! -L "$W/notice" ] || exit 1
+    # The user's own processes, -ww: whole command lines. This process says `works`, so it doesn't find itself. A
+    # tmux client that hangs while it starts a watcher has the same words in its command line and is none.
+    out=$(ps -U "$(id -u)" -ww -o args= 2>/dev/null) && [ -n "$out" ] || exit 2
+    out=$(printf '%s\n' "$out" | grep -Ev '^([^ ]*/)?tmux ')
+    case "$out"$'\n' in *"pr-pane-close watch $1"[!A-Za-z0-9]*) exit 0 ;; esac
+    exit 1 ;;
+  rearm)
+    pane="" pid="" name="" profile=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --pane) pane=${2:-}; shift 2 || die "--pane needs a value" ;;
+        --pid) pid=${2:-}; shift 2 || die "--pid needs a value" ;;
+        --name) name=${2:-}; shift 2 || die "--name needs a value" ;;
+        --profile) profile=${2:-}; shift 2 || die "--profile needs a value" ;;
+        --*) die "unknown argument $1" ;;
+        *) break ;;
+      esac
+    done
+    for o in "$@"; do id_ok "$o" || die "bad watch id: $o"; done
+    check_root
+    runs_in "$pane" "$pid" author || die "process $pid doesn't run in pane $pane"
+    new=$(bash "$0" create --pane "$pane" --pid "$pid" --name "$name" --role author --profile "$profile") || exit 1
+    bash "$0" start "$new" >/dev/null || { bash "$0" discard "$new"; exit 1; }
+    # tmux doesn't say whether the watcher came up, so look, for up to 2 s. If it isn't seen, both stay.
+    i=0; until bash "$0" works "$new"; do i=$((i + 1)); [ "$i" -lt 10 ] || exit 0; sleep 0.2; done
+    # Only now: a superseded watch's notice is never shown, so it must stay readable when the start failed.
+    for o in "$@"; do
+      [ -d "$root/$o" ] && [ ! -L "$root/$o" ] && [ -O "$root/$o" ] && put "$root/$o/superseded" "$new"
+    done
+    exit 0 ;;
   ack)
     check_root; wdir "${1:-}"; put "$W/acked" "$(now)" ;;
   list)

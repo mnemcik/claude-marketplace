@@ -54,6 +54,10 @@
 # its new pane. On exit 0 or 5 the watch is superseded-checked and started under the tmux
 # server (bin/pr-pane-close); a failed start discards it. Old watches are pruned.
 #
+# Session ID (#117, full mode only): the session gets a random --session-id. Once the start is done
+# (exit 0 or 5), the start's folder holds it in the file `session` (`id=…`, `profile=…`): by it the
+# `DONE` gate knows an author that was resumed, and makes its lost watch again.
+#
 # Author identity (#456 in mnemcik/consigliere): with its seven settings filled in, in the
 # profile or else in the user settings, an author runs under `pr-identity run`, signed in to
 # GitHub as the author App. `pr-identity check` runs first and refuses the start if it fails;
@@ -443,6 +447,9 @@ fi
 
 # Every check is done; from here on files are written.
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
+# Made private where possible, also with umask 002: the `DONE` gate reads the start folders in it. It passes over a
+# link and over somebody else's folder, so the start doesn't depend on this.
+[ -L "$state_dir/prompts" ] || chmod 700 "$state_dir/prompts" 2>/dev/null
 
 # Pane close-out (#65): a watch made below is removed again unless the start succeeds.
 pc="$(cd -P "$here" && pwd)/pr-pane-close"
@@ -504,6 +511,15 @@ if [ "$profiled" = 1 ]; then
   fi
 fi
 
+# The session's own ID (a version 4 UUID), which a resumed session keeps.
+sid=""
+if [ "$manual" = 0 ]; then
+  sid=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' \
+    | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/\1-\2-4\3-a\4-\5/')
+  printf '%s' "$sid" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$' \
+    || die "can't make a session ID from /dev/urandom"
+fi
+
 # The first message and the launcher, in a folder of this start's own (#33), which the
 # session reads (never through shell quoting).
 run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
@@ -529,6 +545,7 @@ args=()
 [ "$identity" = 1 ] && args=(bash "$pi" run --)
 args+=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
 [ "$full" = 0 ] && args+=(--no-chrome)
+[ -n "$sid" ] && args+=(--session-id "$sid")
 envp="" envl="" endp=""
 if [ "$role" = author ]; then
   # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
@@ -575,6 +592,16 @@ start_watch() {
   bash "$pc" start "$watch" >/dev/null 2>&1 || echo "pr-session: the pane watcher for watch $watch didn't start; the owner closes that window" >&2
 }
 
+# started: the start is done. The ID is written last, so a gate that finds it knows that the watcher's start was tried.
+started() {
+  local t
+  start_watch
+  t=$(mktemp "$run_dir/.tmp.XXXXXX" 2>/dev/null) \
+    && { printf 'id=%s\nprofile=%s\n' "$sid" "$profile" > "$t" && mv -f "$t" "$run_dir/session"; } 2>/dev/null && return 0
+  [ -z "$t" ] || rm -f "$t"
+  echo "pr-session: can't record the session ID of $window; if its pane watch is lost, the owner closes its window" >&2
+}
+
 # Watch the new window: a trust prompt (the start folder's, or an added folder's)
 # stops a session until someone answers it.
 wait=${PR_SESSION_WAIT:-20}
@@ -586,13 +613,13 @@ while :; do
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
-    start_watch; echo "TRUST PROMPT in window $window ($wid): an added folder isn't trusted; the owner must answer it there (README \"Trust\")"; exit 5
+    started; echo "TRUST PROMPT in window $window ($wid): an added folder isn't trusted; the owner must answer it there (README \"Trust\")"; exit 5
   fi
   if printf '%s\n' "$pane" | grep -q 'Quick safety check'; then
-    start_watch; echo "TRUST PROMPT in window $window ($wid): the owner must answer it there (an added-folder prompt can follow)"; exit 5
+    started; echo "TRUST PROMPT in window $window ($wid): the owner must answer it there (an added-folder prompt can follow)"; exit 5
   fi
   [ "$t" -ge "$wait" ] && break
   sleep 2; t=$((t+2))
 done
-start_watch
+started
 echo "started $wid $window"
