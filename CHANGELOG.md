@@ -263,6 +263,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 - **Added:** `pr-session` gives every session it starts in tmux a session ID and records it, with the profile, in the start folder.
 - **Added:** `pr-pane-close works` and `pr-pane-close rearm`, which the gate uses.
 - **Changed:** an author's window now also closes when Claude Code runs more than one level below the pane's own process, as when a script resumed it. A Claude Code session started from inside another one never closes that one's window.
+- **Changed:** the `DONE` gate also recognises a Claude Code process that is named by its version number. For an orchestrator started that way, the check for a running keep-awake no longer gets skipped.
 
 ### 0.26.0 — 2026-12-25 — the roles know the author sessions' own GitHub identity
 
