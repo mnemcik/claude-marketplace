@@ -417,5 +417,27 @@ grep '^- \*\*A tool you need is missing.\*\*' "$pa" | grep -F "don't work around
 grep -qF '**When a step needs a full start** (part 3) and the owner said yes, also do the same at the next boundary' "$pa" && ok || no "pr-author Long items lacks the full-start case"
 # No text gives the settings JSON a second time: pr-session holds the only copy of the lean set.
 [ "$(grep -rl 'disableClaudeAiConnectors' "$here" --include='*' | grep -vc '/tests/')" = 1 ] && ok || no "the lean set stands in more than one place"
+# The author identity (mnemcik/consigliere#456): one table in both maintainer skills, and each role's rules.
+wblock() { awk '/^<!-- whose-posts -->$/{on=1} on{print} /^<!-- \/whose-posts -->$/{on=0}' "$1"; }
+wp=$(wblock "$pi"); [ -n "$wp" ] && [ "$(wblock "$po")" = "$wp" ] && ok || no "the table of whose posts count is missing or differs between pr-intake and pr-orchestrator"
+for t in "Never the owner's word" 'no agreement, amendment, answer, overturn, triage override or release go' "Never the maintainer side's" 'Its pull request is never a bot'"'"'s' 'an account of type `User` with that name is somebody else' 'pr-owner-post trusted <owner/repo> <n>' 'Exit 1: a read failed' 'with the text it prints'; do
+  grep -qF -- "$t" <<<"$wp" && ok || no "whose-posts block lacks: $t"
+done
+A4=$(section "$pa" "## 4. The author identity"); I4=$(section "$pi" "## The author identity"); O4=$(section "$po" "## 13. The author identity")
+F="--author '\${user_config.author_login}' --owner '\${user_config.owner_login}'"
+for s in "$A4" "$I4" "$O4"; do grep -qF 'applies only when `author_login` is filled in' <<<"$s" && grep -qF -- "$F" <<<"$s" && ok || no "an identity section lacks its condition or the options"; done
+for t in "pr-identity whoami --expect '\${user_config.author_login}'" 'pr-identity fork -- gh workflow run' '--no-maintainer-edit --head' '`gh pr update-branch` is refused' 'never delete a comment at all' 'he posts it himself' '/permission --jq .role_name' 'work from the text it prints' 'when either account posted it' 'never on GitHub: the App can'"'"'t report it privately' 'git push fork --delete' 'with `--ack`' 'An author that began while the settings were empty finishes as it began'; do
+  grep -qF -- "$t" <<<"$A4" && ok || no "pr-author part 4 lacks: $t"
+done
+for t in 'pr-fork-runs approve <owner/repo> <n>' 'also needs `pr-fork-runs check' 'on every wake and every sweep' 'once per head, to merge the default branch' 'failing twice on one head' 'request no CodeRabbit review' 'gh pr review <n> -R <owner/repo> --approve' 'not the owner in person' 'right before the merge' '--subject "$(cat <folder>/title) (#<n>)" --body-file' 'never type either into a command' '**On a pull request by `author_login` only**' '**after that read**, not before it' 'at least 180000 ms' 'Read the PR'"'"'s head again right after' 'itemTypes:[COMMENT_DELETED_EVENT]' 'his answer settles only those' 'or a read that fails, holds the item' 'whatever it says now' 'stops counting only when the owner deleted it'; do
+  grep -qF -- "$t" <<<"$I4" && ok || no "pr-intake's identity section lacks: $t"
+done
+for t in 'pr-identity checkout <owner/repo> <dir>' 'first in the fork' 'are marked questions like any author'"'"'s' 'never start the author without the identity'; do grep -qF -- "$t" <<<"$O4" && ok || no "pr-orchestrator section 13 lacks: $t"; done
+for f in "$pa" "$pi" "$po"; do [ "$(grep -c '`author_login` is `${user_config.author_login}`' "$f")" = 1 ] && ok || no "$f doesn't point to its identity section"; done
+grep -qF 'the same posts by `author_login` count as the author'"'"'s, never as the owner'"'"'s, and `author_login` is no outside contributor (E7)' <<<"$sd" && ok || no "the standing-decisions block doesn't name the author App"
+grep -qx 'bash plugins/pr-workflow/tests/test-pr-fork-runs.sh' "$here/README.md" && ok || no "README Tests lacks test-pr-fork-runs.sh"
+ri=$(section "$here/README.md" "## The orchestrator"); for t in '#### Setting it up' '**Changing a key:**' '**Switching it off:**' '### pr-fork-runs' 'gh-account-resolver'; do grep -qF -- "$t" <<<"$ri" && ok || no "README lacks: $t"; done
+grep -q 'Leave them empty for now' "$here/README.md" && no "README still says to leave the settings empty" || ok
+[ "$(jq -r .description "$pj")" = "$(jq -r '.plugins[] | select(.name == "pr-workflow") | .description' "$here/../../.claude-plugin/marketplace.json")" ] && ok || no "the two plugin descriptions differ"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

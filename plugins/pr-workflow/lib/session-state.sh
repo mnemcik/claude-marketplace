@@ -113,9 +113,18 @@ repo_of() {
   printf '%s\n' "$u" | sed -nE 's#^.*[/:]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\1#p'
 }
 
-# unpushed DIR: the number of commits the upstream lacks, "none" with no upstream, or nothing when it can't be read.
+# unpushed DIR: the number of commits the upstream lacks, "none" with no upstream, or nothing when it can't be read. In a
+# clone that pushes to another remote (an author's, to the fork), it is the branch there that counts.
 unpushed() {
+  local up='@{u}' to from b
   git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  if git -C "$1" rev-parse --verify -q '@{u}' >/dev/null 2>&1; then git -C "$1" rev-list --count '@{u}..HEAD' 2>/dev/null
+  to=$(git -C "$1" config remote.pushDefault 2>/dev/null) || to=""
+  b=$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null) || b=""
+  from=$(git -C "$1" config "branch.$b.remote" 2>/dev/null) || from=origin
+  # With git's default push.default, @{push} doesn't resolve for such a clone: the branch of the same name is meant.
+  if [ -n "$to" ] && [ "$to" != "$from" ]; then
+    up='@{push}'; git -C "$1" rev-parse --verify -q "$up" >/dev/null 2>&1 || up="refs/remotes/$to/$b"
+  fi
+  if git -C "$1" rev-parse --verify -q "$up" >/dev/null 2>&1; then git -C "$1" rev-list --count "$up..HEAD" 2>/dev/null
   else echo none; fi
 }

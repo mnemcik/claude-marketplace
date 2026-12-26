@@ -26,7 +26,9 @@ def lc: ascii_downcase;
     elif $it.is_pr | not then ($it.closed // "")
     else ([$by[] | select(.is_pr != true)] + $it.closing) as $issues
       | if ($issues | length) == 0 or any($issues[]; .state == "OPEN") then null else ([$issues[].closed // ""] | max) end end;
-  def entries_of($it): [{kind: "body", url: $it.url, body: $it.body, login: $it.login, bot: $it.bot, created: $it.created, edited: $it.edited}] + $it.entries;
+  # An author's own posts: under the owner's account, or by the App of the author identity.
+  def by_an_author: .login == $owner or .by_author == true;
+  def entries_of($it): [{kind: "body", url: $it.url, body: $it.body, login: $it.login, bot: $it.bot, by_author: $it.by_author, created: $it.created, edited: $it.edited}] + $it.entries;
   def open_questions($it; $by):
     if ($F.tracker // "") != "" and ($it.url | lc) == ($F.tracker | lc) then
       [$it.entries | questions($owner; $it.events)[] | select(.open)]
@@ -43,7 +45,7 @@ def lc: ascii_downcase;
   # The hand-over that covers the PR's head: its time, or null.
   def handed_over($pr):
     if $pr.draft then null else
-      ([$pr.entries[] | select(.kind == "comment" and .login == $owner) | . + {sha: (first_line | capture("^head `(?<s>[0-9a-f]{7,40})` ready").s // null)}
+      ([$pr.entries[] | select(.kind == "comment" and by_an_author) | . + {sha: (first_line | capture("^head `(?<s>[0-9a-f]{7,40})` ready").s // null)}
         | select(.sha != null)] | sort_by(.created) | last) as $h
       | if $h == null then (if $pr.last_commit <= $pr.created then $pr.created else null end)
         elif ($pr.head | startswith($h.sha) | not) then null
@@ -74,7 +76,7 @@ def lc: ascii_downcase;
            elif $s.stop == "analysis" then any($q[]; .created >= $start and (first_line | test("^Question for the owner: *proposed analysis")))
            elif $s.stop == "spec" then any($q[]; .created >= $start and (first_line | test("^Question for the owner: *proposed agreement")))
            else ($pr != null and $pr.state == "MERGED" and $pr.merged >= $start
-             and (any($it.entries[]; .login == $owner and first_line == "Author status" and .created > $pr.merged) | not)) end) as $finished
+             and (any($it.entries[]; by_an_author and first_line == "Author status" and .created > $pr.merged) | not)) end) as $finished
         | {finished: $finished, stage: $stage, unread: false, closed: $closed, merged: ($pr != null and $pr.state == "MERGED")}
           + (if $pr == null or $pr.state != "OPEN" then {next: "author"}
              else handed_over($pr) as $h | checks($pr) as $c
@@ -158,7 +160,8 @@ def lc: ascii_downcase;
   | [$F.applied[] | {url, type: (.type | plain), priority: (.priority | plain), size: (.size | plain)}] as $triage
   | [$F.decided[] as $u | item($u) as $it | select($it != null)
       | {url: $it.url, decisions: [ ([$it] + [$it.prs[] | item(.) | select(. != null)])[] | .entries[]
-          | select(.login == $owner and (first_line | startswith("Decision within the agreement"))) | .url ] | unique}] as $decided
+          | select((.login == $owner and (first_line | startswith("Decision within the agreement")))
+              or (.by_author == true and (first_line | startswith("Decision within the agreement (author,")))) | .url ] | unique}] as $decided
   | ([$F.failed[] | {what, why, needs: (.needs // false)}] + [$badpick[] | {what: ., why: "nothing open has that URL", needs: false}]
       + [$rows[] | select(.session == "unknown" and ($F.manual | not) and (.src.gone // false | not)) | "window \(.window)" as $w
           | select(any($F.failed[]; .what == $w and (.why | startswith("several panes") or startswith("its start folder"))) | not) | {what: $w, why: "its screen shows nothing this script knows, or it has no start folder", needs: true}]
@@ -175,7 +178,7 @@ def lc: ascii_downcase;
   | ($F.opt.explain or $forced) as $explain
   | def news($e; $since): item($e.item) as $it
       | (if $it != null then $it.entries else ([$F.advisories[] | select(.url == $e.item) | .entries[]]) end)
-      | [.[] | select(.bot | not) | select(.url != $e.key) | select(.kind != "review" or (.body | test("\\S")))
+      | [.[] | select((.bot | not) or .by_author == true) | select(.url != $e.key) | select(.kind != "review" or (.body | test("\\S")))
           | select(.created > $since or (.edited != null and .edited > $since))
           | {url, login: (.login | safe_login), what: (if .created > $since then "new" else "edited" end), at: (if .created > $since then .created else .edited end)}];
     ($needs[0]) as $top

@@ -209,7 +209,9 @@ cmd_check() {
   need jq curl openssl
   settings
   trap 'revoke "$token"' EXIT; trap 'exit 1' INT TERM HUP QUIT
-  local r rc p forks=()
+  local r rc p root="" forks=()
+  # `run` refuses a state folder it can't use, so an author wouldn't start.
+  p=$( (trap - EXIT; state_path) 2>&1) || problem "${p#pr-identity: }"
   for r in "${ID_REPOS[@]}"; do forks+=("$ID_fork_owner/${r#*/}"); done
   if check_app author "${ID_REPOS[0]%%/*}" "$AUTHOR_RIGHTS" "${ID_REPOS[@]}"; then
     for r in "${ID_REPOS[@]}"; do
@@ -294,8 +296,8 @@ helper() {
   : > "$dir/ended"
 }
 
-# state_root: the folder the sessions' folders are in: yours alone, no link, and nobody else can write above it.
-state_root() {
+# state_path: where the sessions' folders go, into root. Makes and changes nothing; dies when that place can't be used.
+state_path() {
   root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/identity"
   case "$root" in /*) ;; *) die "the state folder isn't an absolute path" ;; esac
   # The part that doesn't exist yet is used as it is written, so it must lead nowhere else.
@@ -304,6 +306,11 @@ state_root() {
   local d; d=$(dirname "$root"); while [ ! -d "$d" ]; do d=$(dirname "$d"); done
   id_safe_dir "$d" above || die "can't use the state folder: ${ID_ERROR/above $d/above $root}"
   root="${ID_DIR%/}${root#"${d%/}"}"
+  { [ ! -e "$root" ] && [ ! -L "$root" ]; } || { [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; } || die "can't use the state folder $root: it isn't a folder of yours"
+}
+# state_root: that folder, made if it isn't there: yours alone, no link, and nobody else can write above it.
+state_root() {
+  state_path
   mkdir -p "$root" 2>/dev/null; { [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] && chmod 700 "$root"; } || die "can't use the state folder $root"
   id_safe_dir "$root" || die "can't use the state folder: $ID_ERROR"
   root=$ID_DIR

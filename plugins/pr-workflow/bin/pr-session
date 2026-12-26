@@ -57,7 +57,9 @@
 # Author identity (#456 in mnemcik/consigliere): with its seven settings filled in, in the
 # profile or else in the user settings, an author runs under `pr-identity run`, signed in to
 # GitHub as the author App. `pr-identity check` runs first and refuses the start if it fails;
-# settings that can't be read, or only some of the seven, refuse an author too. Empty: as before.
+# settings that can't be read, or only some of the seven, refuse an author too. With all seven
+# empty, every session behaves as before, except that an author's start command names the settings
+# that this script read.
 #
 # Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
 # 2 manual mode (command printed); 5 the session stopped at a trust prompt, the start

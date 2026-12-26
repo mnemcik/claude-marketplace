@@ -87,7 +87,7 @@ pr() { # N BRANCH STATE [jq edit]: opened 60 minutes ago with its last commit, c
     closedAt:(if $s=="OPEN" then null else $d end),mergedAt:(if $s=="MERGED" then $d else null end),lastEditedAt:null,isDraft:false,headRefOid:"abc1234def",mergeStateStatus:"CLEAN",author:{login:"owner",__typename:"User"},
     labels:{nodes:[]},timelineItems:{nodes:[]},closingIssuesReferences:{nodes:[]},commits:{nodes:[{commit:{committedDate:$k,statusCheckRollup:{contexts:{pageInfo:{hasNextPage:false},nodes:[]}}}}]},
     comments:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]},reviews:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}}' > "$FIX/item_r_$1"
-  jq -n --arg u "$U/pull/$1" --arg s "$3" --arg c "$(at 60)" '{data:{repository:{pullRequests:{nodes:[{url:$u,state:$s,createdAt:$c,isCrossRepository:false,author:{login:"owner"}}]}}}}' > "$FIX/branch_r_$2"
+  jq -n --arg u "$U/pull/$1" --arg s "$3" --arg c "$(at 60)" '{data:{repository:{pullRequests:{nodes:[{url:$u,state:$s,createdAt:$c,isCrossRepository:false,author:{login:"owner",__typename:"User"}}]}}}}' > "$FIX/branch_r_$2"
   [ -z "${4:-}" ] || edit "$1" "$4"; }
 edit() { jq ".data.repository.issueOrPullRequest |= ($2)" "$FIX/item_r_$1" > "$FIX/x" && mv "$FIX/x" "$FIX/item_r_$1"; }
 CID=1000
@@ -223,7 +223,7 @@ for e in '.rows=[1]' '.sessions[0].branches=null' '.listed={}' '.explained={a:1}
 reset; intake; rec; F=$(ls "$S"/status/*.json); rm "$F"; mkdir "$F"; echo x > "$tmp/keep"; tmp="$tmp/keep" rec; has "s5: a folder at the record's path" "couldn't be recorded"; [ -z "$(ls "$F")" ] && ok || no "s5: wrote into the folder"
 reset; mkdir -p "$tmp/else2"; ln -s "$tmp/else2" "$S/status"; intake; (export tmp="$tmp/keep"; rec); [ -f "$tmp/keep" ] && ok || no "s5: deleted a file the environment named"
 # Decisions, on the issue and on its PRs.
-reset; intake; issue 4 OPEN "$(printf '.refs.nodes=[{source:{url:"%s/pull/8",author:{login:"owner"}}},{source:{url:"%s/pull/9",author:{login:"other"}}}]' $U $U)"; pr 8 b8 MERGED
+reset; intake; issue 4 OPEN "$(printf '.refs.nodes=[{source:{url:"%s/pull/8",author:{login:"owner",__typename:"User"}}},{source:{url:"%s/pull/9",author:{login:"other",__typename:"User"}}}]' $U $U)"; pr 8 b8 MERGED
 comment 4 9 "Decision within the agreement (author, standing decisions): x"; D1=$LAST; comment 4 8 "Decision within the agreement (author, standing decisions): y" other; D2=$LAST
 review 8 7 "" owner "Decision within the agreement (intake, standing decisions): z"; D3=$LAST; label decision-applied 4; rec
 has "s4 decision" "- Decision applied, to check: $D1"; has "s4 decision" "- Decision applied, to check: $D3"; hasnt "s4 decision" "$D2"
@@ -250,11 +250,11 @@ edit 1 '.comments.nodes=[]'; run --tracker "$U/issues/1"; has "c4 tracker body" 
 # Triage questions close on `triaged`, or when the owner's account reopened the issue; a switch-over question doesn't.
 for t in "triage proposal." "triage switch-over"; do
   reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): $t"; Q=$LAST; label needs-owner 1; q "$t" yes
-  event 1 "{createdAt:\"$(at 50)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; q "$t, triaged before" yes
-  event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; case "$t" in *switch*) q "$t, triaged" yes ;; *) q "$t, triaged" no ;; esac
+  event 1 "{createdAt:\"$(at 50)\",label:{name:\"triaged\"},actor:{login:\"owner\",__typename:\"User\"}}"; q "$t, triaged before" yes
+  event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\",__typename:\"User\"}}"; case "$t" in *switch*) q "$t, triaged" yes ;; *) q "$t, triaged" no ;; esac
 done
 reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): triage proposal."; Q=$LAST; label needs-owner 1
-event 1 "{createdAt:\"$(at 30)\",actor:{login:\"other\"}}"; q "reopened by another" yes; event 1 "{createdAt:\"$(at 29)\",actor:{login:\"owner\"}}"; q "reopened by the owner" no
+event 1 "{createdAt:\"$(at 30)\",actor:{login:\"other\",__typename:\"User\"}}"; q "reopened by another" yes; event 1 "{createdAt:\"$(at 29)\",actor:{login:\"owner\",__typename:\"User\"}}"; q "reopened by the owner" no
 # Closed items.
 reset; intake; issue 1 CLOSED; comment 1 40 "Question for the owner (intake): triage proposal."; Q=$LAST; label needs-owner 1; q "on a closed issue" no; hasnt c4 '"kind": "labelled"'
 comment 1 1 "Question for the owner: after closing?"; Q=$LAST; q "asked after closing" yes
@@ -273,13 +273,60 @@ jq -s '.[0].data.repository.pullRequests.nodes += .[1] | .[0]' "$FIX/branch_r_b"
 run; is_row "c8 a question on an earlier PR" a-one 🔴 "pull request: waits for your answer"
 # A body too long for a command's argument.
 ( . "$here/lib/owner-questions.sh"; is_owner_post "$(head -c 300000 /dev/zero | tr '\0' x; printf '\n\nAnswers: %s\n%s' "$Q" "$M_SAID")" owner owner null ) && ok || no "c4: a long body"
-reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): Triage Switch-over"; Q=$LAST; label needs-owner 1; event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\"}}"; q "a switch-over question in other letters" yes
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): Triage Switch-over"; Q=$LAST; label needs-owner 1; event 1 "{createdAt:\"$(at 30)\",label:{name:\"triaged\"},actor:{login:\"owner\",__typename:\"User\"}}"; q "a switch-over question in other letters" yes
 # Advisories.
 reset; intake; echo '[{"ghsa_id":"GHSA-aaaa-bbbb-cccc","html_url":"'$U'/security/advisories/GHSA-aaaa-bbbb-cccc"}]' > "$FIX/adv_r"; Q="$U/security/advisories/GHSA-aaaa-bbbb-cccc#advisory-comment-5"
 jq -n --arg u "$Q" --arg c "$(at 40)" '[{html_url:$u,body:"Question for the owner (intake): fix?",user:{login:"owner",type:"User"},created_at:$c,updated_at:$c}]' > "$FIX/advc_GHSA-aaaa-bbbb-cccc"; q "an advisory's" yes
 jq --arg q "$Q" --arg c "$(at 30)" '. + [{html_url:"x",body:"Yes.\n\nAnswers: \($q)\nPosted for the owner; said in session.",user:{login:"owner",type:"User"},created_at:$c,updated_at:$c}]' "$FIX/advc_GHSA-aaaa-bbbb-cccc" > "$FIX/x"; mv "$FIX/x" "$FIX/advc_GHSA-aaaa-bbbb-cccc"; q "an answered advisory's" no
 # More comments than one page.
 reset; intake; issue 1 OPEN; label needs-owner 1; comment 1 40 "Question for the owner: a?"; Q=$LAST; cp "$FIX/item_r_1" "$FIX/item_r_1.P2"; edit 1 '.comments = {pageInfo:{hasNextPage:true,endCursor:"P2"},nodes:[]}'; q "one on the second page" yes
+}
+
+# The author App of the author identity (mnemcik/consigliere#456): with --author its posts are an author's.
+part_identity() {
+A="au-app[bot]"
+app() { edit "$1" ".comments.nodes[-1].author = {login: \"${2:-au-app}\", __typename: \"${3:-Bot}\"}"; }   # the last comment is by it
+open_q() { run ${1:+--author "$1"} --json; printf '%s' "$OUT" | jq -e --arg q "$Q" 'any(.needs[]; .kind == "question" and .url == $q)' >/dev/null && st=yes || st=no; [ "$st" = "$2" ] && ok || no "id: $3 should be open: $2" "$OUT"; }
+ask() { reset; intake; issue 1 OPEN; comment 1 40 "$1"; Q=$LAST; app 1 "${2:-}" "${3:-}"; label needs-owner 1; }
+ask "Question for the owner: a?"; open_q "$A" yes "the App's question"; open_q "AU-App[bot]" yes "the App's question, another case"; open_q "" no "the App's question without --author"; open_q "other[bot]" no "another App's question"
+answer 1 30 "$Q"; open_q "$A" no "the App's question, answered by the owner"
+ask "Question for the owner: a?"; comment 1 30 "$(printf 'Yes.\n\nAnswers: %s\nPosted for the owner; agreed in session.' "$Q")"; app 1; open_q "$A" yes "one the App answered itself (AC8)"
+ask "Question for the owner: a?" au-app User; open_q "$A" no "a person with the App's name"
+ask "Question for the owner (intake): a?"; open_q "$A" no "the App in the intake's form"
+ask "Question for the owner: a?"; run --author ""; hasnt "id: an empty --author" "issuecomment-$CID"
+# An App with the owner's own name is never the owner.
+ask "Question for the owner: a?" owner Bot; open_q "" no "a question by an App with the owner's name"
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner: a?"; Q=$LAST; label needs-owner 1; answer 1 30 "$Q"; app 1 owner; open_q "" yes "one answered by an App with the owner's name"
+reset; intake; issue 1 OPEN; comment 1 40 "Question for the owner (intake): triage proposal."; Q=$LAST; label needs-owner 1; event 1 "{createdAt:\"$(at 30)\",actor:{login:\"owner\",__typename:\"Bot\"}}"; open_q "" yes "one on an issue such an App reopened"
+event 1 "{createdAt:\"$(at 29)\",actor:{login:\"owner\"}}"; run; has "id: an answer without the account's type" "Couldn't read"
+for t in User Bot; do
+  reset; intake; issue 4 OPEN ".refs.nodes=[{source:{url:\"$U/pull/8\",author:{login:\"owner\",__typename:\"$t\"}}}]"; pr 8 b8 OPEN; label decision-applied 4; run --json
+  grep -q "pull/8\|number:8\|n=8" "$FIX/calls" && st=read || st="not read"; [ "$st" = "$([ $t = User ] && echo read || echo "not read")" ] && ok || no "id: a pull request by $t owner that mentions the issue: $st" "$(cat "$FIX/calls")"
+done
+# The pull request comes from the fork, and its head-ready line, status comment and records are the App's.
+forkpr() { reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; pr 7 b OPEN; edit 7 '.author = {login: "au-app", __typename: "Bot"}'
+  jq -c --arg t "${1:-Bot}" '.data.repository.pullRequests.nodes[0] |= (.isCrossRepository = true | .author = {login: "au-app", __typename: $t})' "$FIX/branch_r_b" > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; }
+forkpr; run --author "$A"; is_row "id: its pull request" a-one 🟡 "pull request: waits for the intake"; run; is_row "id: without --author" a-one 🟡 "implementation: at its prompt, its own step is next"
+for t in User Bot; do forkpr; jq -c --arg t $t '.data.repository.pullRequests.nodes[0] |= (.isCrossRepository = false | .author = {login: "owner", __typename: $t})' "$FIX/branch_r_b" > "$FIX/x"; mv "$FIX/x" "$FIX/branch_r_b"; run
+  if [ $t = User ]; then is_row "id: the owner's branch" a-one 🟡 "pull request: waits for the intake"; else is_row "id: a branch of an App with the owner's name" a-one 🟡 "implementation: at its prompt, its own step is next"; fi; done
+forkpr User; run --author "$A"; is_row "id: a person's fork" a-one 🟡 "implementation: at its prompt, its own step is next"
+forkpr; edit 7 ".commits.nodes[0].commit.committedDate=\"$(at 10)\""; run --author "$A"; is_row "id: a new head" a-one 🟡 "pull request: at its prompt, its own step is next"
+comment 7 9 'head `abc1234` ready: fixed'; app 7; run --author "$A"; is_row "id: its head-ready line" a-one 🟡 "pull request: waits for the intake"
+comment 7 8 "not ready: a thread"; app 7; run --author "$A"; is_row "id: only the maintainer side takes it back" a-one 🟡 "pull request: waits for the intake"
+reset; intake; issue 1 OPEN; comment 1 9 "Decision within the agreement (author, standing decisions):"; app 1; D=$LAST; comment 1 8 "Decision within the agreement (intake, standing decisions):"; app 1; label decision-applied 1
+run --author "$A"; has "id: its decision" "$D"; hasnt "id: never an intake's" "$LAST"; run; hasnt "id: its decision without --author" "$D"
+for a in "au-app" "a b[bot]" "x'[bot]"; do run --author "$a"; [ "$RC" = 1 ] && ok || no "id: --author $a" "$OUT"; done
+# An author's clone fetches from the repo and pushes to the fork: what the fork lacks isn't pushed.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; local c="$tmp/fc"
+g() { git -C "$c" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
+git init -q --bare "$tmp/r.git"; git init -q --bare "$tmp/f.git"; git init -q "$c"; g checkout -b main; g commit --allow-empty -m 1; g remote add origin "$tmp/r.git"; g push -u origin main; g remote add fork "$tmp/f.git"; g config remote.pushDefault fork; g config push.default current
+g checkout -b b --track origin/main; g commit --allow-empty -m 2
+un() { bash -c '. "$1"; unpushed "$2"' _ "$here/lib/session-state.sh" "$c"; }
+[ "$(un)" = none ] && ok || no "id: a branch the fork doesn't have" "$(un)"; g push fork b; [ "$(un)" = 0 ] && ok || no "id: pushed to the fork" "$(un)"; g commit --allow-empty -m 3; [ "$(un)" = 1 ] && ok || no "id: one commit more" "$(un)"
+for d in simple "" ; do if [ -n "$d" ]; then g config push.default "$d"; else g config --unset push.default; fi; [ "$(un)" = 1 ] && ok || no "id: pushed to the fork, push.default '$d'" "$(un)"; done
+g checkout -b c; [ "$(un)" = none ] && ok || no "id: a branch the fork lacks, git's default" "$(un)"; g checkout b
+g config remote.pushDefault origin; g config push.default simple; [ "$(un)" = 2 ] && ok || no "id: pushes where it fetches, as before" "$(un)"
+g config --unset remote.pushDefault; [ "$(un)" = 2 ] && ok || no "id: no push remote, as before" "$(un)"
 }
 
 part_rows() {
@@ -596,7 +643,7 @@ reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: impleme
 reset; intake; start a-one 100 "role: author" "item: $U/issues/1" "stop: implementation" "branch: b" "take-over: https://e.example/x|y"; window a-one prompt; issue 1 OPEN; run; hasnt "c12 take-over" "e.example"; has c11 "Couldn't read: window a-one (its take-over line"
 # Calls with everything: 1 login, 4 for the repo, 1 for the advisory, 1 for the item, 1 more page, 1 for the decision's PR, 1 branch, 1 PR and its retry.
 reset; intake; author a-one 1 implementation prompt 100 b; issue 1 OPEN; cp "$FIX/item_r_1" "$FIX/item_r_1.P2"; edit 1 '.comments.pageInfo={hasNextPage:true,endCursor:"P2"}'; pr 7 b OPEN; jq '.data.repository.issueOrPullRequest.mergeStateStatus="UNKNOWN"' "$FIX/item_r_7" > "$FIX/item_r_7.once"
-edit 1 ".refs.nodes=[{source:{url:\"$U/pull/8\",author:{login:\"owner\"}}}]"; pr 8 zz MERGED; label decision-applied 1; echo '[{"ghsa_id":"GHSA-aaaa-bbbb-cccc","html_url":"x"}]' > "$FIX/adv_r"; run; [ "$(wc -l < "$FIX/calls" | tr -d ' ')" = 12 ] && ok || no "c13: all calls" "$(cat "$FIX/calls")"
+edit 1 ".refs.nodes=[{source:{url:\"$U/pull/8\",author:{login:\"owner\",__typename:\"User\"}}}]"; pr 8 zz MERGED; label decision-applied 1; echo '[{"ghsa_id":"GHSA-aaaa-bbbb-cccc","html_url":"x"}]' > "$FIX/adv_r"; run; [ "$(wc -l < "$FIX/calls" | tr -d ' ')" = 12 ] && ok || no "c13: all calls" "$(cat "$FIX/calls")"
 # Usage.
 for a in "--full" "--now step" "--repos bad" "--tracker nope" "--nope"; do run $a; [ "$RC" = 1 ] && ok || no "usage: $a"; done
 rm -rf "$S/status"; mkdir -p "$S" "$tmp/else"; ln -s "$tmp/else" "$S/status"; rec; has "s5: a linked record folder" "couldn't be recorded"; [ -z "$(ls "$tmp/else")" ] && ok || no "s5: wrote through a link"
@@ -605,6 +652,6 @@ rm -rf "$S/status"; mkdir -p "$S" "$tmp/else"; ln -s "$tmp/else" "$S/status"; re
 # The parts are independent; each runs in its own process with its own folders.
 if [ $# -gt 0 ]; then "part_$1"; echo "pr-status tests ($1): $pass passed, $fail failed"; [ "$fail" = 0 ]; exit; fi
 rc=0
-for p in message changes questions rows prs screens failures; do bash "$0" "$p" > "$tmp/out.$p" 2>&1 & done; wait
-for p in message changes questions rows prs screens failures; do cat "$tmp/out.$p"; tail -1 "$tmp/out.$p" | grep -q 'passed, 0 failed$' || rc=1; done
+for p in message changes questions identity rows prs screens failures; do bash "$0" "$p" > "$tmp/out.$p" 2>&1 & done; wait
+for p in message changes questions identity rows prs screens failures; do cat "$tmp/out.$p"; tail -1 "$tmp/out.$p" | grep -q 'passed, 0 failed$' || rc=1; done
 exit $rc
