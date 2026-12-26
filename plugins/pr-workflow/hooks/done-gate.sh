@@ -20,6 +20,9 @@
 #   timers     the Stop input's background_tasks and session_crons are empty, and no
 #              caffeinate or systemd-inhibit runs below a tool shell of this session (Claude
 #              Code's own keep-awake, a direct child of its process, doesn't count)
+# An author without a working watch (#117: resumed after a restart, or its watcher gave up or died) gets a
+# new one at the Stop when bin/pr-session recorded this session's ID in a start folder
+# (${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/prompts/<window>.XXXXXX/session).
 # Pane watches are bin/pr-pane-close's folders under
 # ${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes. Bad input or a missing jq allows.
 export LC_ALL=C
@@ -177,8 +180,10 @@ fi
 
 # The session's open pane watches: target pane = $TMUX_PANE and pid = this Claude pid.
 root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
-watches=()
-if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; then
+find_watches() {
+  local d wpid
+  watches=()
+  { [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; } || return 0
   for d in "$root"/w.*; do
     [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/target" || continue
     [ -e "$d/acked" ] || [ -e "$d/superseded" ] && continue
@@ -188,7 +193,49 @@ if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root"
     [ "$wpid" = "$cpid" ] || { [ -n "$cparent" ] && [ "$wpid" = "$cparent" ]; } || continue
     watches+=("$d")
   done
-fi
+}
+find_watches
+
+# start_record: the start folder that holds this session's ID, into sname (its window) and sprofile. Exactly one
+# has to; a folder with a value that isn't valid doesn't count. Values are only compared and passed on.
+start_record() {
+  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i pr hits=0
+  printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
+  [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
+  for d in "$p"/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/session" || continue
+    i="" pr="-"
+    while IFS= read -r l; do
+      case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
+    done 2>/dev/null < "$d/session"
+    [ "$i" = "$session" ] || continue
+    n=${d##*/}; n=${n%.??????}
+    [ "$n" != "${d##*/}" ] || continue
+    case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+    case "$pr" in *[!A-Za-z0-9_]*|_*) continue ;; esac
+    [ "${#pr}" -le 32 ] || continue
+    hits=$((hits + 1)); sname=$n sprofile=$pr
+  done
+  [ "$hits" = 1 ]
+}
+# rearm: a new watch for an author whose own is lost. The record is looked up first: it is written after the
+# watcher's start, so "doesn't work" can't mean "not started yet". 10 s for all calls, and no output waited for.
+rearm() {
+  local pc end=$((SECONDS + 10)) d old=() sname="" sprofile=""
+  pc="$(cd -P "$(dirname "$0")/../bin" 2>/dev/null && pwd)/pr-pane-close"
+  [ -f "$pc" ] && start_record || return 0
+  for d in ${watches[@]+"${watches[@]}"}; do
+    [ "$SECONDS" -lt "$end" ] || return 0
+    tmo $((end - SECONDS)) bash "$pc" works "${d##*/}" </dev/null >/dev/null 2>&1
+    [ $? = 1 ] || return 0  # it works, or nobody can tell
+    old+=("${d##*/}")
+  done
+  [ "$SECONDS" -lt "$end" ] || return 0
+  tmo $((end - SECONDS)) bash "$pc" rearm --pane "$TMUX_PANE" --pid "$cpid" --name "$sname" --profile "$sprofile" \
+    ${old[@]+"${old[@]}"} </dev/null >/dev/null 2>&1
+  find_watches
+}
+if [ "$event" = Stop ] && [ "$role" = author ] && [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ]; then rearm; fi
 
 list=$(printf -- '- %s\n' ${items[@]+"${items[@]}"})
 if [ ${#items[@]} -eq 0 ]; then
