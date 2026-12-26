@@ -30,7 +30,7 @@ case "$method $path" in
   "GET repos/o/r/actions/runs?head_sha="*) f=$(nth runs 'repos/o/r/actions/runs')
     jq -c --rawfile a <(cat "$FIX/approved" 2>/dev/null) '($a | split("\n")) as $a | .workflow_runs |= map(if (.id | tostring | IN($a[])) then .status = "in_progress" | .conclusion = null else . end)' "$f" ;;
   "POST repos/o/r/actions/runs/"*"/approve") i=${path%/approve}; echo "${i##*/}" >> "$FIX/approved"; echo '{}' ;;
-  "GET repos/o/r/contents/.github/workflows?ref="*) [ -d "$FIX/wf" ] || no
+  "GET repos/o/r/contents/.github/workflows?ref="*) [ -d "$FIX/wf" ] || no; [ ! -f "$FIX/empty" ] || exit 0
     for f in "$FIX"/wf/*; do [ -f "$f" ] && jq -nc --arg n "${f##*/}" '{name: $n, path: (".github/workflows/" + $n), type: "file"}'; done | jq -sc . ;;
   "GET repos/o/r/contents/.github/workflows/"*) f=${path#*workflows/}; [ $raw = 1 ] && cat "$FIX/wf/${f%%\?*}" ;;
   "GET repos/o/r/commits/"*) echo '{}' ;;
@@ -159,6 +159,7 @@ for c in approve check; do
 done
 reset; runs runs 1 $W; jqfail '.waits or .open' check; t "a look for open runs that fails" 1 "can't look through the runs"
 reset; runs runs 1 $W 2 completed success pull_request forks/r; jqfail 'select(.waits) | .id' approve; t "a list of waiting runs that fails" 1 "can't look through the runs"; approved "none started" ""
+for c in approve check; do reset; touch "$FIX/empty"; run $c o/r 5; t "an empty answer about the workflows ($c)" 1 "unexpected answer about the workflows"; done
 # A large file, and no folder for temporary files.
 reset; wf ci.yml 'on: pull_request\n'; head -c 300000 /dev/zero | tr '\0' '#' >> "$FIX/wf/ci.yml"; TMPDIR=/nonexistent run check o/r 5; t "a large workflow file" 2 "has no run yet"
 # A run that names an empty branch or repository names none.

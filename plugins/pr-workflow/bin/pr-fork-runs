@@ -120,7 +120,7 @@ has_workflow() {
     die "can't list the workflows of $repo"
   fi
   # A name that isn't put into a request reads as "?".
-  files=$(printf '%s' "$out" | jq -r 'if type == "array" then .[] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path
+  files=$(printf '%s' "$out" | jq -rs 'if length == 1 and (.[0] | type) == "array" then .[0][] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path
       | if test("\\A\\.github/workflows/[A-Za-z0-9._-]+\\z") then . else "?" end else error("shape") end' 2>/dev/null) \
     || die "unexpected answer about the workflows of $repo"
   case "$files" in *'?'*) return 0 ;; esac
@@ -155,7 +155,7 @@ if [ "$cmd" = check ]; then
 fi
 
 wait=$(int_or "${PR_FORK_RUNS_WAIT:-}" 120) poll=$(int_or "${PR_FORK_RUNS_POLL:-}" 5)
-end=$(($(date +%s) + wait)) started=" " n=0 first="" looked=0
+end=$((SECONDS + wait)) started=" " n=0 first="" looked=0
 while :; do
   read_pr
   # A push meanwhile: this call is for one head, and the next one takes the new head.
@@ -170,14 +170,14 @@ while :; do
     started="$started$id " n=$((n + 1)) new=1
   done
   # After a start one more look: the runs of one push don't have to appear all at once.
-  if [ "$new" = 0 ] || [ "$(date +%s)" -ge "$end" ]; then
+  if [ "$new" = 0 ] || [ "$SECONDS" -ge "$end" ]; then
     no_run || { echo "ok: $n runs started on $repo#$num @ $head, of $(printf '%s' "$runs" | jq length) there"; exit 0; }
     [ "$conflict" != true ] || conflicts
     if [ "$looked" = 0 ] && [ "$conflict" = false ]; then
       has_workflow || { echo "ok: $n runs started on $repo#$num @ $head; the repo has no workflow for pull requests"; exit 0; }
       looked=1
     fi
-    [ "$(date +%s)" -lt "$end" ] || { echo "no run appeared on $repo#$num @ $head in $wait seconds"; exit 2; }
+    [ "$SECONDS" -lt "$end" ] || { echo "no run appeared on $repo#$num @ $head in $wait seconds"; exit 2; }
   fi
   sleep "$poll"
 done
