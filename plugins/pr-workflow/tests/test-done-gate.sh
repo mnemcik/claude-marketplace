@@ -254,19 +254,22 @@ PANE_PID=1 life "$(stop "$I1" "$A" "DONE a-1")"; none "a pane that runs somethin
 cat > "$tmp/nested.sh" <<'EOF'
 "$BASH" "$GATE" <<< "$1" > "$OUT"; echo "ran $?" >> "$TLOG"; sleep 2
 EOF
+ln -sf "$(command -v bash)" "$bin/bin/2.1.358"
+for inner in claude 2.1.358; do
 rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
 GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
   'export PANE_PID=$$; bash -c "\"\$1\" \"\$2\" \"\$3\"; :" y "$2" "$3" "$1"; :' \
-  x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/claude" "$tmp/nested.sh"
-ok "[117] nested: its gate ran and allowed the DONE" 'grep -qx "ran 0" "$TLOG" && [ ! -s "$tmp/gate-out" ]'
-none "started from inside another session's pane"
+  x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/$inner" "$tmp/nested.sh"
+ok "[117] nested ($inner): its gate ran and allowed the DONE" 'grep -qx "ran 0" "$TLOG" && [ ! -s "$tmp/gate-out" ]'
+none "started from inside another session's pane ($inner)"
 # Its direct child, under the name of that session's own watch, which works.
 rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
 GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
   'export PANE_PID=$$; o=$(bash "$PC" create --pane %5 --pid $$ --role author --name a-1); bash "$PC" start "$o"; sleep 0.5; "$2" "$3" "$1"; sleep 1.5' \
-  x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/claude" "$tmp/nested.sh"
-ok "[117] nested, a direct child: its gate ran, and the outer window stays" 'grep -qx "ran 0" "$TLOG" && ! closed && [ "$(nw)" = 1 ] && ! ls "$root"/w.*/done >/dev/null 2>&1'
+  x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/$inner" "$tmp/nested.sh"
+ok "[117] nested ($inner), a direct child: its gate ran, and the outer window stays" 'grep -qx "ran 0" "$TLOG" && ! closed && [ "$(nw)" = 1 ] && ! ls "$root"/w.*/done >/dev/null 2>&1'
 rm -rf "$root"
+done
 
 # A start that is still going on has no file: as before, the gate writes `done` into that start's own watch.
 life "$(stop "$I3" "$A" "DONE a-3")" 'mk a-3 > "$IDS"'; read -r o < "$IDS"

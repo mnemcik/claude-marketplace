@@ -447,6 +447,8 @@ fi
 
 # Every check is done; from here on files are written.
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
+# Private, also with umask 002: the `DONE` gate reads the start folders, so nobody else may swap one.
+[ -L "$state_dir/prompts" ] || chmod 700 "$state_dir/prompts" 2>/dev/null
 
 # Pane close-out (#65): a watch made below is removed again unless the start succeeds.
 pc="$(cd -P "$here" && pwd)/pr-pane-close"

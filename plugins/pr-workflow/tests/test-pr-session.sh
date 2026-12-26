@@ -718,6 +718,8 @@ out=$(PATH="$tmp/nopane:$PATH" au117 s-nopane); check "[117] no watch" 0 $? "$ou
 ok "[117] no watch: the ID is recorded" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
 out=$(PATH="$tmp/norun:$PATH" au117 s-norun); check "[117] no watcher" 0 $? "$out" "didn't start; the owner closes that window"
 ok "[117] no watcher: the ID is recorded" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+chmod 775 "$st/prompts"; out=$(au117 s-mode); check "[117] start with a group-writable prompts folder" 0 $? "$out"
+ok "[117] the prompts folder is private afterwards" [ -n "$(find "$st/prompts" -prune -perm 700)" ]
 # With a profile, the file names it.
 xdg0=$XDG_CONFIG_HOME; export XDG_CONFIG_HOME="$tmp/xdg117"; mkdir -p "$XDG_CONFIG_HOME/pr-workflow/profiles"
 echo '{"author_repos":"o/z1","intake_repos":"o/z1","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":"o/zt"}' > "$XDG_CONFIG_HOME/pr-workflow/profiles/pz.json"

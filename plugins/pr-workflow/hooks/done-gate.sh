@@ -91,14 +91,17 @@ tmo() {
   return $rc
 }
 
-# This session's Claude Code process: the first ancestor whose command's basename is claude.
+# is_claude NAME: a Claude Code process's name, as in bin/pr-pane-close: claude, or a version, the file name of the
+# native install's binary.
+is_claude() { case "${1##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
+# This session's Claude Code process: the first ancestor with such a name.
 claude_pid() {
   local p=$$ i=0 l c
   while [ "$i" -lt 12 ]; do
     l=$(ps -o ppid=,comm= -p "$p" 2>/dev/null) || return 1
     [ -n "$l" ] || return 1
-    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//'); c=${c##*/}
-    if [ "$c" = claude ] && [ "$p" != $$ ]; then echo "$p"; return 0; fi
+    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//')
+    if is_claude "$c" && [ "$p" != $$ ]; then echo "$p"; return 0; fi
     p=$(printf '%s' "$l" | awk '{print $1}')
     case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
     i=$((i + 1))
@@ -107,11 +110,8 @@ claude_pid() {
 }
 cpid=$(claude_pid) || cpid=""
 cparent=""; [ -n "$cpid" ] && cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
-# A Claude Code process that started this author: its watch isn't this session's (#117; names as in pr-pane-close).
-if [ -n "$cparent" ] && [ "$role" = author ]; then
-  c=$(ps -o comm= -p "$cparent" 2>/dev/null)
-  case "${c##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) cparent="" ;; esac
-fi
+# A Claude Code process that started this author: its watch isn't this session's (#117).
+if [ -n "$cparent" ] && [ "$role" = author ] && is_claude "$(ps -o comm= -p "$cparent" 2>/dev/null)"; then cparent=""; fi
 
 start="" scwd=""
 if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi
