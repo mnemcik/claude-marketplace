@@ -113,24 +113,25 @@ no_run() { ! some 'any(.[]; .event == "pull_request")'; }
 # trigger from another mention would need a YAML parser, and a missed one would let `check` pass without a run. The other
 # patterns are the usual ways to write the name in a quoted string without its letters in a row.
 has_workflow() {
-  local out files p text hit
+  local out files p text hit empty=""
   if ! out=$(gh api "repos/$repo/contents/.github/workflows?ref=$merge" 2>/dev/null); then
     # A repo without the folder answers 404, and so does a commit that can't be read.
-    [ "$(printf '%s' "$out" | jq -r '.status? // "" | tostring' 2>/dev/null)" = 404 ] && gh api "repos/$repo/commits/$merge" >/dev/null 2>&1 && return 1
+    [ "$(printf '%s' "$out" | jq -r '.status? // "" | tostring' 2>/dev/null)" = 404 ] && [ "$(gh api "repos/$repo/commits/$merge" 2>/dev/null | jq -r .sha 2>/dev/null)" = "$merge" ] && return 1
     die "can't list the workflows of $repo"
   fi
-  # A name that isn't put into a request reads as "?".
-  files=$(printf '%s' "$out" | jq -rs 'if length == 1 and (.[0] | type) == "array" then .[0][] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path
+  # A name that isn't put into a request reads as "?". GitHub lists at most 1000 entries of a folder.
+  files=$(printf '%s' "$out" | jq -rs 'if length == 1 and (.[0] | type) == "array" and (.[0] | length) < 1000 then .[0][] | select(.type != "dir" and (.name | test("\\.ya?ml$"))) | .path
       | if test("\\A\\.github/workflows/[A-Za-z0-9._-]+\\z") then . else "?" end else error("shape") end' 2>/dev/null) \
     || die "unexpected answer about the workflows of $repo"
   case "$files" in *'?'*) return 0 ;; esac
   # No here-strings and no grep here: one that can't start or fails looks like "not found".
   for p in $files; do
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
-    [ -n "$text" ] || die "$p is empty, or GitHub sent nothing for it"
+    [ -n "$text" ] || { empty=$p; continue; }
     hit=$(printf '%s' "$text" | jq -Rs 'test("(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|\\\\[xuU]|\"[a-z_]*\\\\([^ -~]|$)")' 2>/dev/null) || die "can't search $p"
     case "$hit" in true) return 0 ;; false) ;; *) die "can't search $p" ;; esac
   done
+  [ -z "$empty" ] || die "$empty is empty, or GitHub sent nothing for it"
   return 1
 }
 conflicts() { echo "no run on $repo#$num @ $head: it has a conflict with its base, and GitHub starts none until the author merges the base"; exit 3; }
