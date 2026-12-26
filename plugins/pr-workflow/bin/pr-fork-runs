@@ -36,7 +36,7 @@
 # yet, so `check` can pass on the ones it lists.
 #
 # Exit codes: 0 done; 1 usage, a refusal or a failed call; 2 no run appeared (approve), or not done yet (check);
-# 3 a conflict: no run, or with --tested-here one still going. PR_FORK_RUNS_WAIT and PR_FORK_RUNS_POLL (seconds) change the timings, for tests.
+# 3 a conflict: no run, or only jobs tested here still going. PR_FORK_RUNS_WAIT and PR_FORK_RUNS_POLL (seconds) change the timings, for tests.
 
 set -u -o pipefail
 export LC_ALL=C
