@@ -167,6 +167,9 @@ ok "keep-awake below a tool shell: unticked" 'printf "%s" "$out" | grep -q "keep
 out=$(under_claude 'caffeinate 30 & k=$!; sleep 0.3; "$BASH" "'"$gate"'" <<< "$1"; kill $k' x "$(stop s1 "$O" "DONE orchestrator")")
 ok "Claude Code's own keep-awake (a direct child): not counted" '! printf "%s" "$out" | grep -q "keep-awake"'
 
+# A hook that doesn't parse exits 2, which refuses. bash 3.2 in POSIX mode knows no process substitution.
+ok "the gate parses in POSIX mode" 'POSIXLY_CORRECT=1 "$BASH" -n "$gate" 2>/dev/null'
+
 # --- #117: an author's lost watch is made again. The parts below run at the same time, each in folders of its own.
 mkdir -p "$tmp/tbin"
 # tmux: the pane %5 runs $PANE_PID (the fake Claude Code process, unless a case sets it); run-shell runs its command.

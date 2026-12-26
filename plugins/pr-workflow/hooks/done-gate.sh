@@ -229,7 +229,7 @@ start_record() {
     # Two short lines; of a longer file only the beginning is read.
     while IFS= read -r l; do
       case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
-    done < <(head -c 400 "$d/session" 2>/dev/null)
+    done 2>/dev/null <<< "$(head -c 400 "$d/session")"
     [ "$i" = "$session" ] || continue
     n=${d##*/}; n=${n%.??????}
     [ "$n" != "${d##*/}" ] || continue
