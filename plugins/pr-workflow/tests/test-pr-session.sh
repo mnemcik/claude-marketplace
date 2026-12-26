@@ -681,5 +681,66 @@ out=$(TMUX_PANE=%3 FAKE_WINDOWS="orchestrator-4" "$tmp/bin/claude" -c 'bash "$@"
 check "#65 refused start: no watch" 1 $rc "$(nw)" "0"
 unset TMUX PR_SESSION_CLAUDE
 
+# --- #117: the session's ID, in the command and in the start folder.
+export TMUX=fake; unset PR_WORKFLOW_PROFILE
+sidof() { sed -n 's/.* --session-id \([^ ]*\) .*/\1/p' "$(pl)"; }
+sfile() { printf '%s/session' "$(dirname "$(pl)")"; }
+uuid='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+sids=""
+for r in author intake orchestrator; do
+  x=(); [ $r = author ] && x=(--item "$I" --stop spec); : > "$LOG"
+  out=$(run --role $r --window s-$r --dir "$tmp/ws" --orchestrator s-$r ${x[@]+"${x[@]}"}); check "[117] $r starts" 0 $? "$out"
+  s=$(sidof); sids="$sids$s "
+  printf '%s' "$s" | grep -Eq "$uuid"; ok "[117] $r: the command has a version 4 UUID" [ $? = 0 ]
+  ok "[117] $r: the start folder holds the same ID, and no profile" [ "$(cat "$(sfile)")" = "id=$s"$'\n'"profile=" ]
+done
+ok "[117] every start has an ID of its own" [ "$(printf '%s' "$sids" | tr ' ' '\n' | sort -u | grep -c .)" = 3 ]
+au117() { : > "$LOG"; run --role author --window "$1" --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec; }
+out=$(FAKE_PANE='Quick safety check' au117 s-trust); check "[117] trust prompt" 5 $? "$out"
+ok "[117] at a trust prompt the ID is recorded too" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+out=$(FAKE_GONE=1 au117 s-gone); check "[117] the window closes at once" 6 $? "$out"
+no "[117] then no ID is recorded" [ -e "$(sfile)" ]
+# While the screen is watched there is none yet: the stub looks when it is asked for the screen.
+sed 's/^  capture-pane)/  capture-pane) ls "$(dirname "$(sed -n "s,.* bash \\(.*launcher.sh\\)$,\\1,p" "$LOG" | tail -1)")" >> "$SEEN";/' "$tmp/bin/tmux" > "$tmp/tmux.look"
+mkdir -p "$tmp/look" "$tmp/nowin"; mv "$tmp/tmux.look" "$tmp/look/tmux"; chmod +x "$tmp/look/tmux"; : > "$tmp/seen"
+out=$(SEEN="$tmp/seen" PATH="$tmp/look:$PATH" au117 s-look); check "[117] start with a look at the folder" 0 $? "$out"
+ok "[117] while the screen is watched: the folder is there" grep -qx launcher.sh "$tmp/seen"
+no "[117] while the screen is watched: no ID yet" grep -qx session "$tmp/seen"
+ok "[117] afterwards there is one" [ -f "$(sfile)" ]
+sed 's/^  new-window).*/  new-window) exit 1 ;;/' "$tmp/bin/tmux" > "$tmp/nowin/tmux"; chmod +x "$tmp/nowin/tmux"
+out=$(PATH="$tmp/nowin:$PATH" au117 s-nowin); check "[117] new-window fails" 1 $? "$out" "new-window failed"
+no "[117] then no ID is recorded" [ -e "$(sfile)" ]
+# The watch can't be made, or its watcher can't start: recorded all the same, and the messages stay.
+mkdir -p "$tmp/nopane" "$tmp/norun"
+sed 's/^  display).*/  display) case "$*" in *pane_id*) exit 1 ;; *) echo sess ;; esac ;;/' "$tmp/bin/tmux" > "$tmp/nopane/tmux"
+awk '/^  new-window[)]/ {print "  run-shell) exit 1 ;;"} {print}' "$tmp/bin/tmux" > "$tmp/norun/tmux"; chmod +x "$tmp/nopane/tmux" "$tmp/norun/tmux"
+out=$(PATH="$tmp/nopane:$PATH" au117 s-nopane); check "[117] no watch" 0 $? "$out" "no pane watch for s-nopane (its pane couldn't be read); the owner closes its window"
+ok "[117] no watch: the ID is recorded" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+out=$(PATH="$tmp/norun:$PATH" au117 s-norun); check "[117] no watcher" 0 $? "$out" "didn't start; the owner closes that window"
+ok "[117] no watcher: the ID is recorded" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+chmod 775 "$st/prompts"; out=$(au117 s-mode); check "[117] start with a group-writable prompts folder" 0 $? "$out"
+ok "[117] the prompts folder is private afterwards" [ -n "$(find "$st/prompts" -prune -perm 700)" ]
+# With a profile, the file names it.
+xdg0=$XDG_CONFIG_HOME; export XDG_CONFIG_HOME="$tmp/xdg117"; mkdir -p "$XDG_CONFIG_HOME/pr-workflow/profiles"
+echo '{"author_repos":"o/z1","intake_repos":"o/z1","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":"o/zt"}' > "$XDG_CONFIG_HOME/pr-workflow/profiles/pz.json"
+: > "$LOG"; out=$(run --role author --window pz-a --dir "$tmp/ws" --orchestrator pz-o --item "$I" --stop spec --profile pz --plugin-id pr-workflow@m)
+check "[117] a start with a profile" 0 $? "$out"; ok "[117] the profile is recorded" grep -qx profile=pz "$(sfile)"
+export XDG_CONFIG_HOME=$xdg0
+# The file can't be written: the start still counts.
+mkdir -p "$tmp/nomv"; printf '#!/bin/bash\ncase "$*" in */session) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$tmp/nomv/mv"; chmod +x "$tmp/nomv/mv"
+out=$(PATH="$tmp/nomv:$PATH" au117 s-nomv); check "[117] the ID can't be recorded" 0 $? "$out" "can't record the session ID of s-nomv; if its pane watch is lost, the owner closes its window"
+ok "[117] and nothing is left behind" [ "$(ls -A "$(dirname "$(pl)")" | tr '\n' ' ')" = "launcher.sh prompt.md " ]
+# No random bytes: no start.
+mkdir -p "$tmp/nood"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nood/od"; chmod +x "$tmp/nood/od"
+out=$(PATH="$tmp/nood:$PATH" au117 s-nood); check "[117] no ID can be made" 1 $? "$out" "can't make a session ID"
+no "[117] then no window opens" grep -q new-window "$LOG"
+# Manual mode and --print: the command as before, no file.
+for m in tmux print; do
+  if [ $m = tmux ]; then out=$(unset TMUX; au117 s-m1); else out=$(run --role author --window s-m2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --print); fi
+  check "[117] manual ($m)" 2 $? "$out"
+  no "[117] manual ($m): no session ID in the command" grep -q -- --session-id <<< "$out"
+  no "[117] manual ($m): no ID recorded" [ -e "$(dirname "$(pm "$out")")/session" ]
+done
+
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

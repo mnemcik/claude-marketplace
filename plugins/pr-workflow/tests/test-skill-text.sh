@@ -128,7 +128,7 @@ grep -qx 'bash plugins/pr-workflow/tests/test-pr-head-ready.sh' "$here/README.md
 [ -x "$here/bin/pr-head-ready" ] && ok || no "bin/pr-head-ready is not executable"
 
 # #65: the DONE gate and the pane watches.
-for t in '`pr-pane-close wait <id>` as a background task' 'run `pr-pane-close ack <id>` before cold-start step 2' 'You don'"'"'t close author windows.' '**The `DONE` gate**' 'Nothing re-arms a wait on its own.'; do
+for t in '`pr-pane-close wait <id>` as a background task' 'run `pr-pane-close ack <id>` before cold-start step 2' 'You don'"'"'t close author windows.' 'also when the owner resumed it after a restart: the gate then makes its lost watch again' '**The `DONE` gate**' 'Nothing re-arms a wait on its own.'; do
   grep -qF "$t" "$po" && ok || no "pr-orchestrator lacks: $t"
 done
 grep -qF "If the predecessor's window is gone without the signal" "$po" && no "pr-orchestrator still has the old window-gone rule" || ok
@@ -437,6 +437,9 @@ for f in "$pa" "$pi" "$po"; do [ "$(grep -c '`author_login` is `${user_config.au
 grep -qF 'the same posts by `author_login` count as the author'"'"'s, never as the owner'"'"'s, and `author_login` is no outside contributor (E7)' <<<"$sd" && ok || no "the standing-decisions block doesn't name the author App"
 grep -qx 'bash plugins/pr-workflow/tests/test-pr-fork-runs.sh' "$here/README.md" && ok || no "README Tests lacks test-pr-fork-runs.sh"
 ri=$(section "$here/README.md" "## The orchestrator"); for t in '#### Setting it up' '**Changing a key:**' '**Switching it off:**' '### pr-fork-runs' 'gh-account-resolver'; do grep -qF -- "$t" <<<"$ri" && ok || no "README lacks: $t"; done
+# #117: the README no longer says that a lost watch stays lost.
+for t in 'gets a new one when it ends a turn with `DONE`' 'never closes that one'"'"'s window' 'pr-pane-close works ID' 'pr-pane-close rearm --pane' 'written to `session` in the same folder'; do grep -qF -- "$t" "$here/README.md" && ok || no "README lacks: $t"; done
+grep -q 'Nothing re-arms a watch after a crash' "$here/README.md" && no "README still says that nothing re-arms a watch" || ok
 grep -q 'Leave them empty for now' "$here/README.md" && no "README still says to leave the settings empty" || ok
 [ "$(jq -r .description "$pj")" = "$(jq -r '.plugins[] | select(.name == "pr-workflow") | .description' "$here/../../.claude-plugin/marketplace.json")" ] && ok || no "the two plugin descriptions differ"
 echo "skill-text tests: $pass passed, $fail failed"
