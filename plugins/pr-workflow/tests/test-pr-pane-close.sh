@@ -20,7 +20,7 @@ case "$1" in
   kill-pane)
     t=""; while [ $# -gt 0 ]; do [ "$1" = -t ] && t=$2; shift; done
     grep -v "^$t " "$PANES" > "$PANES.n" 2>/dev/null; mv "$PANES.n" "$PANES" ;;
-  run-shell) : ;;
+  run-shell) [ -z "${RUN:-}" ] || ( bash -c "$3" >/dev/null 2>&1 & ) ;;
 esac
 EOF
 chmod +x "$tmp/bin/tmux"
@@ -243,10 +243,17 @@ ok "works: a target that can't be used: 2" '[ "$(works "$w")" = 2 ]'; cp "$tmp/t
 mkdir -p "$tmp/nops"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nops/ps"; chmod +x "$tmp/nops/ps"
 ok "works: ps fails: 2" '[ "$(PATH="$tmp/nops:$PATH" works "$w")" = 2 ]'
 
+bash -c 'exec -a "tmux run-shell -b bash /x/pr-pane-close watch $1 x" sleep 20' x "$w" & hp=$!; disown "$hp"; pids+=("$hp"); sleep 0.3
+ok "works: a hung tmux client that names the watch is no watcher: 1" 'ps -p "$hp" -ww -o args= | grep -q "watch $w" && [ "$(works "$w")" = 1 ]'
+
 export TMUX=fake
 newest() { for d in "$root"/w.*; do [ "$(sed -n 's/^name=//p' "$d/target")" = "$1" ] && basename "$d"; done; }
 echo "1 gave up" > "$root/$w/notice"; : > "$LOG"
-out=$(run rearm --pane %50 --pid "$pw" --name a-new --profile px "$w"); rc=$?; n=$(newest a-new)
+out=$(run rearm --pane %50 --pid "$pw" --name a-dead "$w"); rc=$?; n=$(newest a-dead)
+check "rearm: tmux took the watcher, but it doesn't come up: 0" 0 $rc "$out"
+ok "then both watches stay open, and the old notice readable" '[ -n "$n" ] && [ ! -e "$root/$n/superseded" ] && [ ! -e "$root/$w/superseded" ]'
+run discard "$n"; : > "$LOG"
+out=$(RUN=1 run rearm --pane %50 --pid "$pw" --name a-new --profile px "$w"); rc=$?; n=$(newest a-new)
 check "rearm exits 0" 0 $rc "$out"
 ok "rearm prints nothing" '[ -z "$out" ]'
 ok "rearm: an author watch with the values given" 'grep -qx role=author "$root/$n/target" && grep -qx profile=px "$root/$n/target" && grep -qx "pid=$pw" "$root/$n/target"'
@@ -264,7 +271,7 @@ ok "a refused rearm makes no watch" '[ -z "$(newest a-other)" ]'
 unset TMUX
 
 # tree NAMES…: processes, each the child of the one before it, under these names; sets T to their pids, first to last.
-for b in claude mid; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
+for b in claude mid 2.1.358; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
 tree() {
   local list=("$@") i cmd='echo $$ >> "$T_OUT"; sleep 60; :'
   T_OUT="$tmp/tree.$RANDOM"; export T_OUT; : > "$T_OUT"
@@ -284,6 +291,7 @@ ok "two levels, an orchestrator's watch: as before, it doesn't" '! closes %53 "$
 tree mid mid mid claude; ok "three levels: closes" 'closes %54 "${T[0]}" "${T[3]}" author'
 tree claude mid claude; ok "below another Claude Code process that is the pane's own: never" '! closes %55 "${T[0]}" "${T[2]}" author'
 tree claude claude; ok "its direct child: never" '! closes %56 "${T[0]}" "${T[1]}" author'
+tree 2.1.358 mid claude; ok "a Claude Code binary started by its versioned path: never" '! closes %59 "${T[0]}" "${T[2]}" author'
 tree mid claude mid claude; ok "another Claude Code process in between: never" '! closes %57 "${T[0]}" "${T[3]}" author'
 tree mid mid claude; tp=${T[2]}; proc; ok "not below the pane's process: never" '! closes %58 "$P" "$tp" author'
 echo "pr-pane-close: $pass passed, $fail failed"

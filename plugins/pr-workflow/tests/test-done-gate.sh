@@ -260,6 +260,13 @@ GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
   x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/claude" "$tmp/nested.sh"
 ok "[117] nested: its gate ran and allowed the DONE" 'grep -qx "ran 0" "$TLOG" && [ ! -s "$tmp/gate-out" ]'
 none "started from inside another session's pane"
+# Its direct child, under the name of that session's own watch, which works.
+rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
+GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
+  'export PANE_PID=$$; o=$(bash "$PC" create --pane %5 --pid $$ --role author --name a-1); bash "$PC" start "$o"; sleep 0.5; "$2" "$3" "$1"; sleep 1.5' \
+  x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/claude" "$tmp/nested.sh"
+ok "[117] nested, a direct child: its gate ran, and the outer window stays" 'grep -qx "ran 0" "$TLOG" && ! closed && [ "$(nw)" = 1 ] && ! ls "$root"/w.*/done >/dev/null 2>&1'
+rm -rf "$root"
 
 # A start that is still going on has no file: as before, the gate writes `done` into that start's own watch.
 life "$(stop "$I3" "$A" "DONE a-3")" 'mk a-3 > "$IDS"'; read -r o < "$IDS"
@@ -275,6 +282,10 @@ rec "$I4" a-4.abcdef; echo "id=$I4" > "$prompts/a-4.abcdef/session"; bad "no pro
 rec "$I4" 'a-4.x y.abcdef'; bad "a name that isn't valid" "$I4"
 rec "$I4" a-4.abcdef; mv "$prompts/a-4.abcdef" "$tmp/linked"; ln -s "$tmp/linked" "$prompts/a-4.abcdef"; bad "a linked folder" "$I4"
 rec "$I4" a-4.abcdef; mv "$prompts/a-4.abcdef/session" "$tmp/lf"; ln -s "$tmp/lf" "$prompts/a-4.abcdef/session"; bad "a linked file" "$I4"
+# Only root can give a file away, so these two run in a container only.
+rec "$I4" a-4.abcdef; if chown 12345 "$prompts/a-4.abcdef" 2>/dev/null; then bad "another user's folder" "$I4"; else echo "skip: another user's start folder (needs root)"; fi
+rec "$I4" a-4.abcdef; if chown 12345 "$prompts/a-4.abcdef/session" 2>/dev/null; then bad "another user's file" "$I4"; else echo "skip: another user's session file (needs root)"; fi
+rm -rf "$prompts"/a-4.*
 rec s4 a-4.abcdef; bad "an ID that isn't a UUID" s4
 if [ "$(id -u)" != 0 ]; then rec "$I4" a-4.abcdef; chmod 000 "$prompts/a-4.abcdef/session"; bad "a file that can't be read" "$I4"; fi
 rec "$I4" a-4.abcdef; mv "$prompts" "$tmp/pr2"; ln -s "$tmp/pr2" "$prompts"; life "$(stop "$I4" "$A" "DONE a-4")"; none "a linked prompts folder"

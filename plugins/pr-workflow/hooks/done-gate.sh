@@ -107,6 +107,11 @@ claude_pid() {
 }
 cpid=$(claude_pid) || cpid=""
 cparent=""; [ -n "$cpid" ] && cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
+# A Claude Code process that started this author: its watch isn't this session's (#117; names as in pr-pane-close).
+if [ -n "$cparent" ] && [ "$role" = author ]; then
+  c=$(ps -o comm= -p "$cparent" 2>/dev/null)
+  case "${c##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) cparent="" ;; esac
+fi
 
 start="" scwd=""
 if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi
@@ -203,7 +208,8 @@ start_record() {
   printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
   [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
   for d in "$p"/*; do
-    [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/session" || continue
+    # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && regular "$d/session" && [ -O "$d/session" ] || continue
     i="" pr="-"
     while IFS= read -r l; do
       case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
