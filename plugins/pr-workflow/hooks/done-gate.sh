@@ -91,12 +91,14 @@ tmo() {
   return $rc
 }
 
-# As in bin/pr-pane-close. is_claude PID: 0: a Claude Code process, 1: not one, 2: no name to read. Its name is claude, or a version, the file
-# name of the native install's binary. A script of that name that an interpreter runs is a wrapper, not Claude Code.
+# As in bin/pr-pane-close. is_claude PID: 0: a Claude Code process, 1: not one, 2: no name to read. Its name is claude,
+# or a version, the file name of the native install's binary. A script of that name that an interpreter runs is a
+# wrapper, not Claude Code; for an author only, as the other roles' checks take the first process of that name.
 is_claude() {
   local n a
   n=$(ps -o comm= -p "$1" 2>/dev/null) && [ -n "$n" ] || return 2
   case "${n##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
+  [ "$role" = author ] || return 0
   a=$(ps -o args= -p "$1" 2>/dev/null); a=${a%% *}; a=${a##*/}
   case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python*|perl*|ruby*) return 1 ;; esac
   return 0
@@ -217,18 +219,17 @@ find_watches
 # start_record: the start folder that holds this session's ID, into sname (its window) and sprofile. Exactly one
 # has to; a folder with a value that isn't valid doesn't count. Values are only compared and passed on.
 start_record() {
-  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i k pr hits=0
+  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i pr hits=0
   printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
   [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
   for d in "$p"/*; do
     # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
     [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && regular "$d/session" && [ -O "$d/session" ] || continue
-    i="" pr="-" k=0
+    i="" pr="-"
     # Two short lines; of a longer file only the beginning is read.
-    while [ "$k" -lt 4 ] && IFS= read -r -n 200 l; do
+    while IFS= read -r l; do
       case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
-      k=$((k + 1))
-    done 2>/dev/null < "$d/session"
+    done < <(head -c 400 "$d/session" 2>/dev/null)
     [ "$i" = "$session" ] || continue
     n=${d##*/}; n=${n%.??????}
     [ "$n" != "${d##*/}" ] || continue

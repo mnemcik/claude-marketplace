@@ -280,6 +280,16 @@ ok "[117] nested ($inner), a direct child: its gate ran, and the outer window st
 rm -rf "$root"
 done
 
+# An orchestrator behind a wrapper script called claude, its own process with a name nobody knows: the wrapper still counts
+# as its session, as before. Linux only: on macOS a script's process has the interpreter's name.
+if [ "$(uname)" = Linux ]; then
+  printf '#!/bin/bash\nexport PANE_PID=$$\n"%s" "$@"\n:\n' "$bin/bin/cc-next" > "$tmp/claude"; chmod +x "$tmp/claude"; rm -rf "$root"
+  GATE="$gate" PATH="$bin/tbin:$PATH" TMUX=fake TMUX_PANE=%5 "$tmp/claude" -c '
+    bash "$PC" create --pane %5 --pid $PANE_PID --role orchestrator --name orchestrator >/dev/null; "$BASH" "$GATE" <<< "$1" >/dev/null; :' x "$(stop "$I3" "$O" "DONE orchestrator" true)"
+  ok "[117] an orchestrator behind a wrapper: its watch is still found" 'ls "$root"/w.*/done* >/dev/null 2>&1'
+  rm -rf "$root"
+fi
+
 # A start that is still going on has no file: as before, the gate writes `done` into that start's own watch.
 life "$(stop "$I3" "$A" "DONE a-3")" 'mk a-3 > "$IDS"'; read -r o < "$IDS"
 ok "[117] no record yet: done goes into the start's own watch, no second one" '[ -f "$root/$o/done" ] && [ "$(nw)" = 1 ]'
@@ -299,6 +309,7 @@ rec "$I4" a-4.abcdef; if chown 12345 "$prompts/a-4.abcdef" 2>/dev/null; then bad
 rec "$I4" a-4.abcdef; if chown 12345 "$prompts/a-4.abcdef/session" 2>/dev/null; then bad "another user's file" "$I4"; else echo "skip: another user's session file (needs root)"; fi
 rm -rf "$prompts"/a-4.*
 rec "$I4" a-4.abcdef; { head -c 3000 /dev/zero | tr '\0' x; printf '\nid=%s\nprofile=\n' "$I4"; } > "$prompts/a-4.abcdef/session"; bad "an ID far down in a long file" "$I4"
+rec "$I4" a-4.abcdef; { head -c 3000 /dev/zero; printf '\nid=%s\nprofile=\n' "$I4"; } > "$prompts/a-4.abcdef/session"; bad "an ID behind NUL bytes" "$I4"
 rec s4 a-4.abcdef; bad "an ID that isn't a UUID" s4
 if [ "$(id -u)" != 0 ]; then rec "$I4" a-4.abcdef; chmod 000 "$prompts/a-4.abcdef/session"; bad "a file that can't be read" "$I4"; fi
 rec "$I4" a-4.abcdef; mv "$prompts" "$tmp/pr2"; ln -s "$tmp/pr2" "$prompts"; life "$(stop "$I4" "$A" "DONE a-4")"; none "a linked prompts folder"
