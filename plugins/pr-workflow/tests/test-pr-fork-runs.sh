@@ -159,7 +159,8 @@ for c in approve check; do
 done
 reset; runs runs 1 $W; jqfail '.waits or .open' check; t "a look for open runs that fails" 1 "can't look through the runs"
 reset; runs runs 1 $W 2 completed success pull_request forks/r; jqfail 'select(.waits) | .id' approve; t "a list of waiting runs that fails" 1 "can't look through the runs"; approved "none started" ""
-for c in approve check; do reset; touch "$FIX/empty"; run $c o/r 5; t "an empty answer about the workflows ($c)" 1 "unexpected answer about the workflows"; done
+for c in approve check; do reset; touch "$FIX/empty"; run $c o/r 5; t "an empty answer about the workflows ($c)" 1 "unexpected answer about the workflows"
+  reset; : > "$FIX/wf/ci.yml"; run $c o/r 5; t "an empty answer for a workflow file ($c)" 1 "ci.yml is empty, or GitHub sent nothing for it"; done
 # A large file, and no folder for temporary files.
 reset; wf ci.yml 'on: pull_request\n'; head -c 300000 /dev/zero | tr '\0' '#' >> "$FIX/wf/ci.yml"; TMPDIR=/nonexistent run check o/r 5; t "a large workflow file" 2 "has no run yet"
 # A run that names an empty branch or repository names none.

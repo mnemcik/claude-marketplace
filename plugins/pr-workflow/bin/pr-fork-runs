@@ -127,6 +127,7 @@ has_workflow() {
   # No here-strings and no grep here: one that can't start or fails looks like "not found".
   for p in $files; do
     text=$(gh api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$p?ref=$merge") || die "can't read $p"
+    [ -n "$text" ] || die "$p is empty, or GitHub sent nothing for it"
     hit=$(printf '%s' "$text" | jq -Rs 'test("(^|[^A-Za-z0-9_-])pull_request([^A-Za-z0-9_-]|$)|\\\\[xuU]|\"[a-z_]*\\\\([^ -~]|$)")' 2>/dev/null) || die "can't search $p"
     case "$hit" in true) return 0 ;; false) ;; *) die "can't search $p" ;; esac
   done
