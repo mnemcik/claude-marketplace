@@ -232,15 +232,18 @@ An author you start by hand gets the identity with `pr-identity run -- claude �
 ```sh
 pr-fork-runs approve OWNER/REPO NUMBER    # start the workflow runs that wait on the pull request's current head
 pr-fork-runs check OWNER/REPO NUMBER      # has every run on that head ended, and is there one?
+pr-fork-runs check OWNER/REPO NUMBER --tested-here macos-latest   # the same, without the jobs you tested yourself
 ```
 
 GitHub starts no workflow run after an author session's push to a fork until somebody with write access approves it. The intake does that with `approve`, on every new head of a pull request the author App opened; where no intake runs, run it yourself. Both commands refuse (exit 1) any pull request that the author App didn't open from the repo's fork in `fork_owner`, so an outside contributor's runs still get a look first. They read the same settings as `pr-identity`.
 
 Right after a push there may be no run yet: in a repo with a workflow for pull requests, `approve` waits up to two minutes for one and fails (exit 2) when none appears. `check` exits 0 once no run on the head waits or is still going and, in such a repo, there is one; it doesn't say that the runs passed. Exit 3 from either: there is no run because the pull request has a conflict with its base, and GitHub starts none until the author merges the base.
 
+**`--tested-here LABEL`** is for jobs that wait long for a runner, such as GitHub's macOS ones. With it you say that you ran the tests of the jobs on that runner label yourself, on this head, and that they passed; the script can't check that. `check` then doesn't wait for those jobs and names each one. It still waits for every other job, required or not, for a required check on that label, and for a required check of GitHub Actions that isn't listed yet because its job waits for others. Required checks are read from the base branch's protection and rulesets; one bound to another App, such as the gate, is left out (`pr-gate check` covers it), and one bound to no App needs a finished job of that name. With a conflict it exits 3 here too. The intake uses the option only where you have said that a run on your machine counts.
+
 A run belongs to the pull request when it is on its head commit and names its fork and its branch.
 
-**Limits:** two pull requests from one branch to different bases can't be told apart. Right after a push GitHub may not list all of its runs yet, and `check` goes by the ones it lists. A workflow counts when its file names the event `pull_request`, as a trigger or anywhere else (`github.event.pull_request` too), or holds a backslash escape that could hide the name (`\x…`, `\u…`): the script doesn't parse YAML, and rather waits than misses one. So in a repo where every such workflow has filters (`branches`, `paths`) that leave a pull request out, or only mentions the event, no run ever comes and both commands keep exiting 2.
+**Limits:** two pull requests from one branch to different bases can't be told apart. Right after a push GitHub may not list all of its runs yet, and `check` goes by the ones it lists. A workflow counts when its file names the event `pull_request`, as a trigger or anywhere else (`github.event.pull_request` too), or holds a backslash escape that could hide the name (`\x…`, `\u…`): the script doesn't parse YAML, and rather waits than misses one. So in a repo where every such workflow has filters (`branches`, `paths`) that leave a pull request out, or only mentions the event, no run ever comes and both commands keep exiting 2. With `--tested-here`, a job that isn't required and starts only after one on that label isn't listed yet, so it is neither waited for nor named.
 
 ### pr-usage
 
