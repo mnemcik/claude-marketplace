@@ -32,8 +32,8 @@ As in [#65's spec](../gh-65-orchestrator-session-end/spec.md), and:
    not that worked, it writes the file `session` into the start folder, through a temp file, with two lines: `id=<uuid>` and
    `profile=<name>` (empty without a profile). A failed or interrupted start leaves no such file. So the gate never steps in
    while a start is still going on, and nothing else about the start changes.
-3. If the file can't be written, the start still counts, and a line on stderr says that a lost watch can't be replaced. The two
-   lines that an author's watch or watcher couldn't be started now say that the `DONE` check tries again.
+3. If the file can't be written, the start still counts, and a line on stderr says that the owner closes the window if its watch
+   is lost. The messages for a watch or watcher that couldn't be started stay as they are.
 4. Manual mode and `--print` stay as they are: no `--session-id`, no file.
 
 The record is written for all three roles, because step 2 lists them all. In this step only an author's is read.
@@ -70,7 +70,8 @@ can't keep the gate from giving its answer.
    command line is read (`ps -ww`), and the search doesn't find itself. This also holds for watches made by an older version.
 2. **New: `rearm --pane P --pid N --name W [--profile X] [OLD…]`** makes an author watch in place of the watches `OLD…`:
    - it refuses unless the process runs in that pane (3);
-   - it creates the watch and starts its watcher; if the start fails, it discards the new watch, and the old ones stay as they are;
+   - it creates the watch and starts its watcher; if the start fails, it discards the new watch, and the old ones stay
+     as they are;
    - only then it marks each `OLD` superseded by the new one. It prints nothing.
 
    Cut off before the start, it leaves a watch without a watcher: that one doesn't work, so the next `DONE` replaces it. Cut
@@ -94,8 +95,8 @@ can't keep the gate from giving its answer.
 
 The numbers in brackets are the criteria of the [analysis](analysis.md#acceptance-criteria).
 
-1. (1) WHEN `pr-session` starts a session in a window, for any role, THEN Claude Code gets a session ID, and the start folder's `session` file
-   holds the same ID and the profile. WHEN it only prints the command, or the start fails, THEN there is no such file, and the
+1. (1) WHEN `pr-session` starts a session in a window, for any role, THEN Claude Code gets a session ID, and the start
+   folder's `session` file holds the same ID and the profile. WHEN it only prints the command, or the start fails, THEN there is no such file, and the
    printed command is the same as before.
 2. (2) WHEN an author's tmux server ended, the session was resumed in a new window, and its `DONE` passes, THEN that window
    closes. This holds with and without its start settings, and when a shell or a script started it.
