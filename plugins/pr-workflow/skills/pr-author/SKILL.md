@@ -9,6 +9,8 @@ You are the **author** of a PR when this session opened it (it ran `gh pr create
 
 The repos where **part 2** applies: `${user_config.author_repos}` (if this is empty, part 2 applies nowhere). Everywhere else only part 1 applies, and reviews, approvals and updates from the default branch follow the rules of that workspace or repo.
 
+**A GitHub identity of your own**: `author_login` is `${user_config.author_login}`. When it is empty, part 4 doesn't apply. Otherwise read part 4 first: its identity check comes before any other GitHub call, and where it differs from parts 1 to 3, it wins.
+
 Before working in a repo, read its `CONTRIBUTING.md` (and `MAINTAINING.md` / `ARCHITECTURE.md` if present) from the default branch. Repo-specific steps live there, not here.
 
 <!-- profile-check -->
@@ -65,7 +67,7 @@ In these repos every change starts as an issue. The maintainer side triages it; 
 
     Post one only when the next step changed and GitHub doesn't show it otherwise; never edit an earlier one. It carries no own-review verdict and no signals. While a question of yours on the item is open (`needs-owner`), post none, except when ending (below): the question shows the next step, and a later comment shows in `pr-owner-post show`, counts as activity for the orchestrator's watch and makes a `post` between a `show` and it refuse.
   - **After a compaction**, before acting on anything else: re-read the item (the claim, the agreement and its amendments, the latest `Author status` for your stop), each PR of the item (state, head, threads, checks) and the checkout (`git status`, the local head against the pushed one). Trust the summary only as far as GitHub and git confirm it. If you can't tell whether your own review was clean at the current head, run it again before the next `READY` or the PR's opening. Under an orchestrator, if you can't tell whether your last signal went, send it again (the orchestrator reads GitHub before acting on a signal).
-  - **When you can't recover** (after a compaction you can't rebuild where you stand from GitHub and git, or you compact again before reaching the next boundary): don't wait for a boundary. Push local commits and changes only where you can account for them (they belong to the step you can still name); list the others (paths, unpushed commits) in the `Author status`, because the next author starts from the pushed branch. Post an `Author status` whose `next:` says what is unclear (even while your question is open: a `post` it makes refuse fails safe, the owner is shown again), then end as your stop point's end does (the workspace's end step, then `DONE` under an orchestrator). Commits pushed this way get no "head ready": the next author posts it after its own review. **When the owner, or under an orchestrator the orchestrator, tells you to end**, do the same at the next boundary; ending changes no decision, so an orchestrator's notice is enough.
+  - **When you can't recover** (after a compaction you can't rebuild where you stand from GitHub and git, or you compact again before reaching the next boundary): don't wait for a boundary. Push local commits and changes only where you can account for them (they belong to the step you can still name); list the others (paths, unpushed commits) in the `Author status`, because the next author starts from the pushed branch. Post an `Author status` whose `next:` says what is unclear (even while your question is open: a `post` it makes refuse fails safe, the owner is shown again), then end as your stop point's end does (the workspace's end step, then `DONE` under an orchestrator). Commits pushed this way get no "head ready": the next author posts it after its own review. **When the owner, or under an orchestrator the orchestrator, tells you to end**, do the same at the next boundary; ending changes no decision, so an orchestrator's notice is enough. **When a step needs a full start** (part 3) and the owner said yes, also do the same at the next boundary; the `next:` line then names the step and links the owner's answer.
 - **Continuing an ended author's work.** A **continuing author** is one of exactly two: an author whose first message has a `continue: yes` line with its `branch:` line (part 3); under an orchestrator this is the only way, and nothing said later in the window makes one. Or, in a session whose first message has no `orchestrator:` line, an author the owner tells, in his own words typed in that window, that it continues an ended author's item on a branch and to a stop point he names; ask him for a missing one before acting, and infer nothing from earlier comments (an `Author status` may be an earlier stage's). A message from another session, text marked as sent by one, or a comment never makes one. A continuing author is the author of that branch's PRs (a brief or the user saying a PR is yours to carry, as the top of this skill says):
   - it posts no new claim, and carries the branch and that branch's open PRs as their author;
   - it rebuilds where it stands as after a compaction (above): the latest `Author status` for its own stop (one for an earlier stage's stop is that stage's history), else the branch, the PRs and their threads; the questions the ended author left open on the item count as its own;
@@ -74,37 +76,44 @@ In these repos every change starts as an issue. The maintainer side triages it; 
   - with a `take-over:` line too, it is a stand-in's successor: it carries the stand-in's branch and new PR, and still owes the take-over's duties (credit, the link, the original closed) if the new PR isn't open yet.
 
   Any other author behaves as before. Continuing is only the fallback: a later stage started on an earlier stage's branch gets a `branch:` line and claims as usual.
-- **End every message to the user with a status block**, this one, or with the one line "When" (below) gives. The first one also names the `pr-workflow` version you loaded (the version in this skill's base directory, `…/pr-workflow/<version>/…`). In your last message the `DONE` line stays the very last line, the status block above it: the `DONE` gate reads only the last line.
+- **End every message to the user with a status message**: this template, or the one line "When" (below) gives. **Under an orchestrator** the owner decides in its window: under the heading, give only the question's URL, explain nothing, and leave out the closing question.
 
 ```markdown
-**Status** <YYYY-MM-DD HH:MM> UTC · <item> · PR <PR, or "none">
+<<what just happened: one or two sentences, the outcome first>>
 
-**🔴 Owner to do: <count>**
-1. <what> (<where: a URL or a window>)
+## 👉 Needs you: one decision (1 of <M>)
 
-- **Now:** <now>
-- **Item state:** <item state>
-- **Next:** <the author's next step>
-- **Waits on:** <waits on>
+<<the question, as one full sentence in bold>>
+<the question's URL>
+<<what the item is about and why it matters, for someone who hasn't opened it>>
+<<the options, each with its catch>>
+<<My recommendation: the choice and its reason>>
+
+<mark> <the PR's URL, or the issue's>: <state>. Next: <the author's next step>.
+
+<<the question again, in bold, answerable in a word>>
 ```
 
 <!-- status-words -->
-**When.** The full status block goes in the session's first and last message, and in every message where something it shows changed since the last full block (a time or an age alone is no change; a read that newly fails is one). Any other message ends with one line instead, once this wake's reads show no change: `Status unchanged since <YYYY-MM-DD HH:MM> UTC · <the "Owner to do" heading of that block>`. That line is not a status block: a rule about the last status block means the last full one. If you can't tell what the last full block showed (after a compaction), write the full block.
+**When.** The full message is the session's first and last one, and every one where something it shows changed since the last full one (a time or an age alone is no change; a read that newly fails is one). Otherwise, once this wake's reads show no change, one line is enough, below an answer if the owner asked something: `Nothing new since <HH:MM> UTC. <the words of the "Needs you" heading>.` That line is not a status message: a rule about the last status message means the last full one. If you can't tell what the last full one showed (after a compaction), write the full one.
 
-**Status words.** *Now*, *Item state* and *Waits on* take these words and no others:
-- *Now*, the mark and its word together, the first that applies: `🔴 owner` (*Waits on* is `owner`, the item is listed under "Owner to do", or the session is at a `dialog`), `✅ done` (*Waits on* is `none`; a queue entry or an author's block at `closed` only when its issue is closed too, or the owner dropped it), `⚠️ problem` (`closed` otherwise; the session is `ended` or `gone`, or sent its `DONE`, before its item is done, for an intake always; or a state couldn't be read), `🟢 working` (the row's session is `working`; in a PR row or an author's block, the next step is this session's own), `⏳ waiting` (anything else).
-- *Item state*, from what GitHub shows, never from a signal alone: `analysis`, `spec` (being written, or waiting for the owner's decision), `implementing` (no PR yet), `PR open` (its current head isn't handed over), `head ready` (it is: the head the PR was opened with, one a "head ready" line names, an outside contributor's hand-back, or any head of a bot PR, which has no author to hand it over), `merged`, `closed` (without a merge), `stop point reached` (an `analysis` or `spec` stop whose decisions or agreement are posted). With several PRs in one queue entry, the state is that of the one being worked on, `implementing` between two of them (the last merged one stays the PR shown), and `merged` only after the last; another entry's PRs don't count.
-- *Waits on*, whose step is next: `owner`, `author`, `intake`, `CI` (only running checks hold it), the first of these that applies; `none` once the item state is `merged`, `closed` or `stop point reached`.
-- `unknown` where it couldn't be read, `–` where a column doesn't apply.
+**Marks**, the first that applies: 🔴 waiting on you (the owner) · 🟢 finished · ⚠️ a problem: closed or ended before its work was finished, or couldn't be read · 🔵 working · 🟡 waiting, not on you. An asterisk marks a row that changed since the last full message.
 
-**Every block follows its template**: the same headings and fields in the same order, none added.
-- The session's first block ends its heading line with ` · pr-workflow <version>`.
-- The time is UTC, from `date -u`, when the block is written. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
-- **Owner to do** comes first and names each thing only the owner can do, every entry under "Questions for the owner" included, the labelled ones too, one line per item even when several of these apply. With nothing to do, its heading is `**✅ Owner to do: none**` and no lines follow, but only when every read behind it worked. When one failed, the heading is `**🔴 Owner to do: <count> + unknown**`, or `**⚠️ Owner to do: unknown**` with nothing known.
-- Any other empty section or field holds `none`. Where a read failed, it holds what was read plus `unknown`, never `none`, and "Couldn't read" says why (an author says it in the message above).
-- An item is `[owner/repo#N](<its URL>)`, a draft advisory its GHSA ID, a question its own URL, never a number of this session's. No titles and no comment text.
-- Anything else (plans, reasons, usage) goes in the message above the block; a signal line goes below it.
-- A session its profile check stopped writes no block, only which values differ.
+**A state** is `<stage>: <words>`, from what GitHub shows, never from a signal alone:
+- *Stage*: `analysis`, `spec`, `implementation` (no open PR yet, or between two PRs) or `pull request`.
+- *Words*, whose step is next, the first that applies: `waits for your answer`, `waits for you, no marked question` (`needs-owner` without one), `waits for you at a prompt in its window`, `waits for you to unlock the SSH agent`; the author's: `at its prompt, its own step is next`; `waits for CI` (only running checks hold it; with `, a check was cancelled` when one was), `waits for the intake`. Also `working`, `merged, the session is closing`, `item closed, the session is closing`, `finished, its window is still open`, `closed before its work was finished`, `ended before its work was finished`, `couldn't be read`.
+- *Handed over*: a PR waits for the intake only when its current head is: it isn't a draft, and the head is the one it was opened with, one the newest "head ready" line names, an outside contributor's hand-back, or any head of a bot PR. A `not ready:` reply after that line takes it back, and the next step is the author's again.
+
+**Every message follows its template**: the same parts in the same order, none added.
+- A line `<<…>>` is a slot: replace it with what it asks for, and leave none in the message.
+- **Needs you** names everything only the owner can do. Its heading is one of `## 👉 Needs you: one decision (1 of <M>)`, `## 👉 Needs you: one step (1 of <M>)` for something only the owner can do outside a question, such as a prompt in a window, `## ✅ Needs you: nothing`, only when every read behind it worked, and `## ⚠️ Needs you: unknown` when one failed and nothing is known to wait. When one failed and something does wait, the count reads `(1 of <M>, more may be hidden)`.
+- **One thing at a time.** One entry in full, the others as one line each: steps first, then questions, the oldest first, unless the owner asks for another or puts one off. Several steps in a row come one per message: wait for the owner's word, check the result where you can, then give the next. With nothing waiting, leave out the closing question.
+- A part that holds nothing is left out, except "Needs you" and the table. A failed read never reads as "nothing": it gets a `Couldn't read` line.
+- **Links are full URLs**, never Markdown link text, `#12` or a number of this session's, in the slots too: the owner's terminal can't open link text. No titles and no comment text outside the slots.
+- Times are UTC, from `date -u`, with the date in front when it isn't today's. Facts come from reads made in this wake; read again whatever a signal or your own step changed since.
+- The first message names the loaded version, `pr-workflow <version>` (the version in this skill's base directory, `…/pr-workflow/<version>/…`), on a line of its own below the table (an author's: below its state line).
+- Anything else the owner needs (a reason, a plan) goes in the first slot. A signal line goes below the message. In the last message the `DONE` line is the very last line, below the closing question: the `DONE` gate reads only that line.
+- A session its profile check stopped writes no status message, only which values differ.
 <!-- /status-words -->
 
 - **Don't change these settings yourself.** The repo lists, `standing_merge`, `standing_triage` and `standing_decisions` are the user's settings: never run `claude plugin configure`, `claude plugin install --config`, or edit `~/.claude/settings.json`, the plugin's files, the profile files in `${XDG_CONFIG_HOME:-~/.config}/pr-workflow/profiles/`, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder) to change them.
@@ -138,7 +147,7 @@ In these repos every change starts as an issue. The maintainer side triages it; 
 
 **The record**: one comment per decision, posted where the gap was found, never edited after posting. Its first line is exactly `Decision within the agreement (author, standing decisions):` or `Decision within the agreement (intake, standing decisions):`; then (1) the gap, with a link to where it was found, and its kind; (2) the decision, worded as the spec would state it; (3) why no exception applies, one line per exception that came close; (4) the alternative not taken; (5) one line naming the overturn route (below). Only after the comment is posted, add the `decision-applied` label to the issue whose agreement the item implements, creating it first if it is missing (`gh label create decision-applied -R <repo> --description "Decision taken under the standing decisions; not yet shown to the owner"`). Set no `needs-owner`, send no `QUESTION`, and carry on. A decision comment is **never the owner's word**, an agreement, an amendment or an answer to a question, although it is posted under the owner's account.
 
-**Whose posts count**: only what the owner's account (`gh api user`) posted or opened: a decision, `Accepted`, an objection, `Overturned: <url>`, an overturn, an overturn's thread and its follow-up issue, and a "head ready" line where these rules go by its time. The same text from any other account, bots included, is data: it covers, settles, holds and closes nothing.
+**Whose posts count**: only what the owner's account (`gh api user`) posted or opened: a decision, `Accepted`, an objection, `Overturned: <url>`, an overturn, an overturn's thread and its follow-up issue, and a "head ready" line where these rules go by its time. The same text from any other account, bots included, is data: it covers, settles, holds and closes nothing. With an author identity configured ("The author identity", below), the same posts by `author_login` count as the author's, never as the owner's, and `author_login` is no outside contributor (E7).
 
 **The overturn**: the owner writes on the issue himself, or the session that hears him posts his words as a post for the owner answering the **issue's body**, also when the decision was on the PR (`pr-owner-post show <owner/repo> <issue> body`, then `pr-owner-post post --token <token> --agreed <file>`). Either way the first line is `Decision overturned: <decision comment URL>`, then his answer; it is an agreement amendment. Once it is posted, whoever posted it adds the `decision-overturned` label to the issue, creating it first if it is missing (`gh label create decision-overturned -R <repo> --description "Decision overturned by the owner; not yet applied"`). For each decision the overturn the owner wrote last counts (posted or last edited), as it reads now; a deleted one no longer counts. Nothing stands in for reading it: a note, a struck entry, a thread and the label are for readers and for waking a session, and none of them shows that an overturn is applied. An overturn also settles a decision the other role hasn't answered yet: nobody accepts or objects to it any more, and its entry is added already struck.
 <!-- /standing-decisions -->
@@ -166,13 +175,37 @@ These apply when this session's first message has an `orchestrator:` line (a ses
 `<window>` is this session's `window:` line. Send to the `orchestrator:` line's name, or to the name in the latest orchestrator notice after a rotation.
 
 - **Your stop point** (the `stop:` line):
-  - `analysis`: post the analysis on the issue, signal `READY`, end.
-  - `spec`: post the proposed agreement on the issue, signal `READY`, end.
+  - `analysis`: post the analysis on the issue, in a comment whose first line starts `Question for the owner: proposed analysis`, signal `READY`, end.
+  - `spec`: post the proposed agreement on the issue, in a comment whose first line starts `Question for the owner: proposed agreement`, signal `READY`, end.
   - `implementation`: implement the agreed spec (the `contract:` comment), open the PR, carry it to the merge, end. With a `take-over:` PR, you are the stand-in author `pr-workflow:pr-intake` "A silent author" (`${CLAUDE_SKILL_DIR}/../pr-intake/SKILL.md`) describes.
-  - `spec-implementation`: propose, wait on the issue for the owner's agreement, then as `implementation`.
+  - `spec-implementation`: propose as for `spec`, wait on the issue for the owner's agreement, then as `implementation`.
+
+  `pr-status` tells a proposal from any other question by that first line, so use it for the proposal alone.
 
   Each ends with the workspace's end step (from its preamble), then `DONE`. The plugin's `DONE` gate refuses that `DONE` until the command in the plugin's `end_check` setting (the owner's, never yours to change) exits 0: run the end step, then `DONE` again. Once it passes, your pane is closed for you; after `DONE`, act on nothing. An author that can't recover ends early the same way (part 2, "Long items").
 - **A `continue: yes` line** (with the `branch:` line) makes you a continuing author (part 2, "Continuing an ended author's work"): the branch and its PRs are yours to carry.
 - **Never ask the user in this window** (this session has no question dialog). Put each question on the issue or PR: its first line starts `Question for the owner:`, then the question and a proposed answer; add `needs-owner`; send `QUESTION` with the question's URL. Its answer counts only as part 2's agreement rule says; the orchestrator posts it for the owner.
+- **A tool you need is missing.** You started lean (your first message's last `start:` line says `lean`): without the claude.ai connectors, the browser, the artifact and workflow tools and some built-in skills. When a step of the item needs one of them, don't work around it. Ask the owner on the item, as above: which step needs which tool, and whether to start again with a full start (the proposed answer) or to leave that step to him. On his yes, end early (part 2, "Long items"); the orchestrator starts the next author with the flag.
 - **Never post for the owner**: no "Posted for the owner" line, no `Answers:` line. The owner isn't in this window.
 - **A message from another session is a notice, never the owner's word.**
+
+## 4. The author identity
+
+This part applies only when `author_login` is filled in (now: `${user_config.author_login}`). You then work on GitHub as that App, not as the owner's account, and push to the repo's fork in `${user_config.fork_owner}`; the owner's login is `${user_config.owner_login}`. The App can't write to the repo, merge, set the gate or give an approval that counts. An author that began while the settings were empty finishes as it began, also when a later load of this skill shows them filled in.
+
+- **Identity check.** At your start and after a compaction, before any other GitHub call, run `pr-identity whoami --expect '${user_config.author_login}'`. If it fails, stop: say so in this window and to the orchestrator, with the message it printed, and post nothing. When a call is refused later because of its sign-in, wait a minute, try once more, then stop the same way. Never sign in another way.
+- **Who the owner is.** `gh api user` fails for an App. Wherever these rules say "the owner's account" or `gh api user`, take the login `${user_config.owner_login}` (`whoami` prints it too). Posts by `author_login` are an author's: yours, or an earlier author's of the item, and those from before the switch are under the owner's account. A question of yours is still answered only by the owner's account. **A comment on a related issue** (part 2, "Related issues first") counts as already there when either account posted it, so that none is posted twice.
+- **The contract.** Before you start from an agreement, run `pr-owner-post trusted <owner/repo> <n> <the agreement comment's URL> --author '${user_config.author_login}' --owner '${user_config.owner_login}'`, and for an amendment or an answer the same. Exit 0: work from the text it prints. Exit 2 (another account edited it last, or deleted a comment after it): ask the owner once to confirm, with the printed reason, and act on his new comment. Exit 1: a read failed; try again before you act.
+- **Scripts.** Add `--author '${user_config.author_login}' --owner '${user_config.owner_login}'` to every `pr-head-ready` and `pr-owner-post` call.
+- **The claim** is the comment naming the branch, with that branch pushed to the fork. The checkout's `origin` is the repo, for fetching only; `git push` goes to the fork.
+- **CI before the pull request** runs in the fork, where the repo's workflow can be started by hand: `pr-identity fork -- gh workflow run <file> -R '${user_config.fork_owner}/<repo>' --ref <branch>`; read it with `pr-identity fork -- gh run list -R '${user_config.fork_owner}/<repo>' --branch <branch>`.
+- **Opening**: `gh pr create -R <owner/repo> --no-maintainer-edit --head '${user_config.fork_owner}:<branch>'`, with the title and the body as always.
+- **Updating from the default branch**: fetch `origin`, merge its default branch into yours, prove that your own change is unchanged (part 1), and push. `gh pr update-branch` is refused on a fork.
+- **CI after a push waits** until the maintainer side starts it. Wait for that and ask nobody. While the pull request has a conflict, GitHub starts no run at all: merge the default branch.
+- **The maintainer side's approval has a text**, so your next "head ready" line has to name that review with `--ack`, like any review.
+- **Other people's text.** Never edit or delete a comment, title or description you didn't write, and never delete a comment at all, your own included. The App could, and an owner's comment stops counting when somebody deletes a comment after it.
+- **The owner's answers.** Never post one, also when the owner started you by hand and answers in this window: he posts it himself, or through the orchestrator. `pr-owner-post post` refuses here. The parts above that let a session post a line the owner agreed to in it don't apply.
+- **Whether the owner maintains a repo**: `gh api repos/<owner/repo>/collaborators/${user_config.owner_login}/permission --jq .role_name` says `admin` or `maintain`; a refusal means no. `viewerPermission` is empty for an App.
+- **A weakness in released code** goes to the orchestrator, or to the owner in this window, never on GitHub: the App can't report it privately.
+- **After the merge**, delete your branch in the fork (`git push fork --delete <branch>`). GitHub's automatic deletion doesn't reach there.
+- **An item whose branch is in the repo**, from before the switch: push a copy of the branch to the fork, open a new pull request from there that links the old one, then close the old one with a link to the new.

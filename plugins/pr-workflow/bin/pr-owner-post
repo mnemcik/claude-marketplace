@@ -6,6 +6,11 @@
 # Usage:
 #   pr-owner-post show OWNER/REPO NUMBER SHOWN
 #   pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE
+#   pr-owner-post trusted OWNER/REPO NUMBER ID
+#
+# Every command also takes --author LOGIN --owner LOGIN, for author sessions with a GitHub identity of their own
+# (pr-identity): the App's login, with its [bot], and the owner's. `show` and `post` skip bots' comments; with these
+# options that App's count like a person's. Two empty values count as none.
 #
 # SHOWN is `body`, `comment:<id>`, `review:<id>`, `review-comment:<id>`, a bare
 # comment id, or the question's GitHub URL (#issuecomment-…, #pullrequestreview-…,
@@ -38,15 +43,26 @@
 # appends `Answers: <shown url>` and the marker line, posts, and prints the
 # comment URL and the item's updatedAt. It never adds or removes labels.
 #
-# Exit codes: 0 posted (or checked, with --dry-run) / shown; 1 usage or API error;
-# 2 refused.
+# `post` works only as the owner's account: it refuses (exit 2) for an App, so an author session with an identity of
+# its own never posts for the owner, and for an account other than --owner.
+#
+# `trusted` says whether a comment by the owner's account (--owner, else the authenticated one) still counts as the
+# owner's word. ID is a SHOWN other than `body`. It fails (exit 2, naming the reason) when another account wrote it or
+# edited it last, or deleted a comment on the item in or after its second. When it passes it prints the comment's text as
+# it was checked, each line after "| ": act on that text, not on one read at another time.
+#
+# Exit codes: 0 posted (or checked, with --dry-run) / shown / trusted; 1 usage or API error; 2 refused / not trusted.
 
 set -u
 export LC_ALL=C
 die() { echo "pr-owner-post: $*" >&2; exit 1; }
-M_AGREED='Posted for the owner; agreed in session.'
-M_SAID='Posted for the owner; said in session.'
 command -v jq >/dev/null || die "needs jq"
+# The post-for-the-owner test and its two lines are shared with pr-status.
+lib="$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd)/owner-questions.sh"
+[ -f "$lib" ] || die "missing $lib"
+author_l="" owner_l=""
+# shellcheck source=../lib/owner-questions.sh
+. "$lib"
 
 # kind:id from a SHOWN argument; sets repo/num too when given a URL.
 parse_shown() {
@@ -116,7 +132,8 @@ edited() {
     gh api graphql -f query="$q" "${a[@]}" --jq '.data.nodes[] | "\(.id) \(.lastEditedAt // "null")"' || die "can't read edit times"
   fi
 }
-# Every comment, review and review comment on the item, as a JSON array.
+# Every comment, review and review comment on the item, as a JSON array. One by the author App (--author) gets the type
+# "Author", so that no filter for bots drops it.
 get_all() { # $1 = item json
   local ic rv rc
   ic=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {kind:"comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type}') || die "can't list comments"
@@ -124,7 +141,34 @@ get_all() { # $1 = item json
     rv=$(gh api --paginate "repos/$repo/pulls/$num/reviews" --jq '.[] | {kind:"review", id, html_url, body: (.body // ""), created_at: .submitted_at, node_id, user: .user.login, type: .user.type, state}') || die "can't list reviews"
     rc=$(gh api --paginate "repos/$repo/pulls/$num/comments" --jq '.[] | {kind:"review-comment", id, html_url, body: (.body // ""), created_at, node_id, user: .user.login, type: .user.type, review: .pull_request_review_id}') || die "can't list review comments"
   else rv="" rc=""; fi
-  printf '%s\n%s\n%s\n' "$ic" "$rv" "$rc" | jq -s '[.[] | select(. != null)]'
+  printf '%s\n%s\n%s\n' "$ic" "$rv" "$rc" | jq -s --arg a "$author_l" '[.[] | select(. != null) | if $a != "" and ((.user // "") | ascii_downcase) == $a then .type = "Author" else . end]'
+}
+# take_who ARG…: takes --author and --owner out of the arguments; the rest goes into args.
+take_who() {
+  local a="" o=""; args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --author) [ $# -ge 2 ] || die "--author needs a login"; a=$2; shift 2 ;;
+      --owner) [ $# -ge 2 ] || die "--owner needs a login"; o=$2; shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  who_check "$a" "$o"
+}
+# trust_facts NODE_ID: its text, who edited it last and when, and every deletion of a comment on the item, as one JSON object.
+trust_facts() {
+  # shellcheck disable=SC2016
+  local e='body lastEditedAt editor{login __typename}' d='(first:100,after:$endCursor,itemTypes:[COMMENT_DELETED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CommentDeletedEvent{createdAt actor{login __typename} deletedCommentAuthor{login}}}}' q
+  # shellcheck disable=SC2016
+  q='query($id:ID!,$o:String!,$r:String!,$n:Int!,$endCursor:String){node(id:$id){__typename ... on IssueComment{'"$e"'} ... on PullRequestReview{'"$e"'} ... on PullRequestReviewComment{'"$e"'}} repository(owner:$o,name:$r){issueOrPullRequest(number:$n){... on Issue{timelineItems'"$d"'} ... on PullRequest{timelineItems'"$d"'}}}}'
+  gh api graphql --paginate -f query="$q" -f id="$1" -f o="${repo%%/*}" -f r="${repo#*/}" -F n="$num" | jq -sce '
+    def who: . == null or (type == "object" and (.login | type) == "string");
+    if length > 0 and all(.[]; (has("errors") | not) and (.data.node | type) == "object" and (.data.node.body | type) == "string" and (.data.node | has("lastEditedAt") and has("editor")) and (.data.node.editor | who)
+        and (.data.node.lastEditedAt == null or (.data.node.lastEditedAt | type) == "string")
+        and (.data.repository.issueOrPullRequest.timelineItems | (.nodes | type) == "array" and (.pageInfo.hasNextPage | type) == "boolean"
+          and all(.nodes[]; (.createdAt | type) == "string" and has("actor") and (.actor | who) and (.deletedCommentAuthor | who))))
+      and (.[-1].data.repository.issueOrPullRequest.timelineItems.pageInfo.hasNextPage | not)
+    then {body: .[-1].data.node.body, edited: .[-1].data.node.lastEditedAt, editor: .[-1].data.node.editor, deleted: [.[].data.repository.issueOrPullRequest.timelineItems.nodes[]]} else error("shape") end' 2>/dev/null
 }
 # Links in a text to comments, reviews and review comments on this item: "TAG URL" lines, TAG c<id>, r<id> or rc<id>.
 linked_links() { # $1 = text
@@ -179,18 +223,12 @@ quoted_body() {
     | implode | split("\n")[] | "| " + .'
 }
 kind_label() { jq -r 'if .kind == "review" then "review \(.state)" else .kind end'; }
-# Normalised last two lines of a text (CRLF to LF, trailing spaces and blank lines dropped).
-last2() { printf '%s' "$1" | tr -d '\r' | sed 's/[[:space:]]*$//' | awk 'NF{last=NR} {l[NR]=$0} END{if(last>=2)print l[last-1]; if(last>=1)print l[last]}'; }
-is_owner_post() { # $1 body, $2 author, $3 owner login, $4 lastEditedAt
-  [ "$2" = "$3" ] && [ "$4" = null ] || return 1
-  local t a m; t=$(last2 "$1"); a=$(printf '%s\n' "$t" | sed -n 1p); m=$(printf '%s\n' "$t" | sed -n 2p)
-  printf '%s' "$a" | grep -Eq '^Answers: https://github\.com/[^[:space:]]+$' && { [ "$m" = "$M_AGREED" ] || [ "$m" = "$M_SAID" ]; }
-}
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
 case "$cmd" in
   show)
-    [ $# = 3 ] || die "usage: pr-owner-post show OWNER/REPO NUMBER SHOWN"
+    take_who "$@"; set -- ${args[@]+"${args[@]}"}
+    [ $# = 3 ] || die "usage: pr-owner-post show OWNER/REPO NUMBER SHOWN [--author LOGIN --owner LOGIN]"
     repo=$1 num=$2
     sk=$(parse_shown "$3") || exit 1
     check_target "$sk"
@@ -247,7 +285,36 @@ case "$cmd" in
     fi
     echo "token: $repo#$num:$sk@$now~$list"
     ;;
+  trusted)
+    take_who "$@"; set -- ${args[@]+"${args[@]}"}
+    [ $# = 3 ] || die "usage: pr-owner-post trusted OWNER/REPO NUMBER ID [--author LOGIN --owner LOGIN]"
+    repo=$1 num=$2
+    sk=$(parse_shown "$3") || exit 1
+    check_target "$sk"
+    [ "$sk" != body ] || die "trusted takes a comment, a review or a review comment, not the item's body"
+    if [ -z "$owner_l" ]; then
+      owner_l=$(gh api user --jq .login) && [ -n "$owner_l" ] || die "can't read the authenticated login"
+      owner_l=$(lower "$owner_l")
+    fi
+    shown=$(get_shown "$sk" "") || exit 1
+    on_item "$shown"
+    at=$(printf '%s' "$shown" | jq -er '.created_at | strings') || die "can't read when it was written (a pending review isn't posted yet)"
+    facts=$(trust_facts "$(printf '%s' "$shown" | jq -r .node_id)") || die "can't read its edits and the item's deleted comments"
+    # An account that is gone reads as null and is never taken for the owner's; neither is an App of the same name.
+    causes=$(printf '%s' "$facts" | jq -r --arg o "$owner_l" --arg at "$at" --arg by "$(printf '%s' "$shown" | jq -r '.user // ""')" '
+      def is_owner: . != null and .__typename != "Bot" and (.login | ascii_downcase) == $o;
+      def name: if . == null then "an account that no longer exists" else .login + (if .__typename == "Bot" then "[bot]" else "" end) end;
+      (select(($by | ascii_downcase) != $o) | "it was written by \(if $by == "" then "an account that no longer exists" else $by end), not by \($o)"),
+      (select(.edited != null and (.editor | is_owner | not)) | "it was last edited by \(.editor | name) at \(.edited)"),
+      (.deleted[] | select(.createdAt >= $at and (.actor | is_owner | not)) | "\(.actor | name) deleted a comment by \(.deletedCommentAuthor | name) on the item at \(.createdAt), after it was written")') \
+      || die "can't compare its edits and the deleted comments"
+    surl=$(printf '%s' "$shown" | jq -r .html_url)
+    if [ -n "$causes" ]; then echo "NOT TRUSTED: $surl"; printf '%s\n' "$causes" | sed 's/^/  - /'; exit 2; fi
+    # The text comes from the same answer as its last editor, so what is acted on is what was checked.
+    echo "trusted: $surl"; printf '%s' "$facts" | quoted_body
+    ;;
   post)
+    take_who "$@"; set -- ${args[@]+"${args[@]}"}
     token="" marker="" dry=0 acks=() body=""
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -260,7 +327,7 @@ case "$cmd" in
         *) [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift ;;
       esac
     done
-    [ -n "$token" ] && [ -n "$marker" ] && [ -n "$body" ] || die "usage: pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] BODY_FILE"
+    [ -n "$token" ] && [ -n "$marker" ] && [ -n "$body" ] || die "usage: pr-owner-post post --token TOKEN (--agreed|--said) [--ack ID]... [--dry-run] [--author LOGIN --owner LOGIN] BODY_FILE"
     [ -f "$body" ] || die "no body file $body"
     case "$token" in *[[:cntrl:]]*) die "bad token" ;; esac
     # token = OWNER/REPO#N:KIND[:ID]@TIME~LIST
@@ -276,7 +343,13 @@ case "$cmd" in
     check_target "$sk"
     [ "$sk" = body ] && [ -n "$list" ] && die "bad token"
     text=$(cat "$body")
-    owner=$(gh api user --jq .login) || die "can't read the authenticated login"
+    if ! owner=$(gh api user --jq .login) || [ -z "$owner" ]; then
+      # An App has no user of its own. Its answer here would count as nobody's.
+      me=$(gh api graphql -f query='{viewer{login}}' --jq '.data.viewer.login // ""' 2>/dev/null) || me=""
+      case "$me" in *'[bot]') echo "REFUSED: gh works as $me here, and only the owner's account posts the owner's answer"; exit 2 ;; esac
+      die "can't read the authenticated login"
+    fi
+    if [ -n "$owner_l" ] && [ "$(lower "$owner")" != "$owner_l" ]; then echo "REFUSED: gh works as $owner here, not as the owner's account"; exit 2; fi
     item=$(get_item) || exit 1
     shown=$(get_shown "$sk" "$item") || exit 1
     on_item "$shown"
@@ -373,5 +446,5 @@ case "$cmd" in
     echo "updatedAt: $upd"
     ;;
   -h|--help|'') sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; [ -n "$cmd" ]; exit $? ;;
-  *) die "unknown command $cmd (show or post)" ;;
+  *) die "unknown command $cmd (show, post or trusted)" ;;
 esac

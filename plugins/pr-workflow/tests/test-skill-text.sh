@@ -37,7 +37,8 @@ pj="$here/.claude-plugin/plugin.json"
 [ "$(jq -r '.userConfig.standing_triage.title' "$pj")" = "Standing triage" ] && ok || no "standing_triage title"
 [ "$(jq -r '.userConfig | keys_unsorted | (index("standing_triage") - index("standing_merge"))' "$pj")" = 1 ] && ok || no "standing_triage must follow standing_merge"
 grep -qF '${user_config.standing_triage}' "$here/skills/pr-intake/SKILL.md" && ok || no "pr-intake does not read \${user_config.standing_triage}"
-section() { awk -v h="$2" '$0==h{on=1; next} on && /^## /{on=0} on{print}' "$1"; }
+# A section of a file; a heading inside a fenced block (a message template) doesn't end it.
+section() { awk -v h="$2" '/^```/{f=!f} $0==h{on=1; next} on && !f && /^## /{on=0} on{print}' "$1"; }
 section "$here/skills/pr-intake/SKILL.md" "## Settings" | grep -q '`standing_triage`' && ok || no "pr-intake Settings does not name standing_triage"
 grep -q "^- \*\*Don't change these settings yourself.\*\*.*\`standing_triage\`" "$here/skills/pr-author/SKILL.md" && ok || no "pr-author settings bullet does not name standing_triage"
 section "$here/README.md" "## Settings" | grep -q '^| `standing_triage` |' && ok || no "README Settings table has no standing_triage row"
@@ -51,7 +52,8 @@ grep -q '^- \*\*Continuing an ended author.s work\.\*\*' "$pa" && ok || no "pr-a
 grep -q 'no `orchestrator:` line, an author the owner tells, in his own words typed in that window' "$pa" && ok || no "pr-author: hand-started continuation lacks its condition"
 section "$pa" "## 3. Under an orchestrator" | grep -q 'A `continue: yes` line' && ok || no "pr-author part 3 does not give the continue: yes line"
 grep -qF 'Claim it (a comment naming its branch as ``branch `<name>` ``' "$pa" && ok || no "pr-author: the claim does not name its branch"
-section "$po" "## 8. Starting sessions" | grep -qF '[--take-over <pr-url>] [--continue]`' && ok || no "pr-orchestrator section 8 command lacks --continue"
+s8=$(section "$po" "$(grep '^## 8\. ' "$po")")
+grep -qF -- '[--take-over <pr-url>] [--continue] [--full-start]`' <<<"$s8" && ok || no "pr-orchestrator section 8 command lacks --continue"
 section "$po" "## 8. Starting sessions" | grep -q '^\*\*Fallback continuation\.\*\*' && ok || no "pr-orchestrator has no fallback continuation"
 section "$po" "## 8. Starting sessions" | grep -q "the repo's default branch or a protected one, the head of an open PR the owner's account didn't open, or the head of an open PR whose body doesn't link this item" && ok || no "pr-orchestrator section 8 lacks the amended branch checks"
 # The intake and the orchestrator rotate on a context threshold (#81); authors keep compaction first.
@@ -132,7 +134,7 @@ done
 grep -qF "If the predecessor's window is gone without the signal" "$po" && no "pr-orchestrator still has the old window-gone rule" || ok
 grep -qF 'until the command in the plugin'"'"'s `end_check` setting' "$pa" && ok || no "pr-author lacks the DONE gate"
 for f in "$pa" "$po"; do grep -qF 'end-check:' "$f" && no "$(basename "$(dirname "$f")") still names a preamble end-check line" || ok; done
-for f in "$pa" "$po"; do grep -qF 'the `DONE` line stays the very last line, the status block above it' "$f" && ok || no "$(basename "$(dirname "$f")") lacks DONE-last-line"; done
+for f in "$pa" "$po"; do grep -qF 'the `DONE` line is the very last line, below the closing question' "$f" && ok || no "$(basename "$(dirname "$f")") lacks DONE-last-line"; done
 grep -qF '**With it empty, no `DONE` passes**' "$here/README.md" && ok || no "README lacks the end_check warning"
 section "$here/README.md" "### pr-pane-close" | grep -qF 'pr-pane-close list [--profile P]' && ok || no "README lacks pr-pane-close usage"
 
@@ -166,105 +168,140 @@ done
 grep -qF '| fields set, `triaged` added' "$pi" && ok || no "pr-intake flow row 1 does not add triaged"
 grep -q '^- \*\*A release.s holds\*\*.*with the `triaged` label if its repo has that label' "$pi" && ok || no "pr-intake: a release tracker gets triaged"
 section "$po" "## 4. The batch tracker" | grep -q '^- \*\*Create a tracker with the `triaged` label\*\*' && ok || no "pr-orchestrator section 4: a tracker gets triaged"
+grep -qF 'The first line of every triage question starts `Question for the owner (intake): triage`, then what it asks' "$pi" && grep -qF 'Its first line is `Question for the owner (intake): triage switch-over`' "$pi" && ok || no "pr-intake: the fixed first lines of its triage and switch-over questions"
 grep -qF 'never its switch-over question, first line `Question for the owner (intake): triage switch-over`' "$po" && ok || no "pr-orchestrator: the switch-over question never closes with a triage"
 grep -qF 'also closed once `triaged` was added to that issue, or the owner'"'"'s account reopened the issue, after it' "$po" && ok || no "pr-orchestrator: a triage question closes with its triage"
 grep -qF 'only after that post lands, remove `triaged` from the issue' "$po" && ok || no "pr-orchestrator override does not remove triaged"
 [ "$(grep -c 'needs-triage' "$pi")" = 2 ] && grep -qF 'A `needs-triage` label' "$pi" && grep -q '^  3\. .*An issue that carries `needs-triage`' "$pi" && ok || no "pr-intake names needs-triage outside the 'means nothing' sentence and the switch-over"
 grep -q 'needs-triage' "$pa" "$po" && no "pr-author or pr-orchestrator still names needs-triage" || ok
 grep -q '^## Triage$' "$here/README.md" && ok || no "README has no Triage section"
-# Status blocks (#55): the shared rules are the same in the three role skills, and each role's template is exactly this.
+# The message to the owner (#55): the shared rules are the same in the three role skills, and each role's template is exactly this.
 wblock() { awk '/<!-- status-words -->/{on=1} on{print} /<!-- \/status-words -->/{on=0}' "$1"; }
 wref=$(wblock "$po")
 for f in "$pa" "$pi"; do [ -n "$wref" ] && [ "$(wblock "$f")" = "$wref" ] && ok || no "status-words block in $(basename "$(dirname "$f")") is missing or differs from pr-orchestrator's"; done
-for t in '**When.** The full status block goes in the session'"'"'s first and last message, and in every message where something it shows changed' \
-         'once this wake'"'"'s reads show no change: `Status unchanged since <YYYY-MM-DD HH:MM> UTC · <the "Owner to do" heading of that block>`' 'only when every read behind it worked' '`**⚠️ Owner to do: unknown**`' '`**🔴 Owner to do: <count> + unknown**`' '`**✅ Owner to do: none**`' 'the labelled ones too, one line per item' 'a rule about the last status block means the last full one' \
-         '`🔴 owner`' 'the item is listed under "Owner to do"' '`✅ done`' '`⚠️ problem`' '`🟢 working`' '`⏳ waiting`' \
-         '`analysis`' '`spec`' '`implementing`' '`PR open`' '`head ready`' '`merged`' '`closed`' '`stop point reached`' \
-         '`owner`, `author`, `intake`, `CI`' '`none` once the item state is' '`unknown` where it couldn'"'"'t be read' \
-         'first block ends its heading line with ` · pr-workflow <version>`'; do
+for t in 'a rule about the last status message means the last full one' '`Nothing new since <HH:MM> UTC. <the words of the "Needs you" heading>.`' \
+         '🔴 waiting on you' '🟢 finished' '⚠️ a problem' '🔵 working' '🟡 waiting, not on you' 'only when every read behind it worked' '`## ⚠️ Needs you: unknown`' '`(1 of <M>, more may be hidden)`' \
+         '**One thing at a time.**' '**Links are full URLs**' 'No titles and no comment text' 'Facts come from reads made in this wake' 'or a number of this session'"'"'s' \
+         "it isn't a draft" 'A `not ready:` reply after that line takes it back' 'the `DONE` line is the very last line' 'A signal line goes below the message' 'A session its profile check stopped writes no status message' \
+         'The first message names the loaded version, `pr-workflow <version>`'; do
   printf '%s' "$wref" | grep -qF -- "$t" && ok || no "status-words block lacks: $t"
 done
-rules() { awk '/^<!-- status-words -->/{exit} on{print} /^- \*\*(Owner to do|Questions for the owner):/{if(!on){on=1; print}}' "$1"; }
+# Every word pr-status prints for a session is one the shared rules name.
+for w in "waits for your answer" "waits for you, no marked question" "waits for you at a prompt in its window" "waits for you to unlock the SSH agent" "at its prompt, its own step is next" "waits for CI" ", a check was cancelled" "waits for the intake" \
+         "the session is closing" "finished, its window is still open" "closed before its work was finished" "ended before its work was finished" "couldn't be read"; do
+  printf '%s' "$wref" | grep -qF -- "$w" && grep -qF -- "$w" "$here/lib/status.jq" && ok || no "the words '$w' are not in both the shared rules and pr-status"
+done
 same_sum() { # $1 what, $2 expected cksum, $3 text (no pipe into it: a subshell would lose the count): catches an edit made in every skill at once
   s=$(printf '%s\n' "$3" | cksum | cut -d' ' -f1); [ "$s" = "$2" ] && ok || no "$1 changed (cksum $s): if that is intended and agreed, update the number here"
 }
-same_sum "the status-words block" 3847007358 "$wref"
-same_sum "pr-orchestrator's status rules" 46480041 "$(rules "$po")"
-same_sum "pr-intake's status rules" 1491304272 "$(rules "$pi")"
-tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^\*\*Status\*\* /){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
+# Each role's whole message section, its first sentence included.
+msg() { awk '/^- \*\*End every message to the (owner|user) with a status message\*\*/{on=1} /^<!-- status-words -->/{on=0} on{print}' "$1"; }
+same_sum "the status-words block" 1772874146 "$wref"
+same_sum "pr-orchestrator's message section" 1351050457 "$(section "$po" "## 12. The message to the owner")"
+same_sum "pr-intake's message section" 2505161975 "$(msg "$pi")"
+same_sum "pr-author's message section" 3140163435 "$(msg "$pa")"
+tmpl() { awk '/^```markdown$/{on=1; b=""; next} /^```$/{if(on && b ~ /^<<what just happened/){printf "%s", b; exit} on=0} on{b=b $0 "\n"}' "$1"; }
 same_tmpl() { # $1 skill file, expected template on stdin
-  [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s status template differs from the agreed one"
+  [ "$(tmpl "$1")" = "$(cat)" ] && ok || no "$(basename "$(dirname "$1")")'s message template differs from the agreed one"
 }
 same_tmpl "$po" <<'T'
-**Status** <YYYY-MM-DD HH:MM> UTC · batch <tracker URL, or "none yet">
+<<what just happened: one or two sentences, the outcome first>>
 
-**🔴 Owner to do: <count>**
-1. <what> (<where: a URL or a window>)
+## 👉 Needs you: one decision (1 of <M>)
 
-**Questions for the owner**
-- <item> <question URL> (asked <age>)
-- <item> labelled, no marked question
+<<the question, as one full sentence in bold>>
+<the question's URL>
+<<what the item is about and why it matters, for someone who hasn't opened it>>
+<<the options, each with its catch>>
+<<My recommendation: the choice and its reason>>
+New or edited since the question was asked:
+- <the comment's URL> (by <login>, <new or edited>, <age>)
 
-**Windows**
-| Now | Window | Item | Stop | Session | Item state | Waits on |
-|---|---|---|---|---|---|---|
-| <now> | <window> | <item>, PR <PR> | <stop> | <session> | <item state> | <waits on> |
+Also waiting, in this order:
+- <the question's URL> (asked <age>)
+- <the item's URL> (labelled `needs-owner`, no marked question)
 
-**Applied without the owner**
-- <item>: <type>, <priority>, <size>
-- <item>: decision <URL>
+## Sessions (by hand: pr-status failed: <why>)
 
-**Couldn't read**
-- <what>: <why>
+| | Window | Item | State |
+|---|---|---|---|
+| <mark> | <window> | <the PR's URL, or the issue's> | <state> |
+| <mark> | intake | – | <working, idle, watching, waits for you at a prompt in its window, ended, or not running> |
+
+🔵 working · 🟡 waiting, not on you · 🔴 waiting on you · 🟢 finished · ⚠️ problem · * changed
+
+- Triage applied, to check: <the issue's URL> (<type>, <priority>, <size>)
+- Decision applied, to check: <the decision's URL>
+- Couldn't read: <what> (<why>)
+<<a short bullet only the session knows, such as free author slots; or nothing>>
+
+<<the question again, in bold, answerable in a word>>
 T
 same_tmpl "$pi" <<'T'
-**Status** <YYYY-MM-DD HH:MM> UTC · intake
+<<what just happened: one or two sentences, the outcome first>>
 
-**🔴 Owner to do: <count>**
-1. <what> (<where: a URL or a window>)
+## 👉 Needs you: one decision (1 of <M>)
 
-**Questions for the owner**
-- <item> <question URL> (asked <age>)
-- <item> labelled, no marked question
+<<the question, as one full sentence in bold>>
+<the question's URL>
+<<what the item is about and why it matters, for someone who hasn't opened it>>
+<<the options, each with its catch>>
+<<My recommendation: the choice and its reason>>
+New or edited since the question was asked:
+- <the comment's URL> (by <login>, <new or edited>, <age>)
 
-**PRs**
-| Now | Item | Item state | Waits on | Next |
-|---|---|---|---|---|
-| <now> | <PR> | <item state> | <waits on> | <the intake's next step> |
+Also waiting, in this order:
+- <the question's URL> (asked <age>)
+- <the item's URL> (labelled `needs-owner`, no marked question)
 
-**Release holds**
-- <release PR> @ <sha7>: <result> (checked <HH:MM> UTC)
+## Pull requests (<HH:MM> UTC)
 
-**Applied without the owner**
-- <item>: <type>, <priority>, <size>
-- <item>: decision <URL>
+| | Pull request | State | Next |
+|---|---|---|---|
+| <mark> | <the PR's URL> | <state> | <the intake's next step> |
 
-**Couldn't read**
-- <what>: <why>
+🔵 working · 🟡 waiting, not on you · 🔴 waiting on you · 🟢 finished · ⚠️ problem · * changed
+
+- Release hold: <the release PR's URL> @ <sha7>: <result> (checked <HH:MM> UTC)
+- Triage applied, to check: <the issue's URL> (<type>, <priority>, <size>)
+- Decision applied, to check: <the decision's URL>
+- Couldn't read: <what> (<why>)
+
+<<the question again, in bold, answerable in a word>>
 T
 same_tmpl "$pa" <<'T'
-**Status** <YYYY-MM-DD HH:MM> UTC · <item> · PR <PR, or "none">
+<<what just happened: one or two sentences, the outcome first>>
 
-**🔴 Owner to do: <count>**
-1. <what> (<where: a URL or a window>)
+## 👉 Needs you: one decision (1 of <M>)
 
-- **Now:** <now>
-- **Item state:** <item state>
-- **Next:** <the author's next step>
-- **Waits on:** <waits on>
+<<the question, as one full sentence in bold>>
+<the question's URL>
+<<what the item is about and why it matters, for someone who hasn't opened it>>
+<<the options, each with its catch>>
+<<My recommendation: the choice and its reason>>
+
+<mark> <the PR's URL, or the issue's>: <state>. Next: <the author's next step>.
+
+<<the question again, in bold, answerable in a word>>
 T
-for w in 'working' 'at prompt' 'dialog' 'ended' 'gone' 'unknown'; do
-  section "$po" "## 12. Status block" | grep '^- \*\*\*Session\*\*\*' | grep -qF "\`$w\`" && ok || no "pr-orchestrator's Session words lack $w"
-done
+# The legend is the one pr-status prints.
+leg=$(grep -o '🔵 working · 🟡 waiting, not on you · 🔴 waiting on you · 🟢 finished · ⚠️ problem · \* changed' "$here/lib/status.jq")
+for f in "$po" "$pi"; do [ -n "$leg" ] && tmpl "$f" | grep -qxF -- "$leg" && ok || no "$(basename "$(dirname "$f")")'s legend differs from pr-status's"; done
+grep -qF 'pr-status --record --repos' "$po" && ok || no "pr-orchestrator does not run pr-status --record"
+grep -qF 'its output stays out of your messages' "$po" && ok || no "pr-orchestrator: show's output stays out of the messages"
+grep -q 'show that whole output' "$po" && no "pr-orchestrator still shows pr-owner-post's whole output" || ok
+grep -qF 'When the second run shows anything the first didn'"'"'t, tell him what changed and ask again before you post' "$po" && ok || no "pr-orchestrator: a change between the two reads goes to the owner"
+# The first lines pr-status reads: the same words in the skills and in the script.
+grep -qF '``Review <n> (maintainer side) at `<sha7>`: clean`` or ``Review <n> (maintainer side) at `<sha7>`: not clean``' "$pi" && grep -qF 'Review [0-9]+ \\(maintainer side\\) at `' "$here/lib/status.jq" && ok || no "the review's first line"
+for w in analysis agreement; do grep -qF "whose first line starts \`Question for the owner: proposed $w\`" "$pa" && grep -qF "^Question for the owner: *proposed $w" "$here/lib/status.jq" && ok || no "the proposal's first line: proposed $w"; done
 [ "$(awk '/^\*\*End\*\*$/{on=1} /^```$/{on=0} on{print}' "$pi")" = '**End**
 - safe to restart; no watcher runs
 - hand-overs: <PRs that got an `Intake hand-over`>
 - start a fresh intake session now' ] && ok || no "pr-intake's End section differs from the agreed one"
-grep -q '^- \*\*Owner to do:\*\* each entry of the next section, a release PR that waits on the `owner`' "$pi" && ok || no "pr-intake has no Owner to do rule"
-grep -q '^- \*\*Release holds:\*\*.*waits on whoever clears its first open hold: .*in any repo, started or not.*run the hold check (.When the intake checks.) before every full block that lists such a PR' "$pi" && ok || no "pr-intake: the block runs the hold check"
+grep -q '^- \*\*Release holds:\*\*.*waits on whoever clears its first open hold: .*such as a date or another repo.s release.*in any repo, started or not.*run the hold check (.When the intake checks.) before every full message that lists such a PR' "$pi" && ok || no "pr-intake: the message runs the hold check"
 grep -qF 'the coordinating side to start a fresh intake session' "$pi" && ok || no "pr-intake: Rotating no longer asks for a fresh session"
-grep -qF "Your first status block names the \`pr-workflow\` version you loaded" "$po" && ok || no "pr-orchestrator: first block names the version"
-for f in "$pa" "$pi"; do grep -qF "The first one also names the \`pr-workflow\` version you loaded" "$f" && ok || no "$(basename "$(dirname "$f")"): first block names the version"; done
+grep -qF 'pass it as `pr-status --version`' "$po" && ok || no "pr-orchestrator: first message names the version"
+grep -rn 'status block' "$here/skills" "$here/README.md" >/dev/null && no "a file still says 'status block'" || ok
 # Related issues before an agreement (#105).
 ri=$(awk '/^- \*\*Related issues first\.\*\*/{on=1; print; next} on && /^- /{on=0} on{print}' "$pa")
 [ -n "$ri" ] && ok || no "pr-author has no 'Related issues first' bullet"
@@ -313,7 +350,7 @@ for t in 'in a section `## Decisions within the agreement` at the very end of th
 done
 for t in '**with its trailing `## Decisions within the agreement` section removed**' "its \`created_at\` is earlier than the PR's opening" '`lastEditedAt` null' 'never as a plain PR comment' 'once the author replied `Accepted`' \
          'at every wake for a PR, and again before you set its gate, before the approval and before every merge' 'first line `Overturn not applied: <overturn URL>`' 'set no gate, post no approval and don'"'"'t merge, whatever the gate on the head says' \
-         'read all comments of the issue whose agreement it implements (for a follow-up issue opened from an overturn, also of the issue that overturn is on), text and times from one query, and compare the current head with each overturn that counts' 'While the PR doesn'"'"'t do what one says, or the read fails, **the PR is held**' 'nodes{url author{login} editor{login} createdAt lastEditedAt body}' 'or in a reply where one is open and the text has changed since' 'Resolve the thread, on any PR of the item, once a comparison passes or its overturn no longer counts' 'open a follow-up issue that links the overturn and the merged PR, unless an open one already does; never copy the overturn'"'"'s text there' 'The item'"'"'s next PR waits only until that issue exists' 'Compare the follow-up'"'"'s own PR with the overturn of that decision that counts on the linked issue, in the same way; when none counts there any more, that PR has no agreement.' 'its link names no decision on the item, or `editor` is another account than the owner'"'"'s' 'Hold the item'"'"'s PRs and ask the owner once, on the issue with `needs-owner`' 'The hold ends when the comment is fixed or deleted, or when the owner answers or posts a new overturn after it' 'the comment counts as an overturn of that one. Then take `needs-owner` off when no other question on the issue is open.' 'gh api graphql --paginate -f o=<owner> -f r=<repo> -F n=<issue>' 'note on the issue, once per head and set of overturns, which overturns you compared with which head: a trace for the owner' 'only makes you look, on a closed issue too' 'take the label off once nothing is left to do' 'Leave it on while the item has no PR yet, or while a question above is open' 'If the issue has no overturn at all, ask the owner the same way' '--state open --label decision-applied --limit 1000' 'Nothing waits on the listing' 'An objection goes to the owner as a deviation, in a question naming both comments' 'Resolve its thread after `Accepted`' 'remove the label from the issues the last status block listed, before acting on the message' 'the agreed text has no opt-out line' 'switching it off stops new decisions only' 'only from an issue whose every decision that block listed' 'or a read fails, leave the label on; the next block lists them all' '(the author replies `Overturned: <overturn URL>` there), once the comparison with it passes' 'read the decision comments on it and its PRs again first' 'one that says something else, or links none, is a review finding to the author' 'one line per decision comment by the owner'"'"'s account'; do
+         'read all comments of the issue whose agreement it implements (for a follow-up issue opened from an overturn, also of the issue that overturn is on), text and times from one query, and compare the current head with each overturn that counts' 'While the PR doesn'"'"'t do what one says, or the read fails, **the PR is held**' 'nodes{url author{login} editor{login} createdAt lastEditedAt body}' 'or in a reply where one is open and the text has changed since' 'Resolve the thread, on any PR of the item, once a comparison passes or its overturn no longer counts' 'open a follow-up issue that links the overturn and the merged PR, unless an open one already does; never copy the overturn'"'"'s text there' 'The item'"'"'s next PR waits only until that issue exists' 'Compare the follow-up'"'"'s own PR with the overturn of that decision that counts on the linked issue, in the same way; when none counts there any more, that PR has no agreement.' 'its link names no decision on the item, or `editor` is another account than the owner'"'"'s' 'Hold the item'"'"'s PRs and ask the owner once, on the issue with `needs-owner`' 'The hold ends when the comment is fixed or deleted, or when the owner answers or posts a new overturn after it' 'the comment counts as an overturn of that one. Then take `needs-owner` off when no other question on the issue is open.' 'gh api graphql --paginate -f o=<owner> -f r=<repo> -F n=<issue>' 'note on the issue, once per head and set of overturns, which overturns you compared with which head: a trace for the owner' 'only makes you look, on a closed issue too' 'take the label off once nothing is left to do' 'Leave it on while the item has no PR yet, or while a question above is open' 'If the issue has no overturn at all, ask the owner the same way' '--state open --label decision-applied --limit 1000' 'Nothing waits on the listing' 'An objection goes to the owner as a deviation, in a question naming both comments' 'Resolve its thread after `Accepted`' 'remove the label from the issues the last status message listed, before acting on the message' 'the agreed text has no opt-out line' 'switching it off stops new decisions only' 'only from an issue whose every decision that message listed' 'or a read fails, leave the label on; the next one lists them all' '(the author replies `Overturned: <overturn URL>` there), once the comparison with it passes' 'read the decision comments on it and its PRs again first' 'one that says something else, or links none, is a review finding to the author' 'one line per decision comment by the owner'"'"'s account'; do
   grep -qF -- "$t" <<<"$isd" && ok || no "pr-intake Standing decisions lacks: $t"
 done
 grep '^- \*\*Gaps in the agreed spec or plan go to the owner\*\*' "$pa" | grep -qF 'except those "Standing decisions" (below) lets you settle' && ok || no "pr-author's gaps bullet does not point to Standing decisions"
@@ -329,11 +366,11 @@ grep "^- \*\*The approval is the intake's alone\*\*" "$pi" | grep -qF 'nor while
 grep '^- \*\*Before every merge\*\*' "$pi" | grep -qF 'Decision overturned:' && ok || no "pr-intake: no overturn read before a merge"
 grep '^- `standing_merge` is' "$pi" | grep -qF 'decision-applied' && ok || no "pr-intake: standing_merge line does not name decision-applied"
 grep '^2\. \*\*When it exits 0' "$pi" | grep -qF 'Decision overturned:' && ok || no "pr-intake: a wake for a PR does not read its issue for an overturn"
-for f in "$pi" "$po"; do grep '^- \*\*Applied without the owner:\*\*' "$f" | grep -qF 'decision-applied' && ok || no "$(basename "$(dirname "$f")"): Applied without the owner does not name decision-applied"; done
+grep '^- \*\*Triage and decisions applied:\*\*' "$pi" | grep -qF 'decision-applied' && ok || no "pr-intake: the applied list does not name decision-applied"
 section "$po" "## 1. Role and limits" | grep -qF 'never authors, reviews, gates, approves, merges, or decides for the owner' && ok || no "pr-orchestrator section 1 lost its limits"
 grep -qE 'Decision within the agreement \((author|intake),' "$po" && no "pr-orchestrator carries a decision record's first line" || ok
 s2=$(section "$po" "## 2. The owner's decisions")
-for t in 'first line starts `Decision within the agreement`' 'never the owner'"'"'s word or an answer; you neither judge nor post one' '--label decision-applied --limit 1000' '`Decision overturned: <decision comment URL>`' '--agreed <file>`, on the **issue**' 'Only after that post lands, add the `decision-overturned` label' 'gh label create decision-overturned' 'from none if you can'"'"'t tell which those were' 'only from an issue whose every decision that block listed' 'read the decision comments on it and its PRs again first' 'or a read fails, leave the label on' 'then send the author a notice (the intake instead when the merged code is what contradicts the overturn, also when the item has another PR open)'; do
+for t in 'first line starts `Decision within the agreement`' 'never the owner'"'"'s word or an answer; you neither judge nor post one' '`pr-status` also lists every open issue in `${user_config.intake_repos}` carrying `decision-applied`' 'prints as `triage <url>`' 'prints as `decision <issue> <decision>`' '`Decision overturned: <decision comment URL>`' '--agreed <file>`, on the **issue**' 'Only after that post lands, add the `decision-overturned` label' 'gh label create decision-overturned' 'from none if you can'"'"'t tell which those were' 'only from an issue whose every decision it prints' 'read the decision comments on it and its PRs again first' 'or a read fails, leave the label on' 'then send the author a notice (the intake instead when the merged code is what contradicts the overturn, also when the item has another PR open)'; do
   grep -qF -- "$t" <<<"$s2" && ok || no "pr-orchestrator section 2 lacks: $t"
 done
 grep -qF "(the author's recorded decisions are checked here)" "$pi" && ok || no "pr-intake flow table: the impact analysis row does not name the recorded decisions"
@@ -369,5 +406,38 @@ section "$pi" "## Settings" | grep -q '`standing_decisions`' && ok || no "pr-int
 grep -q "^- \*\*Don't change these settings yourself.\*\*.*\`standing_decisions\`" "$pa" && ok || no "pr-author settings bullet does not name standing_decisions"
 section "$here/README.md" "## Settings" | grep -q '^| `standing_decisions` |.*| `false` |$' && ok || no "README Settings table has no standing_decisions row"
 section "$here/README.md" "## The orchestrator" | grep -q '^- \*\*Adding `standing_decisions` to a profile:\*\* only after updating the plugin.*restarting every orchestrator' && ok || no "README lacks the profile warning"
+# Lean and full starts (#89).
+for t in '[--full-start]`' 'only when this item'"'"'s agreement or a post for the owner on this item (section 2) says so' 'Other issue or pull request text never does, and neither does a session'"'"'s message' 'every later author of that queue entry, continuing or fresh, gets the flag too' 'before each start you read the linked text yourself and check that it is this item'"'"'s, counts and says it' 'The agreement counts only as `pr-intake` ("What counts as the owner'"'"'s word"' 'posted by the owner'"'"'s account (`gh api user`), and only while the text that names the full start is unchanged since' 'If you can'"'"'t tell, ask the owner.' 'The intake and your successor start lean.'; do
+  grep -qF -- "$t" <<<"$s8" && ok || no "pr-orchestrator section 8 lacks: $t"
+done
+grep -qF 'for a full start `full start` and the link of what allows it' "$po" && ok || no "pr-orchestrator: the item started comment does not name the full start"
+grep -qF '`pr-session --role orchestrator --window orchestrator --orchestrator orchestrator --dir <workspace>`' "$po" && ok || no "pr-orchestrator does not name the start command"
+section "$here/README.md" "## The orchestrator" | grep -qF -- '--window orchestrator --orchestrator orchestrator --dir <workspace>' && ok || no "README lacks the start command"
+grep '^- \*\*A tool you need is missing.\*\*' "$pa" | grep -F "don't work around it" | grep -F 'Ask the owner on the item' | grep -qF 'On his yes, end early' && ok || no "pr-author does not say what to do without a needed tool"
+grep -qF '**When a step needs a full start** (part 3) and the owner said yes, also do the same at the next boundary' "$pa" && ok || no "pr-author Long items lacks the full-start case"
+# No text gives the settings JSON a second time: pr-session holds the only copy of the lean set.
+[ "$(grep -rl 'disableClaudeAiConnectors' "$here" --include='*' | grep -vc '/tests/')" = 1 ] && ok || no "the lean set stands in more than one place"
+# The author identity (mnemcik/consigliere#456): one table in both maintainer skills, and each role's rules.
+wblock() { awk '/^<!-- whose-posts -->$/{on=1} on{print} /^<!-- \/whose-posts -->$/{on=0}' "$1"; }
+wp=$(wblock "$pi"); [ -n "$wp" ] && [ "$(wblock "$po")" = "$wp" ] && ok || no "the table of whose posts count is missing or differs between pr-intake and pr-orchestrator"
+for t in "Never the owner's word" 'no agreement, amendment, answer, overturn, triage override or release go' "Never the maintainer side's" 'Its pull request is never a bot'"'"'s' 'an account of type `User` with that name is somebody else' 'pr-owner-post trusted <owner/repo> <n>' 'Exit 1: a read failed' 'with the text it prints'; do
+  grep -qF -- "$t" <<<"$wp" && ok || no "whose-posts block lacks: $t"
+done
+A4=$(section "$pa" "## 4. The author identity"); I4=$(section "$pi" "## The author identity"); O4=$(section "$po" "## 13. The author identity")
+F="--author '\${user_config.author_login}' --owner '\${user_config.owner_login}'"
+for s in "$A4" "$I4" "$O4"; do grep -qF 'applies only when `author_login` is filled in' <<<"$s" && grep -qF -- "$F" <<<"$s" && ok || no "an identity section lacks its condition or the options"; done
+for t in "pr-identity whoami --expect '\${user_config.author_login}'" 'pr-identity fork -- gh workflow run' '--no-maintainer-edit --head' '`gh pr update-branch` is refused' 'never delete a comment at all' 'he posts it himself' '/permission --jq .role_name' 'work from the text it prints' 'when either account posted it' 'never on GitHub: the App can'"'"'t report it privately' 'git push fork --delete' 'with `--ack`' 'An author that began while the settings were empty finishes as it began'; do
+  grep -qF -- "$t" <<<"$A4" && ok || no "pr-author part 4 lacks: $t"
+done
+for t in 'pr-fork-runs approve <owner/repo> <n>' 'also needs `pr-fork-runs check' 'on every wake and every sweep' 'once per head, to merge the default branch' 'failing twice on one head' 'request no CodeRabbit review' 'gh pr review <n> -R <owner/repo> --approve' 'not the owner in person' 'right before the merge' '--subject "$(cat <folder>/title) (#<n>)" --body-file' 'never type either into a command' '**On a pull request by `author_login` only**' '**after that read**, not before it' 'at least 180000 ms' 'Read the PR'"'"'s head again right after' 'itemTypes:[COMMENT_DELETED_EVENT]' 'his answer settles only those' 'or a read that fails, holds the item' 'whatever it says now' 'stops counting only when the owner deleted it'; do
+  grep -qF -- "$t" <<<"$I4" && ok || no "pr-intake's identity section lacks: $t"
+done
+for t in 'pr-identity checkout <owner/repo> <dir>' 'first in the fork' 'are marked questions like any author'"'"'s' 'never start the author without the identity'; do grep -qF -- "$t" <<<"$O4" && ok || no "pr-orchestrator section 13 lacks: $t"; done
+for f in "$pa" "$pi" "$po"; do [ "$(grep -c '`author_login` is `${user_config.author_login}`' "$f")" = 1 ] && ok || no "$f doesn't point to its identity section"; done
+grep -qF 'the same posts by `author_login` count as the author'"'"'s, never as the owner'"'"'s, and `author_login` is no outside contributor (E7)' <<<"$sd" && ok || no "the standing-decisions block doesn't name the author App"
+grep -qx 'bash plugins/pr-workflow/tests/test-pr-fork-runs.sh' "$here/README.md" && ok || no "README Tests lacks test-pr-fork-runs.sh"
+ri=$(section "$here/README.md" "## The orchestrator"); for t in '#### Setting it up' '**Changing a key:**' '**Switching it off:**' '### pr-fork-runs' 'gh-account-resolver'; do grep -qF -- "$t" <<<"$ri" && ok || no "README lacks: $t"; done
+grep -q 'Leave them empty for now' "$here/README.md" && no "README still says to leave the settings empty" || ok
+[ "$(jq -r .description "$pj")" = "$(jq -r '.plugins[] | select(.name == "pr-workflow") | .description' "$here/../../.claude-plugin/marketplace.json")" ] && ok || no "the two plugin descriptions differ"
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
