@@ -271,7 +271,7 @@ ok "a refused rearm makes no watch" '[ -z "$(newest a-other)" ]'
 unset TMUX
 
 # tree NAMES…: processes, each the child of the one before it, under these names; sets T to their pids, first to last.
-for b in claude zsh 2.1.358 cc-next; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
+for b in claude zsh tcsh Python python3.11 node 2.1.358 cc-next; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
 # up N: waits, for up to 10 s, until N of them run.
 up() { local i=0; until [ "$(wc -l < "$T_OUT")" -ge "$1" ] || [ "$i" -ge 100 ]; do sleep 0.1; i=$((i + 1)); done; }
 tree() {
@@ -295,6 +295,9 @@ tree claude zsh claude; ok "below another Claude Code process that is the pane's
 tree claude claude; ok "its direct child: never" '! closes %56 "${T[0]}" "${T[1]}" author'
 tree 2.1.358 zsh claude; ok "a Claude Code binary started by its versioned path: never" '! closes %59 "${T[0]}" "${T[2]}" author'
 tree zsh claude zsh claude; ok "another Claude Code process in between: never" '! closes %57 "${T[0]}" "${T[3]}" author'
+n=70
+for b in tcsh Python python3.11; do tree "$b" claude; ok "below $b: closes" 'closes "%$n" "${T[0]}" "${T[1]}" author'; n=$((n + 1)); done
+tree node claude; ok "below node, which can be a Claude Code: never" '! closes %69 "${T[0]}" "${T[1]}" author'
 # cc-next: a name nobody knows. It could be a Claude Code, so nothing below it closes the pane.
 tree cc-next claude; ok "the direct child of a process with an unknown name: never" '! closes %61 "${T[0]}" "${T[1]}" author'
 tree cc-next zsh claude; ok "further below it: never" '! closes %62 "${T[0]}" "${T[2]}" author'

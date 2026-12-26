@@ -101,7 +101,10 @@ kind() {
   [ -n "$kname" ] || return 2
   { IFS= read -r -d '' a < "/proc/$1/cmdline"; } 2>/dev/null
   a=${a:-$kname}; a=${a##*/}
-  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python|python[0-9]*|perl|perl[0-9]*|ruby|ruby[0-9]*) return 1 ;; esac
+  case "${a#-}" in
+    sh|bash|zsh|dash|ash|ksh|ksh93|mksh|csh|tcsh|fish|nu|elvish|pwsh) return 1 ;;
+    [Pp]ython|[Pp]ython[0-9]*|perl|perl[0-9]*|ruby|ruby[0-9]*) return 1 ;;  # not node or bun: they can be Claude Code
+  esac
   claude_name "$kname" || return 2
 }
 claude_name() { case "$1" in claude|[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }

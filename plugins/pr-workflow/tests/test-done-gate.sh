@@ -299,6 +299,15 @@ if [ "$(uname)" = Linux ]; then
   rm -rf "$root"
 fi
 
+# The window's own process is a shell that waits for the author, as tcsh does, and the start's own watch works.
+ln -sf "$(command -v bash)" "$bin/bin/tcsh"; rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
+GATE="$gate" PATH="$bin/tbin:$PATH" TMUX=fake TMUX_PANE=%5 "$bin/bin/tcsh" -c 'export PANE_PID=$$; bash "$PC" start "$(bash "$PC" create --pane %5 --pid $$ --role author --name a-1)"; sleep 0.5
+  "$2" -c "\"\$BASH\" \"\$GATE\" <<< \"\$1\" >/dev/null; for i in 1 2 3 4 5 6; do [ -e \"\$TLOG.killed\" ] && break; sleep 0.5; done" x "$1"; :' x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/claude"
+ok "[117] an author below tcsh: its window closes" 'closed && [ "$(nw)" = 1 ]'
+rm -rf "$root"
+# Both scripts decide it the same way.
+fns() { sed -n '/^kind() {/,/^claude_name()/p' "$1"; }
+ok "[117] the gate and pr-pane-close have the same kind()" '[ -n "$(fns "$gate")" ] && [ "$(fns "$gate")" = "$(fns "$pc")" ]'
 # The parent's name can't be read: its watch isn't used. (With it, that watch closes the pane.)
 mkdir -p "$tmp/noname"; printf '#!/bin/bash\n[ "$*" != "-o comm= -p ${NONAME:-}" ] || exit 1\nexec %s "$@"\n' "$(type -P ps)" > "$tmp/noname/ps"; chmod +x "$tmp/noname/ps"
 for x in named unnamed; do
