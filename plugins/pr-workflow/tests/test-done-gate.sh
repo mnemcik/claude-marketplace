@@ -224,6 +224,14 @@ ok "[117] a working watch: closes, no second one" 'closed && [ "$(nw)" = 1 ]'
 rm -rf "$root"; life "$(stop "$I1" "$A" "DONE a-1")" 'mk a-1 >/dev/null; mk a-1 $PPID >/dev/null'
 ok "[117] two old watches, on the process and on its parent: both superseded" 'closed && [ "$(ls "$root"/w.*/superseded | wc -l | tr -d " ")" = 2 ]'
 
+# claude is a wrapper script that runs the real one without exec, in a window it is the first process of.
+printf '#!/bin/bash\nexport PANE_PID=$$\n"%s" "$@"\n:\n' "$bin/bin/claude" > "$tmp/claude"; chmod +x "$tmp/claude"
+for old in 'o=$(bash "$PC" create --pane %5 --pid $PANE_PID --role author --name a-1); bash "$PC" start "$o"; sleep 0.5' :; do
+  rm -rf "$root"; rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
+  GATE="$gate" PATH="$bin/tbin:$PATH" TMUX=fake TMUX_PANE=%5 "$tmp/claude" -c "$old"'; "$BASH" "$GATE" <<< "$1" >/dev/null
+    for i in 1 2 3 4 5 6; do [ -e "$TLOG.killed" ] && break; sleep 0.5; done' x "$(stop "$I1" "$A" "DONE a-1")"
+  ok "[117] claude is a wrapper script (${old:0:1}): closes, with one watch" 'closed && [ "$(nw)" = 1 ]'
+done
 }
 t_refused() {
 # Refused: stays open, one notice for the orchestrator of the recorded profile; then it passes.
@@ -254,8 +262,9 @@ PANE_PID=1 life "$(stop "$I1" "$A" "DONE a-1")"; none "a pane that runs somethin
 cat > "$tmp/nested.sh" <<'EOF'
 "$BASH" "$GATE" <<< "$1" > "$OUT"; echo "ran $?" >> "$TLOG"; sleep 2
 EOF
-ln -sf "$(command -v bash)" "$bin/bin/2.1.358"
-for inner in claude 2.1.358; do
+# cc-next: a name nobody knows, so the gate finds only the outer one.
+for inner in 2.1.358 cc-next; do ln -sf "$(command -v bash)" "$bin/bin/$inner"; done
+for inner in claude 2.1.358 cc-next; do
 rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
 GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
   'export PANE_PID=$$; bash -c "\"\$1\" \"\$2\" \"\$3\"; :" y "$2" "$3" "$1"; :' \
@@ -289,6 +298,7 @@ rec "$I4" a-4.abcdef; mv "$prompts/a-4.abcdef/session" "$tmp/lf"; ln -s "$tmp/lf
 rec "$I4" a-4.abcdef; if chown 12345 "$prompts/a-4.abcdef" 2>/dev/null; then bad "another user's folder" "$I4"; else echo "skip: another user's start folder (needs root)"; fi
 rec "$I4" a-4.abcdef; if chown 12345 "$prompts/a-4.abcdef/session" 2>/dev/null; then bad "another user's file" "$I4"; else echo "skip: another user's session file (needs root)"; fi
 rm -rf "$prompts"/a-4.*
+rec "$I4" a-4.abcdef; { head -c 3000 /dev/zero | tr '\0' x; printf '\nid=%s\nprofile=\n' "$I4"; } > "$prompts/a-4.abcdef/session"; bad "an ID far down in a long file" "$I4"
 rec s4 a-4.abcdef; bad "an ID that isn't a UUID" s4
 if [ "$(id -u)" != 0 ]; then rec "$I4" a-4.abcdef; chmod 000 "$prompts/a-4.abcdef/session"; bad "a file that can't be read" "$I4"; fi
 rec "$I4" a-4.abcdef; mv "$prompts" "$tmp/pr2"; ln -s "$tmp/pr2" "$prompts"; life "$(stop "$I4" "$A" "DONE a-4")"; none "a linked prompts folder"

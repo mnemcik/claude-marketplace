@@ -293,6 +293,11 @@ tree claude mid claude; ok "below another Claude Code process that is the pane's
 tree claude claude; ok "its direct child: never" '! closes %56 "${T[0]}" "${T[1]}" author'
 tree 2.1.358 mid claude; ok "a Claude Code binary started by its versioned path: never" '! closes %59 "${T[0]}" "${T[2]}" author'
 tree mid claude mid claude; ok "another Claude Code process in between: never" '! closes %57 "${T[0]}" "${T[3]}" author'
+# A wrapper script called claude that runs the real one without exec. (On Linux the process has the script's name.)
+mkdir -p "$tmp/wrap"; printf '#!/bin/bash\necho $$ >> "$T_OUT"\n"%s" -c '"'"'echo $$ >> "$T_OUT"; sleep 60; :'"'"'\n:\n' "$tmp/bin/claude" > "$tmp/wrap/claude"; chmod +x "$tmp/wrap/claude"
+T_OUT="$tmp/tree.wrap"; : > "$T_OUT"; "$tmp/wrap/claude" >/dev/null 2>&1 & disown $!
+while [ "$(wc -l < "$T_OUT")" -lt 2 ]; do sleep 0.1; done; T=($(cat "$T_OUT")); pids+=("${T[@]}")
+ok "below a wrapper script called claude: closes" 'closes %60 "${T[0]}" "${T[1]}" author'
 tree mid mid claude; tp=${T[2]}; proc; ok "not below the pane's process: never" '! closes %58 "$P" "$tp" author'
 echo "pr-pane-close: $pass passed, $fail failed"
 [ "$fail" = 0 ]

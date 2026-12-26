@@ -91,27 +91,38 @@ tmo() {
   return $rc
 }
 
-# is_claude NAME: a Claude Code process's name, as in bin/pr-pane-close: claude, or a version, the file name of the
-# native install's binary.
-is_claude() { case "${1##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
-# This session's Claude Code process: the first ancestor with such a name.
+# As in bin/pr-pane-close. is_claude PID: 0: a Claude Code process, 1: not one, 2: no name to read. Its name is claude, or a version, the file
+# name of the native install's binary. A script of that name that an interpreter runs is a wrapper, not Claude Code.
+is_claude() {
+  local n a
+  n=$(ps -o comm= -p "$1" 2>/dev/null) && [ -n "$n" ] || return 2
+  case "${n##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
+  a=$(ps -o args= -p "$1" 2>/dev/null); a=${a%% *}; a=${a##*/}
+  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python*|perl*|ruby*) return 1 ;; esac
+  return 0
+}
+# claude_pid: this session's Claude Code process, the first such ancestor, and 1 when only shells stand between it and
+# this hook, as when Claude Code runs it. Else 0: the process next to the hook may be a Claude Code with a name
+# is_claude doesn't know, and the one found another session's.
 claude_pid() {
-  local p=$$ i=0 l c
+  local p=$$ i=0 c own=1
   while [ "$i" -lt 12 ]; do
-    l=$(ps -o ppid=,comm= -p "$p" 2>/dev/null) || return 1
-    [ -n "$l" ] || return 1
-    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//')
-    if is_claude "$c" && [ "$p" != $$ ]; then echo "$p"; return 0; fi
-    p=$(printf '%s' "$l" | awk '{print $1}')
+    if [ "$p" != $$ ]; then
+      is_claude "$p" && { echo "$p $own"; return 0; }
+      c=$(ps -o comm= -p "$p" 2>/dev/null); c=${c##*/}
+      case "${c#-}" in sh|bash|zsh|dash|ksh|ash|fish) ;; *) own=0 ;; esac
+    fi
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
     case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
     i=$((i + 1))
   done
   return 1
 }
-cpid=$(claude_pid) || cpid=""
-cparent=""; [ -n "$cpid" ] && cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
-# A Claude Code process that started this author: its watch isn't this session's (#117).
-if [ -n "$cparent" ] && [ "$role" = author ] && is_claude "$(ps -o comm= -p "$cparent" 2>/dev/null)"; then cparent=""; fi
+cpid="" own=0 cparent=""
+c=$(claude_pid) && { cpid=${c% *}; own=${c#* }; }
+[ -z "$cpid" ] || cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
+# A Claude Code process that started this author: its watch isn't this session's (#117). Nor when nobody can tell.
+if [ -n "$cparent" ] && [ "$role" = author ]; then is_claude "$cparent"; [ $? = 1 ] || cparent=""; fi
 
 start="" scwd=""
 if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi
@@ -188,6 +199,8 @@ root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
 find_watches() {
   local d wpid
   watches=()
+  # An author's window closes by itself, so only when the process found is surely this session's own.
+  [ "$role" != author ] || [ "$own" = 1 ] || return 0
   { [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; } || return 0
   for d in "$root"/w.*; do
     [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/target" || continue
@@ -204,15 +217,17 @@ find_watches
 # start_record: the start folder that holds this session's ID, into sname (its window) and sprofile. Exactly one
 # has to; a folder with a value that isn't valid doesn't count. Values are only compared and passed on.
 start_record() {
-  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i pr hits=0
+  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i k pr hits=0
   printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
   [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
   for d in "$p"/*; do
     # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
     [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && regular "$d/session" && [ -O "$d/session" ] || continue
-    i="" pr="-"
-    while IFS= read -r l; do
+    i="" pr="-" k=0
+    # Two short lines; of a longer file only the beginning is read.
+    while [ "$k" -lt 4 ] && IFS= read -r -n 200 l; do
       case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
+      k=$((k + 1))
     done 2>/dev/null < "$d/session"
     [ "$i" = "$session" ] || continue
     n=${d##*/}; n=${n%.??????}
@@ -241,7 +256,7 @@ rearm() {
     ${old[@]+"${old[@]}"} </dev/null >/dev/null 2>&1
   find_watches
 }
-if [ "$event" = Stop ] && [ "$role" = author ] && [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ]; then rearm; fi
+if [ "$event" = Stop ] && [ "$role" = author ] && [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ "$own" = 1 ]; then rearm; fi
 
 list=$(printf -- '- %s\n' ${items[@]+"${items[@]}"})
 if [ ${#items[@]} -eq 0 ]; then
