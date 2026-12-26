@@ -22,7 +22,8 @@ As in [#65's spec](../gh-65-orchestrator-session-end/spec.md), and:
 - **Start folder:** the folder `pr-session` makes for each start, `<state>/sessions/prompts/<window>.XXXXXX/`, with
   `<state>` = `${XDG_STATE_HOME:-~/.local/state}/pr-workflow`.
 - **The gate:** `hooks/done-gate.sh`.
-- **Working watch:** an open watch without a `notice` whose watcher runs.
+- **Working watch:** an open watch without a `notice` whose watcher runs, or one made less than 2 minutes ago. The second part
+  covers a start that is still going on: `pr-session` makes the watch first and starts its watcher about 20 seconds later.
 
 ## R1: `pr-session` records the session ID
 
@@ -40,12 +41,12 @@ The record is written for all three roles, because step 2 lists them all. In thi
 
 On a `Stop` whose last line is a `DONE` line, in an author session, after the checklist has run:
 
-1. The gate looks for the session's open watches as today (this pane, this process). If one of them works, nothing changes.
+1. The gate looks for the session's open watches as today (this pane, this process) and asks `pr-pane-close works` about each.
+   If one works, or it can't be told, nothing changes.
 2. Otherwise it looks for the start folder of this session: exactly one folder directly under `<state>/sessions/prompts` whose
    `session` file has this session's ID. With none, or more than one, it goes on as today.
-3. It creates a watch: this pane; the process of the old open watch if there is one, else this Claude Code process; the
-   window name from the start folder's name; role `author`; the profile from the `session` file. Then it runs `supersede` and
-   `start` for it. If `start` fails, the watch is discarded.
+3. It calls `pr-pane-close rearm` (R3) with this pane, this Claude Code process, the window name from the start folder's name,
+   the profile from the `session` file, and the old open watches it found.
 4. From there on the new watch is treated like one that was there from the start: a passed `DONE` that carries its name
    writes `done`, and the watcher closes the window; a refused one writes `done-unverified`, and after 15 minutes the
    orchestrator of that profile is told.
@@ -56,20 +57,31 @@ A `DONE` with another name closes nothing, as today. The gate's `SendMessage` pa
 folder and for the file. The ID has to be a UUID, the name has to match `[A-Za-z0-9._-]+`, and the profile has to be
 empty or match `[A-Za-z0-9][A-Za-z0-9_]{0,31}`. A folder that fails this doesn't count. Nothing in a start folder is executed.
 
-**On any error** the gate goes on without a watch, as today. A failure here never blocks a `DONE` and never lets one pass.
+**On any error** the gate goes on with the watches it found, as today. A failure here never blocks a `DONE` and never lets one
+pass. Steps 1 to 3 together get 10 seconds, so that a hanging `tmux` or `ps` can't keep the gate from giving its answer.
 
 ## R3: `pr-pane-close`
 
-1. **New: `pr-pane-close works ID`** exits 0 for a working watch, else 1. The watcher runs when a process of the user has
-   `pr-pane-close watch <ID>` in its command line (`ps`). This also holds for watches made by an older version.
-2. **A process counts as running in its pane** when the pane's own process is that process or one of its ancestors, at most
-   12 levels up. Today only the process and its parent count. A script that resumes the session puts one more process between
-   them, and the watcher would report the window as gone at once.
+1. **New: `works ID`** exits 0 for a working watch, 1 for one that doesn't work, and 2 when it can't tell (a bad ID, a `target`
+   that can't be read, `ps` failed). The watcher runs when a process has `pr-pane-close watch <ID>` in its command line. The full
+   command line is read (`ps -ww`), and the search doesn't find itself. This also holds for watches made by an older version.
+2. **New: `rearm --pane P --pid N --name W [--profile X] [OLD…]`** makes an author watch in place of the watches `OLD…`:
+   - it refuses unless the process runs in that pane (3);
+   - it creates the watch and starts its watcher; if the start fails, it discards the new watch, and the old ones stay as they are;
+   - only then it marks each `OLD` superseded by the new one, and prints the new ID.
+
+   If it is cut off in the middle, a watch without a watcher can be left. It closes nothing, and the next `DONE` replaces it.
+3. **When a process runs in a pane, for an author's watch:** the pane's own process is that process or one of its ancestors,
+   at most 12 levels up, and no other Claude Code process stands between them or is the pane's own. Today only the process
+   itself and its parent count. A script that resumes the session puts one more process between them, and the watcher would
+   report the window as gone at once. The second half of the rule keeps a Claude Code process that another session started from
+   its own pane from closing that pane. For an orchestrator's watch, today's rule stays.
 
 ## R4: text
 
 - **README:** "Ending a session" and "pr-pane-close" say that an author's lost watch is made again at its `DONE`, and that an
-  orchestrator's isn't. The list of start-folder files and the new subcommand are named.
+  orchestrator's isn't. The start folder's new file, the two new subcommands and the new test are named. The scripts' own usage
+  texts say the same.
 - **`pr-orchestrator` section 8, "Closing ended sessions":** an author's window closes after its `DONE` also when it was
   resumed after a restart. The orchestrator still closes no author window.
 - `CHANGELOG.md`, `plugin.json`, `marketplace.json`: the version.
@@ -93,11 +105,15 @@ The numbers in brackets are the criteria of the [analysis](analysis.md#acceptanc
    line, THEN no watch is made and no window closes because of this change. The same holds for an author started by hand under
    the name of a recorded one.
 8. (7) WHEN an old watch names a pane or a process number that something else uses now, THEN nothing closes that.
-9. WHEN the start folders can't be read, a value in one is not valid, two hold the same ID, or `tmux` or `ps` fails, THEN the
-   gate decides about the `DONE` as before and makes no watch.
+9. WHEN the start folders can't be read, a value in one is not valid, two hold the same ID, or `tmux` or `ps` fails or hangs, THEN
+   the gate answers the `DONE` as before, no working watch is replaced, and a notice of the old watch still reaches the
+   orchestrator.
 10. WHEN another window is open on the same tmux server, THEN it stays open in every case above.
-11. (8) The README and the orchestrator's rule say what now happens.
-12. The existing tests pass. Only setup lines may change, and the pull request lists them.
+11. WHEN a Claude Code process with a recorded author's ID was started from inside another session's pane and its `DONE` passes,
+    THEN that pane stays open and no watch is made.
+12. WHEN a `DONE` comes while `pr-session` still watches the new window's screen, THEN that start's own watch stays in charge.
+13. (8) The README and the orchestrator's rule say what now happens.
+14. The existing tests pass. Only setup lines may change, and the pull request lists them.
 
 ## Known limits
 
@@ -110,7 +126,8 @@ The numbers in brackets are the criteria of the [analysis](analysis.md#acceptanc
   settings back.
 - **Outside tmux** there is no window to close.
 - **A session can write the state folder,** as the README already says. A made-up start folder can at most make a session's
-  own pane close, and only after its `DONE` passed.
+  own pane close, and only after its `DONE` passed. One that repeats another author's ID keeps that author's lost watch from
+  being replaced; its window then stays open, as today.
 
 ## Not in this step
 

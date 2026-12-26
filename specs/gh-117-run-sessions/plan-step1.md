@@ -2,13 +2,16 @@
 
 One pull request. Each slice builds and passes its tests before the next.
 
-1. **`bin/pr-pane-close`** (R3) with `tests/test-pr-pane-close.sh`: `works` for an open watch with a running watcher, one whose
-   watcher died, one with a notice, an acked one and a bad ID; a process one, two and three levels below the pane's own, and
-   one that isn't below it.
+1. **`bin/pr-pane-close`** (R3) with `tests/test-pr-pane-close.sh`:
+   - `works`: a running watcher, a dead one, a notice, a watch just made, an acked one, a bad ID, a failing `ps`;
+   - `rearm`: the old watches superseded only after the start; a failing start leaves the old notice readable;
+   - a process one, two and three levels below the pane's own; one that isn't below it; one below another Claude Code process;
+     an orchestrator's watch with today's rule.
 2. **`bin/pr-session`** (R1) with `tests/test-pr-session.sh`: the ID in the arguments equals the one in the file, for each role;
    two starts get different IDs; the profile; no file and no `--session-id` in manual mode; no file after exit 6 or a failed
    `new-window`; an author with the identity on.
-3. **`hooks/done-gate.sh`** (R2) with `tests/test-done-gate.sh`: criteria 3 to 9, each case also run once without the change to
+3. **`hooks/done-gate.sh`** (R2) with `tests/test-done-gate.sh`: criteria 3 to 9, 11 and 12, with a `tmux` and a `ps` that
+   hang; each case that changes behaviour also run once without the change to
    show that the test fails there.
 4. **A test with real tmux** on a throwaway server (`tmux -L <temp name>`), `tests/test-pane-rearm.sh`, for criteria 2, 5, 8 and
    10: start, end the server, resume with a stand-in for Claude Code, `DONE`, the window closes, its neighbour stays. Without
