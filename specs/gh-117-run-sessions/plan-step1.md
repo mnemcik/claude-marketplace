@@ -9,8 +9,8 @@ One pull request. Each slice builds and passes its tests before the next.
    - a process one, two and three levels below the pane's own; one that isn't below it; one below another Claude Code process;
      an orchestrator's watch with today's rule.
 2. **`bin/pr-session`** (R1) with `tests/test-pr-session.sh`: the ID in the arguments equals the one in the file, for each role;
-   two starts get different IDs; the profile; no file and no `--session-id` in manual mode; no file while the
-   screen is watched, after exit 6 or after a failed `new-window`; an author with the identity on.
+   two starts get different IDs; the profile; no file and no `--session-id` in manual mode; the file
+   also when the watcher's start failed; no file while the screen is watched, after exit 6 or after a failed `new-window`; an author with the identity on.
 3. **`hooks/done-gate.sh`** (R2) with `tests/test-done-gate.sh`: criteria 3 to 9, 11 and 12, with a `tmux` that hangs
    (at `display` and at `run-shell`, with and without `timeout` installed), a `ps` that fails, and a `rearm` cut off at both points. Each case that changes behaviour is also run once without the
    change, to show that the test fails there.

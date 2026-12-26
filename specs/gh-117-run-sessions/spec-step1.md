@@ -28,11 +28,12 @@ As in [#65's spec](../gh-65-orchestrator-session-end/spec.md), and:
 
 1. In full mode every role's session starts with `--session-id <uuid>`, a random version 4 UUID in lower case that
    `pr-session` makes from `/dev/urandom`. If it can't make one, the start is refused before any window opens.
-2. Once the start counts as done (exit 0, or 5 at a trust prompt) and the watcher, where there is one, was started,
-   `pr-session` writes the file `session` into the start folder, through a temp file, with two lines: `id=<uuid>` and
+2. Once the start counts as done (exit 0, or 5 at a trust prompt) and `pr-session` has tried to start the watcher, whether or
+   not that worked, it writes the file `session` into the start folder, through a temp file, with two lines: `id=<uuid>` and
    `profile=<name>` (empty without a profile). A failed or interrupted start leaves no such file. So the gate never steps in
    while a start is still going on, and nothing else about the start changes.
-3. If the file can't be written, the start still counts, and a line on stderr says that a lost watch can't be replaced.
+3. If the file can't be written, the start still counts, and a line on stderr says that a lost watch can't be replaced. The two
+   lines that an author's watch or watcher couldn't be started now say that the `DONE` check tries again.
 4. Manual mode and `--print` stay as they are: no `--session-id`, no file.
 
 The record is written for all three roles, because step 2 lists them all. In this step only an author's is read.
@@ -41,10 +42,11 @@ The record is written for all three roles, because step 2 lists them all. In thi
 
 On a `Stop` whose last line is a `DONE` line, in an author session, after the checklist has run:
 
-1. The gate looks for the session's open watches as today (this pane, this process) and asks `pr-pane-close works` about each.
-   If one works, or it can't be told, nothing changes.
-2. Otherwise it looks for the start folder of this session: exactly one folder directly under `<state>/sessions/prompts` whose
+1. It looks for the start folder of this session: exactly one folder directly under `<state>/sessions/prompts` whose
    `session` file has this session's ID. With none, or more than one, it goes on as today.
+2. It looks for the session's open watches as today (this pane, this process) and asks `pr-pane-close works` about each. If
+   one works, or it can't be told, nothing changes. The order of 1 and 2 matters: the file is written after the watcher's
+   start, so once the folder is found, "doesn't work" can't mean "not started yet".
 3. It calls `pr-pane-close rearm` (R3) with this pane, this Claude Code process, the window name from the start folder's name,
    the profile from the `session` file, and the old open watches it found.
 4. Then it looks for its open watches again, whatever `rearm` answered, and treats each one as if it had been there from the
@@ -123,6 +125,8 @@ The numbers in brackets are the criteria of the [analysis](analysis.md#acceptanc
 - **Only sessions started after the update** have a recorded ID. Older ones behave as today, so update between runs.
 - **`/clear`, `/branch` and a resume with `--fork-session`** give a session a new ID. A watch that works still closes the
   window. A lost one isn't replaced, so the owner closes the window.
+- **A `pr-session` that is interrupted** while it watches the new window's screen leaves no recorded ID and no watch, though
+  the author may go on running. The owner closes that window, as today.
 - **`--state-dir`:** the gate reads only the default state folder. A session started with another one behaves as today.
 - **With a profile**, a plain resume loses the profile's settings, its end check among them. The `DONE` is then refused, unless
   the user settings hold a check that passes; the orchestrator is told, and the owner closes the window. Step 2 brings the
