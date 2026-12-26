@@ -259,7 +259,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.28.0 — 2026-12-26 — no wait for GitHub's macOS jobs that the intake tested itself
 
-- **Added:** `pr-fork-runs check --tested-here LABEL`, for example with `macos-latest`: it doesn't wait for the jobs on that runner label, because you ran their tests yourself on that head, and it names each one. It still waits for every other job, and for every required check. Without the option nothing changes. ([#134](https://github.com/mnemcik/claude-marketplace/issues/134))
+- **Added:** `pr-fork-runs check --tested-here LABEL`, for example with `macos-latest`: it doesn't wait for the jobs on that runner label, because you ran their tests yourself on that head, and it names each one. It still waits for every other job, and for every required check of GitHub Actions. Without the option nothing changes. ([#134](https://github.com/mnemcik/claude-marketplace/issues/134))
 - **Changed:** `pr-intake` uses it on the author App's pull requests, only where you have said for that repo that a run on your machine counts. Before, such a pull request waited for GitHub's macOS runner even when its tests had passed on your machine.
 
 ### 0.27.0 — 2026-12-26 — a resumed author's window closes again

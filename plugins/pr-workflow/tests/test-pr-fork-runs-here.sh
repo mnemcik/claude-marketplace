@@ -85,6 +85,9 @@ reset; run_ 3 30 completed action_required; c; t "a run waits for an approval" 2
 reset; edit jobs.1 '.jobs[2].status = "completed"'; c; t "still going without an unfinished job" 2 "lists no unfinished job"
 reset; pr pr.2 '.head.sha = "ffffff1234567890abcdef1234567890abcdef12"'; c; t "the head moved" 2 "moved from abcdef1 to ffffff1"
 reset; pr pr '.mergeable = false'; c; t "a conflict" 3 "has a conflict with its base"
+reset; pr pr '.mergeable = null'; c; t "a conflict not worked out yet" 2 "still working out"
+for m in null true; do reset; pr pr ".mergeable = $m"; pr pr.2 '.mergeable = false'; c; t "a conflict that shows meanwhile (from $m)" 3 "has a conflict with its base"; done
+reset; pr pr '.mergeable = null'; pr pr.2; c; t "no conflict, worked out meanwhile" 0 "$mac"
 reset; pr pr '.user.login = "someone"'; c; t "somebody else's" 1 "the author App didn't open it"
 # A6
 for f in branch rules jobs.1 jobs.2; do for how in gone empty odd; do reset; case $how in gone) rm "$FIX/$f" ;; empty) : > "$FIX/$f" ;; odd) echo '{"message":"odd"}' > "$FIX/$f" ;; esac; c; t "$f is $how" 1 "pr-fork-runs: "; done; done

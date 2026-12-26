@@ -22,7 +22,8 @@
 # label, there is one, and none is a required check. And every required check that comes from GitHub Actions needs a
 # finished job in the newest run of its workflow: a job that waits for others isn't listed before they end. Required are
 # the checks of the base branch's protection and rulesets; one bound to another App, such as the gate, is left out here.
-# Limit: a job that isn't required and starts only after one with that label isn't listed yet, so it isn't named.
+# Limits: a job that isn't required and starts only after others isn't listed before they end, so it is neither waited for
+# nor named until then. And a job of the same name in another workflow can stand in for a required one not listed yet.
 #
 # While a pull request has a conflict with its base GitHub starts no run: with none on the head, both say so (exit 3).
 #
@@ -217,7 +218,6 @@ if [ "$cmd" = check ]; then
   read_pr; read_runs; why=""
   if [ -n "$label" ] && some 'any(.[]; .open)' && ! some 'any(.[]; .waits)'; then
     covered || { echo "not done: $repo#$num @ $head"; printf '%s\n' "$why"; exit 2; }
-    [ "$conflict" != true ] || { echo "not done: $repo#$num @ $head has a conflict with its base"; exit 3; }
   elif some 'any(.[]; .waits or .open)'; then
     echo "not done: $repo#$num @ $head"
     printf '%s' "$runs" | jq -r '.[] | select(.waits or .open) | "  - run \(.id) (\(.name)) \(if .waits then "waits for an approval" else "is still going" end)"'
@@ -232,7 +232,13 @@ if [ "$cmd" = check ]; then
   fi
   first=$head; read_pr
   [ "$head" = "$first" ] || { echo "not done: the head of $repo#$num moved from ${first:0:7} to ${head:0:7} meanwhile"; exit 2; }
-  if [ -n "$why" ]; then echo "done: nothing else is still going on $repo#$num @ $head"; printf '%s\n' "$why"; exit 0; fi
+  if [ -n "$why" ]; then
+    case "$conflict" in
+      true) echo "not done: $repo#$num @ $head has a conflict with its base"; exit 3 ;;
+      unknown) echo "not done: GitHub is still working out whether $repo#$num @ $head can be merged"; exit 2 ;;
+    esac
+    echo "done: nothing else is still going on $repo#$num @ $head"; printf '%s\n' "$why"; exit 0
+  fi
   echo "done: $(printf '%s' "$runs" | jq length) runs on $repo#$num @ $head have ended"
   exit 0
 fi
