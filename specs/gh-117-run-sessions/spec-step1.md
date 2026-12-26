@@ -22,8 +22,7 @@ As in [#65's spec](../gh-65-orchestrator-session-end/spec.md), and:
 - **Start folder:** the folder `pr-session` makes for each start, `<state>/sessions/prompts/<window>.XXXXXX/`, with
   `<state>` = `${XDG_STATE_HOME:-~/.local/state}/pr-workflow`.
 - **The gate:** `hooks/done-gate.sh`.
-- **Working watch:** an open watch without a `notice` whose watcher runs, or one made less than 2 minutes ago. The second part
-  covers a start that is still going on: `pr-session` makes the watch first and starts its watcher about 20 seconds later.
+- **Working watch:** an open watch without a `notice` whose watcher runs.
 
 ## R1: `pr-session` records the session ID
 
@@ -33,7 +32,11 @@ As in [#65's spec](../gh-65-orchestrator-session-end/spec.md), and:
    two lines: `id=<uuid>` and `profile=<name>` (empty without a profile).
 3. If the window closes right after the start (exit 6), the file is removed. If `tmux new-window` fails, it was never written.
    If the file can't be written, the start goes on and a line on stderr says that a lost watch can't be replaced.
-4. Manual mode and `--print` stay as they are: no `--session-id`, no file.
+4. For an author, the watcher starts as soon as the window is open and its watch is made. Today it starts only after
+   `pr-session` has watched the new window's screen, about 20 seconds later; a `DONE` in between would find a watch that
+   doesn't work yet. If the window closes right after the start, the watch is removed, as today. A successor
+   orchestrator's start doesn't change.
+5. Manual mode and `--print` stay as they are: no `--session-id`, no file.
 
 The record is written for all three roles, because step 2 lists them all. In this step only an author's is read.
 
@@ -47,7 +50,8 @@ On a `Stop` whose last line is a `DONE` line, in an author session, after the ch
    `session` file has this session's ID. With none, or more than one, it goes on as today.
 3. It calls `pr-pane-close rearm` (R3) with this pane, this Claude Code process, the window name from the start folder's name,
    the profile from the `session` file, and the old open watches it found.
-4. From there on the new watch is treated like one that was there from the start: a passed `DONE` that carries its name
+4. Then it looks for its open watches again, whatever `rearm` answered, and treats each one as if it had been there from the
+   start: a passed `DONE` that carries its name
    writes `done`, and the watcher closes the window; a refused one writes `done-unverified`, and after 15 minutes the
    orchestrator of that profile is told.
 
@@ -58,7 +62,7 @@ folder and for the file. The ID has to be a UUID, the name has to match `[A-Za-z
 empty or match `[A-Za-z0-9][A-Za-z0-9_]{0,31}`. A folder that fails this doesn't count. Nothing in a start folder is executed.
 
 **On any error** the gate goes on with the watches it found, as today. A failure here never blocks a `DONE` and never lets one
-pass. Steps 1 to 3 together get 10 seconds, so that a hanging `tmux` or `ps` can't keep the gate from giving its answer.
+pass. The calls of `works` and `rearm` together get 10 seconds, so that a hanging `tmux` can't keep the gate from giving its answer.
 
 ## R3: `pr-pane-close`
 
@@ -70,7 +74,8 @@ pass. Steps 1 to 3 together get 10 seconds, so that a hanging `tmux` or `ps` can
    - it creates the watch and starts its watcher; if the start fails, it discards the new watch, and the old ones stay as they are;
    - only then it marks each `OLD` superseded by the new one, and prints the new ID.
 
-   If it is cut off in the middle, a watch without a watcher can be left. It closes nothing, and the next `DONE` replaces it.
+   Cut off before the start, it leaves a watch without a watcher: that one doesn't work, so the next `DONE` replaces it. Cut
+   off after the start, the new watch works, and the gate finds it when it looks again (R2.4).
 3. **When a process runs in a pane, for an author's watch:** the pane's own process is that process or one of its ancestors,
    at most 12 levels up, and no other Claude Code process stands between them or is the pane's own. Today only the process
    itself and its parent count. A script that resumes the session puts one more process between them, and the watcher would
@@ -105,13 +110,14 @@ The numbers in brackets are the criteria of the [analysis](analysis.md#acceptanc
    line, THEN no watch is made and no window closes because of this change. The same holds for an author started by hand under
    the name of a recorded one.
 8. (7) WHEN an old watch names a pane or a process number that something else uses now, THEN nothing closes that.
-9. WHEN the start folders can't be read, a value in one is not valid, two hold the same ID, or `tmux` or `ps` fails or hangs, THEN
+9. WHEN the start folders can't be read, a value in one is not valid, two hold the same ID, `tmux` fails or hangs, or `ps` fails, THEN
    the gate answers the `DONE` as before, no working watch is replaced, and a notice of the old watch still reaches the
    orchestrator.
 10. WHEN another window is open on the same tmux server, THEN it stays open in every case above.
 11. WHEN a Claude Code process with a recorded author's ID was started from inside another session's pane and its `DONE` passes,
     THEN that pane stays open and no watch is made.
-12. WHEN a `DONE` comes while `pr-session` still watches the new window's screen, THEN that start's own watch stays in charge.
+12. WHEN a `DONE` comes while `pr-session` still watches the new window's screen, THEN that
+    start's own watch closes it, and no second one is made.
 13. (8) The README and the orchestrator's rule say what now happens.
 14. The existing tests pass. Only setup lines may change, and the pull request lists them.
 
@@ -124,6 +130,7 @@ The numbers in brackets are the criteria of the [analysis](analysis.md#acceptanc
 - **With a profile**, a plain resume loses the profile's settings, its end check among them. The `DONE` is then refused, unless
   the user settings hold a check that passes; the orchestrator is told, and the owner closes the window. Step 2 brings the
   settings back.
+- **When `tmux` hangs or fails at the very `DONE` that passes,** the window stays open, as today.
 - **Outside tmux** there is no window to close.
 - **A session can write the state folder,** as the README already says. A made-up start folder can at most make a session's
   own pane close, and only after its `DONE` passed. One that repeats another author's ID keeps that author's lost watch from
