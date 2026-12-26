@@ -91,28 +91,30 @@ tmo() {
   return $rc
 }
 
-# As in bin/pr-pane-close. is_claude PID: 0: a Claude Code process, 1: not one, 2: no name to read. Its name is claude,
-# or a version, the file name of the native install's binary. A script of that name that an interpreter runs is a
-# wrapper, not Claude Code; for an author only, as the other roles' checks take the first process of that name.
-is_claude() {
-  local n a
-  n=$(ps -o comm= -p "$1" 2>/dev/null) && [ -n "$n" ] || return 2
-  case "${n##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
-  [ "$role" = author ] || return 0
-  a=$(ps -o args= -p "$1" 2>/dev/null); a=${a%% *}; a=${a##*/}
-  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python*|perl*|ruby*) return 1 ;; esac
-  return 0
+# As in bin/pr-pane-close. kind PID: 0: Claude Code, 1: surely a shell, or a script that an interpreter runs, 2: anything else, or nobody can tell.
+# Claude Code's name (left in kname) is claude, or a version, the file name of the native install's binary; a script of
+# that name is a wrapper. On Linux a script's process has the script's name, so the program is read from /proc, where it
+# stands on its own; elsewhere the name is the program's.
+kind() {
+  local a=""
+  kname=$(ps -o comm= -p "$1" 2>/dev/null); kname=${kname##*/}
+  [ -n "$kname" ] || return 2
+  { IFS= read -r -d '' a < "/proc/$1/cmdline"; } 2>/dev/null
+  a=${a:-$kname}; a=${a##*/}
+  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python|python[0-9]*|perl|perl[0-9]*|ruby|ruby[0-9]*) return 1 ;; esac
+  claude_name "$kname" || return 2
 }
-# claude_pid: this session's Claude Code process, the first such ancestor, and 1 when only shells stand between it and
-# this hook, as when Claude Code runs it. Else 0: the process next to the hook may be a Claude Code with a name
-# is_claude doesn't know, and the one found another session's.
+claude_name() { case "$1" in claude|[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
+# claude_pid: this session's Claude Code process, the first such ancestor (for another role than an author a wrapper of
+# that name counts too), and 1 when only shells and scripts stand between it and this hook. Else 0: the process next to
+# the hook may be a Claude Code with an unknown name, and the one found another session's.
 claude_pid() {
-  local p=$$ i=0 c own=1
+  local p=$$ i=0 k own=1
   while [ "$i" -lt 12 ]; do
     if [ "$p" != $$ ]; then
-      is_claude "$p" && { echo "$p $own"; return 0; }
-      c=$(ps -o comm= -p "$p" 2>/dev/null); c=${c##*/}
-      case "${c#-}" in sh|bash|zsh|dash|ksh|ash|fish) ;; *) own=0 ;; esac
+      kind "$p"; k=$?
+      if [ "$k" = 0 ] || { [ "$role" != author ] && claude_name "$kname"; }; then echo "$p $own"; return 0; fi
+      [ "$k" = 1 ] || own=0
     fi
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
     case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
@@ -123,8 +125,8 @@ claude_pid() {
 cpid="" own=0 cparent=""
 c=$(claude_pid) && { cpid=${c% *}; own=${c#* }; }
 [ -z "$cpid" ] || cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
-# A Claude Code process that started this author: its watch isn't this session's (#117). Nor when nobody can tell.
-if [ -n "$cparent" ] && [ "$role" = author ]; then is_claude "$cparent"; [ $? = 1 ] || cparent=""; fi
+# The parent's watch is this author's only when the parent is surely a shell or a script (#117), not another session.
+if [ -n "$cparent" ] && [ "$role" = author ]; then kind "$cparent"; [ $? = 1 ] || cparent=""; fi
 
 start="" scwd=""
 if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi

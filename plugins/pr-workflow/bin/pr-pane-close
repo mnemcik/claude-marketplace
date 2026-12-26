@@ -24,7 +24,7 @@
 # `superseded`; the `DONE` gate hook (hooks/done-gate.sh) writes `done` and
 # `done-unverified`. A session is its pane id plus its Claude Code pid, never a window name.
 # The pid runs in the pane when it is the pane's own process or a child of it; for an author's watch also
-# further down (a script may have resumed the session), but never below another Claude Code process.
+# further down (a script may have resumed the session), with only shells and scripts above it in the pane.
 #
 # `watch` and `wait` decide on each poll (PR_PANE_CLOSE_POLL seconds, default 15), the
 # first that holds:
@@ -101,16 +101,20 @@ alive() {
   pid=$(tget pid) || return 1
   runs_in "$pane" "$pid" "$(tget role)"
 }
-# is_claude PID: 0: a Claude Code process, 1: not one, 2: no name to read. Its name is claude, or a version, the file
-# name of the native install's binary. A script of that name that an interpreter runs is a wrapper, not Claude Code.
-is_claude() {
-  local n a
-  n=$(ps -o comm= -p "$1" 2>/dev/null) && [ -n "$n" ] || return 2
-  case "${n##*/}" in claude|[0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
-  a=$(ps -o args= -p "$1" 2>/dev/null); a=${a%% *}; a=${a##*/}
-  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python*|perl*|ruby*) return 1 ;; esac
-  return 0
+# kind PID: 0: Claude Code, 1: surely a shell, or a script that an interpreter runs, 2: anything else, or nobody can tell.
+# Claude Code's name (left in kname) is claude, or a version, the file name of the native install's binary; a script of
+# that name is a wrapper. On Linux a script's process has the script's name, so the program is read from /proc, where it
+# stands on its own; elsewhere the name is the program's.
+kind() {
+  local a=""
+  kname=$(ps -o comm= -p "$1" 2>/dev/null); kname=${kname##*/}
+  [ -n "$kname" ] || return 2
+  { IFS= read -r -d '' a < "/proc/$1/cmdline"; } 2>/dev/null
+  a=${a:-$kname}; a=${a##*/}
+  case "${a#-}" in sh|bash|zsh|dash|ksh|ash|fish|python|python[0-9]*|perl|perl[0-9]*|ruby|ruby[0-9]*) return 1 ;; esac
+  claude_name "$kname" || return 2
 }
+claude_name() { case "$1" in claude|[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
 # runs_in PANE PID ROLE: PID runs, and in that pane.
 runs_in() {
   local pane=$1 pid=$2 info ppid_ ppid2 p i=0
@@ -124,8 +128,8 @@ runs_in() {
     while [ "$i" -lt 12 ]; do
       p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
       case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
-      # Below another Claude Code process, the pane is that one's.
-      is_claude "$p"; [ $? = 1 ] || return 1
+      # Below another Claude Code process, the pane is that one's; so only what surely isn't one may stand here.
+      kind "$p"; [ $? = 1 ] || return 1
       [ "$p" != "$ppid_" ] || return 0
       i=$((i + 1))
     done

@@ -235,6 +235,11 @@ for old in 'o=$(bash "$PC" create --pane %5 --pid $PANE_PID --role author --name
     for i in 1 2 3 4 5 6; do [ -e "$TLOG.killed" ] && break; sleep 0.5; done' x "$(stop "$I1" "$A" "DONE a-1")"
   ok "[117] claude is a wrapper script (${old:0:1}): closes, with one watch" 'closed && [ "$(nw)" = 1 ]'
 done
+# A script between Claude Code and the hook, as a shell prefix puts there. (On Linux its process has the script's name.)
+printf '#!/bin/bash\n"$@"\n:\n' > "$tmp/prefix.sh"; chmod +x "$tmp/prefix.sh"; rm -rf "$root"; rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
+GATE="$gate" PRE="$tmp/prefix.sh" PATH="$bin/tbin:$PATH" TMUX=fake under_claude 'export PANE_PID=$$; bash "$PC" start "$(bash "$PC" create --pane %5 --pid $$ --role author --name a-1)"; sleep 0.5
+  "$PRE" "$BASH" "$GATE" <<< "$1" >/dev/null; for i in 1 2 3 4 5 6; do [ -e "$TLOG.killed" ] && break; sleep 0.5; done' x "$(stop "$I1" "$A" "DONE a-1")"
+ok "[117] a script between Claude Code and the hook: closes, with one watch" 'closed && [ "$(nw)" = 1 ]'
 }
 t_refused() {
 # Refused: stays open, one notice for the orchestrator of the recorded profile; then it passes.
@@ -267,19 +272,20 @@ cat > "$tmp/nested.sh" <<'EOF'
 EOF
 # cc-next: a name nobody knows, so the gate finds only the outer one.
 for inner in 2.1.358 cc-next; do ln -sf "$(command -v bash)" "$bin/bin/$inner"; done
-for inner in claude 2.1.358 cc-next; do
+for pair in "claude claude" "claude 2.1.358" "claude cc-next" "cc-next claude"; do
+outer=${pair% *} inner=${pair#* }
 rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
-GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
+GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake TMUX_PANE=%5 "$bin/bin/$outer" -c \
   'export PANE_PID=$$; bash -c "\"\$1\" \"\$2\" \"\$3\"; :" y "$2" "$3" "$1"; :' \
   x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/$inner" "$tmp/nested.sh"
-ok "[117] nested ($inner): its gate ran and allowed the DONE" 'grep -qx "ran 0" "$TLOG" && [ ! -s "$tmp/gate-out" ]'
-none "started from inside another session's pane ($inner)"
+ok "[117] nested ($inner in $outer): its gate ran and allowed the DONE" 'grep -qx "ran 0" "$TLOG" && [ ! -s "$tmp/gate-out" ]'
+none "started from inside another session's pane ($inner in $outer)"
 # Its direct child, under the name of that session's own watch, which works.
 rm -f "$TLOG" "$TLOG.killed"; : > "$TLOG"
-GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake under_claude \
+GATE="$gate" OUT="$tmp/gate-out" PATH="$bin/tbin:$PATH" TMUX=fake TMUX_PANE=%5 "$bin/bin/$outer" -c \
   'export PANE_PID=$$; o=$(bash "$PC" create --pane %5 --pid $$ --role author --name a-1); bash "$PC" start "$o"; sleep 0.5; "$2" "$3" "$1"; sleep 1.5' \
   x "$(stop "$I1" "$A" "DONE a-1")" "$bin/bin/$inner" "$tmp/nested.sh"
-ok "[117] nested ($inner), a direct child: its gate ran, and the outer window stays" 'grep -qx "ran 0" "$TLOG" && ! closed && [ "$(nw)" = 1 ] && ! ls "$root"/w.*/done >/dev/null 2>&1'
+ok "[117] nested ($inner in $outer), a direct child: its gate ran, and the outer window stays" 'grep -qx "ran 0" "$TLOG" && ! closed && [ "$(nw)" = 1 ] && ! ls "$root"/w.*/done >/dev/null 2>&1'
 rm -rf "$root"
 done
 
@@ -292,6 +298,15 @@ if [ "$(uname)" = Linux ]; then
   ok "[117] an orchestrator behind a wrapper: its watch is still found" 'ls "$root"/w.*/done* >/dev/null 2>&1'
   rm -rf "$root"
 fi
+
+# The parent's name can't be read: its watch isn't used. (With it, that watch closes the pane.)
+mkdir -p "$tmp/noname"; printf '#!/bin/bash\n[ "$*" != "-o comm= -p ${NONAME:-}" ] || exit 1\nexec %s "$@"\n' "$(type -P ps)" > "$tmp/noname/ps"; chmod +x "$tmp/noname/ps"
+for x in named unnamed; do
+  NN="$tmp/noname" X=$x life "$(stop "$I1" "$A" "DONE a-1")" 'PATH="$NN:$PATH"; export PANE_PID=$PPID; [ "$X" = named ] || export NONAME=$PPID; bash "$PC" start "$(mk a-1 $PPID)"; sleep 0.5'
+  if [ $x = named ]; then ok "[117] the parent is a shell: its watch closes the window" closed
+  else ok "[117] the parent has no name to read: no done, nothing closes" '! closed && ! ls "$root"/w.*/done >/dev/null 2>&1'; fi
+  rm -rf "$root"
+done
 
 # A start that is still going on has no file: as before, the gate writes `done` into that start's own watch.
 life "$(stop "$I3" "$A" "DONE a-3")" 'mk a-3 > "$IDS"'; read -r o < "$IDS"

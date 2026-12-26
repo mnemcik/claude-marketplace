@@ -271,13 +271,15 @@ ok "a refused rearm makes no watch" '[ -z "$(newest a-other)" ]'
 unset TMUX
 
 # tree NAMES…: processes, each the child of the one before it, under these names; sets T to their pids, first to last.
-for b in claude mid 2.1.358; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
+for b in claude zsh 2.1.358 cc-next; do ln -sf "$(command -v bash)" "$tmp/bin/$b"; done
+# up N: waits, for up to 10 s, until N of them run.
+up() { local i=0; until [ "$(wc -l < "$T_OUT")" -ge "$1" ] || [ "$i" -ge 100 ]; do sleep 0.1; i=$((i + 1)); done; }
 tree() {
   local list=("$@") i cmd='echo $$ >> "$T_OUT"; sleep 60; :'
   T_OUT="$tmp/tree.$RANDOM"; export T_OUT; : > "$T_OUT"
   for ((i = ${#list[@]} - 1; i > 0; i--)); do cmd=$(printf 'echo $$ >> "$T_OUT"; %s -c %q; :' "$tmp/bin/${list[$i]}" "$cmd"); done
   "$tmp/bin/${list[0]}" -c "$cmd" >/dev/null 2>&1 & disown $!
-  while [ "$(wc -l < "$T_OUT")" -lt $# ]; do sleep 0.1; done
+  up $#
   T=($(cat "$T_OUT")); pids+=("${T[@]}")
 }
 # closes PANE PANE_PID PID ROLE: whether a watch on them closes the pane on `done`.
@@ -285,19 +287,27 @@ closes() {
   local i; echo "$1 $2" >> "$PANES"; i=$(run create --pane "$1" --pid "$3" --name x-1 --role "$4")
   echo "$(date +%s) s" > "$root/$i/done"; : > "$LOG"; run watch "$i" >/dev/null; grep -q "kill-pane -t $1" "$LOG"
 }
-tree mid claude; ok "author one level below the pane's process: closes" 'closes %51 "${T[0]}" "${T[1]}" author'
-tree mid mid claude; ok "two levels: closes" 'closes %52 "${T[0]}" "${T[2]}" author'
+tree zsh claude; ok "author one level below the pane's process: closes" 'closes %51 "${T[0]}" "${T[1]}" author'
+tree zsh zsh claude; ok "two levels: closes" 'closes %52 "${T[0]}" "${T[2]}" author'
 ok "two levels, an orchestrator's watch: as before, it doesn't" '! closes %53 "${T[0]}" "${T[2]}" orchestrator'
-tree mid mid mid claude; ok "three levels: closes" 'closes %54 "${T[0]}" "${T[3]}" author'
-tree claude mid claude; ok "below another Claude Code process that is the pane's own: never" '! closes %55 "${T[0]}" "${T[2]}" author'
+tree zsh zsh zsh claude; ok "three levels: closes" 'closes %54 "${T[0]}" "${T[3]}" author'
+tree claude zsh claude; ok "below another Claude Code process that is the pane's own: never" '! closes %55 "${T[0]}" "${T[2]}" author'
 tree claude claude; ok "its direct child: never" '! closes %56 "${T[0]}" "${T[1]}" author'
-tree 2.1.358 mid claude; ok "a Claude Code binary started by its versioned path: never" '! closes %59 "${T[0]}" "${T[2]}" author'
-tree mid claude mid claude; ok "another Claude Code process in between: never" '! closes %57 "${T[0]}" "${T[3]}" author'
+tree 2.1.358 zsh claude; ok "a Claude Code binary started by its versioned path: never" '! closes %59 "${T[0]}" "${T[2]}" author'
+tree zsh claude zsh claude; ok "another Claude Code process in between: never" '! closes %57 "${T[0]}" "${T[3]}" author'
+# cc-next: a name nobody knows. It could be a Claude Code, so nothing below it closes the pane.
+tree cc-next claude; ok "the direct child of a process with an unknown name: never" '! closes %61 "${T[0]}" "${T[1]}" author'
+tree cc-next zsh claude; ok "further below it: never" '! closes %62 "${T[0]}" "${T[2]}" author'
+tree zsh cc-next claude; ok "one in between: never" '! closes %63 "${T[0]}" "${T[2]}" author'
+mkdir -p "$tmp/bash y"; ln -sf "$(command -v bash)" "$tmp/bash y/claude"; T_OUT="$tmp/tree.space"; : > "$T_OUT"
+"$tmp/bash y/claude" -c 'echo $$ >> "$T_OUT"; "$0" -c '"'"'echo $$ >> "$T_OUT"; sleep 60; :'"'"'; :' "$tmp/bin/claude" >/dev/null 2>&1 & disown $!
+up 2; T=($(cat "$T_OUT")); pids+=("${T[@]}")
+ok "below a claude in a folder called \"bash y\": never" '! closes %64 "${T[0]}" "${T[1]}" author'
 # A wrapper script called claude that runs the real one without exec. (On Linux the process has the script's name.)
 mkdir -p "$tmp/wrap"; printf '#!/bin/bash\necho $$ >> "$T_OUT"\n"%s" -c '"'"'echo $$ >> "$T_OUT"; sleep 60; :'"'"'\n:\n' "$tmp/bin/claude" > "$tmp/wrap/claude"; chmod +x "$tmp/wrap/claude"
 T_OUT="$tmp/tree.wrap"; : > "$T_OUT"; "$tmp/wrap/claude" >/dev/null 2>&1 & disown $!
-while [ "$(wc -l < "$T_OUT")" -lt 2 ]; do sleep 0.1; done; T=($(cat "$T_OUT")); pids+=("${T[@]}")
+up 2; T=($(cat "$T_OUT")); pids+=("${T[@]}")
 ok "below a wrapper script called claude: closes" 'closes %60 "${T[0]}" "${T[1]}" author'
-tree mid mid claude; tp=${T[2]}; proc; ok "not below the pane's process: never" '! closes %58 "$P" "$tp" author'
+tree zsh zsh claude; tp=${T[2]}; proc; ok "not below the pane's process: never" '! closes %58 "$P" "$tp" author'
 echo "pr-pane-close: $pass passed, $fail failed"
 [ "$fail" = 0 ]
