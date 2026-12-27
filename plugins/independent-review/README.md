@@ -9,7 +9,7 @@ Independent, fresh-context review as one repeatable step.
 **What it does:**
 - **Pins** the exact version under review (commit SHA, stash snapshot, or content hash plus a snapshot copy).
 - **Briefs** a reviewer that never saw the conversation, using the template for the target type:
-  - **code:** a claims check against the PR description, probes for this change, tests;
+  - **code:** a claims check against the PR description, the repo's own rules as they are on the base commit, probes for this change, tests;
   - **design:** builder check, claim check, missed option, hidden constraints, governing rules;
   - **document:** claim check, omissions against the original, governing rules, audience.
 - **Security lens** (`--security`, code targets; `security lens: yes` from a calling skill): a second, separate reviewer with a brief limited to security (workflow trust, filesystem handling, untrusted input, and checks per path class: workflows, install and update paths, hooks and settings, release config, code, manifests and schema, dependencies). It always runs in a container, so it can confirm behaviour by running it; without a container runtime it reviews read-only and the record says so. A round with the lens is clean only when both reviewers are.
@@ -17,6 +17,8 @@ Independent, fresh-context review as one repeatable step.
 - **Records** what each round covered and what it didn't verify.
 - **Re-reviews only what changed** until a round is clean, with no round limit (a calling skill can set one).
 - **Keeps the record out of PR descriptions:** for a PR it stays in the conversation (or the caller's own record).
+
+**What a reviewer knows:** its brief and the target. It starts without the rule files of the workspace, the project and the user: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/` (`omitClaudeMd`, needs Claude Code 2.1.271; an older version ignores it and loads them). Managed policy files still load, and so do a subfolder's `CLAUDE.md` and path-scoped rules that match a file it works with. The brief names the rule files of the repo under review. A personal rule in your own `CLAUDE.md` reaches a reviewer only when the brief states it. The security brief names no rule files: its reviewer looks up narrower rules in the repo's docs on the base commit, and the correctness reviewer checks the repo's rules.
 
 **Read-only:**
 - `doc-reviewer` is read-only by its tool list.
