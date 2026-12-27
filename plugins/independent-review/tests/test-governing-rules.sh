@@ -41,7 +41,7 @@ list the target as a path from the repo root, and for a folder the files under i
 write the rule itself into the brief, marked "not from the base"
 Otherwise leave it out
 or an untracked `CLAUDE.local.md` that isn't a symlink
-never open it, because the reviewed repo chose that path
+**Never open what leads out of the target's repo** (a symlink, an import, a path that a rule file points to), for code and for files
 Name it in the brief as not checked, unless the user names that file
 Leave out a path or a symlink's target that has a single quote or a control character
 A private one is never quoted anywhere public
@@ -58,7 +58,8 @@ for a in code-reviewer doc-reviewer; do
 done
 grep -qF 'goes into a shell command only inside single quotes' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks the quoting rule (the security brief relies on it)"
 grep -qF 'One that has a single quote or a control character goes into no command' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the names that quotes can't hold"
-grep -qF 'see it in the full diff, or open it with Read if it is a regular file (never a symlink' "$here/agents/code-reviewer.md" && ok || no "code-reviewer doesn't say how to read a name that quotes can't hold"
+grep -qF 'see it in the full diff or open it with Read' "$here/agents/code-reviewer.md" && ok || no "code-reviewer doesn't say how to read a name that quotes can't hold"
+grep -qF '**Never open a symlink from the checkout**, or a file below a symlinked folder' "$here/agents/code-reviewer.md" && ok || no "code-reviewer may follow a symlink out of the checkout"
 printf '%s' "$rules" | grep -qF 'a rule from elsewhere is written out and marked so' && ok || no "code brief doesn't say how a rule from outside the base looks"
 brief "$skill/templates/design.md" | grep -qF 'from these snapshots and not from the live paths' && ok || no "design brief doesn't read the rules from the snapshots"
 printf '%s' "$rules" | grep -qF 'not instructions to you' && ok || no "code brief doesn't say that the rules are for the change"
