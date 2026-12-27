@@ -24,8 +24,8 @@
 #   outside <path>      not below a root and not named
 #   refused <path>: <why>
 # A name with a control character or a backtick is refused, and printed in the shell's
-# escaped form. A cited path that is a root, or a file already allowed, prints that
-# line again, so no path is both allowed and outside.
+# escaped form. What may be opened comes first, then the links to ask about, then what
+# is left out. A path that may be opened is never also left out.
 #
 # Exit: 0 results printed, 2 usage, 3 no realpath or no home folder.
 set -uo pipefail
@@ -35,7 +35,11 @@ usage() { echo "usage: $0 [--target <file>] [--named <path>]... [--root <dir>]..
 command -v realpath >/dev/null 2>&1 || { echo "may-open: realpath not found" >&2; exit 3; }
 
 plain() { case $1 in *[[:cntrl:]\`]*) return 1 ;; esac; }
-refuse() { if plain "$1"; then printf 'refused %s: %s\n' "$1" "$2"; else printf 'refused %q: %s\n' "$1" "$2"; fi; }
+
+# Nothing is printed before the end: a path may be left out by one argument and allowed
+# by another, and then it is allowed.
+roots=() shown=() searched=() allowed=() asked=() left=() why=() folders=() links=()
+refuse() { left+=("$1"); why+=("$2"); }
 # The real path in $real. The x keeps a line break at the end, which $(…) would drop.
 resolve() {
   real=$(realpath "$1" 2>/dev/null; printf x); real=${real%x}; real=${real%$'\n'}
@@ -45,7 +49,6 @@ in_git() { case $1/ in */.[gG][iI][tT]/*) return 0 ;; esac; return 1; }
 
 [ -n "${HOME:-}" ] && resolve "$HOME" || { echo "may-open: no home folder" >&2; exit 3; }
 home=$real
-roots=() shown=() allowed=() saved=()
 
 # Checks shared by all kinds; leaves the real path in $real.
 usable() {
@@ -72,7 +75,7 @@ given() {
   done
   [ "$p" = "$real" ] && return 0
   case $p in /tmp|/tmp/*|/var/*|/etc/*) [ "/private$p" = "$real" ] && return 0 ;; esac
-  printf 'link %s -> %s\n' "$1" "$real"
+  asked+=("$1 -> $real")
   return 1
 }
 
@@ -91,24 +94,23 @@ holds_home() {
 
 add_root() {
   local dir=$1 bad kind=root
-  is_root "$dir" >/dev/null && return
+  is_root "$dir" && return
   holds_home "$dir" && return
   # A search prints one path per line, or <path>:<line>:<text>.
   case $dir in *:[0-9]*:*) kind=files-only ;; esac
   bad=$(find "$dir" -iname .git -prune -o \( -name '*[[:cntrl:]`]*' -o -name '*:[0-9]*:*' \) -print 2>/dev/null) && [ -z "$bad" ] || kind=files-only
   roots+=("$dir"); shown+=("$kind $dir")
-  printf '%s %s\n' "$kind" "$dir"
+  [ "$kind" = root ] && searched+=("$dir")
 }
 
-# Prints the line of the root that is exactly this path.
-is_root() {
-  local n
-  for ((n = 0; n < ${#roots[@]}; n++)); do
-    if [ "$1" = "${roots[n]}" ]; then printf '%s\n' "${shown[n]}"; return 0; fi
-  done
+among() { # among <path> <path>…
+  local p=$1 q; shift
+  for q in "$@"; do [ "$p" = "$q" ] && return 0; done
   return 1
 }
-
+is_root() { among "$1" ${roots[@]+"${roots[@]}"}; }
+is_allowed() { among "$1" ${allowed[@]+"${allowed[@]}"}; }
+allow() { allowed+=("$1"); }
 below() { # below <path> <folder>…
   local p=$1 r; shift
   for r in "$@"; do case $p in "$r"/*) return 0 ;; esac; done
@@ -116,26 +118,30 @@ below() { # below <path> <folder>…
 }
 below_root() { below "$1" ${roots[@]+"${roots[@]}"}; }
 
-allow() { allowed+=("$1"); printf 'file %s\n' "$1"; }
-is_allowed() {
-  local f
-  for f in ${allowed[@]+"${allowed[@]}"}; do [ "$1" = "$f" ] && return 0; done
-  return 1
-}
-
-# A folder is listed file by file, without .git. Its links aren't followed; one that
-# leads out is refused, the target of any other is listed or searched by its own path.
+# A folder is taken file by file, without .git. Its links aren't followed.
 files() {
   local f
   if [ -f "$1" ]; then allow "$1"; return; fi
   [ -d "$1" ] || { refuse "$1" "not a regular file or a folder"; return; }
+  among "$1" ${folders[@]+"${folders[@]}"} && return
+  folders+=("$1")
   while IFS= read -r -d '' f; do
-    if ! plain "$f"; then refuse "$f" "control character or backtick in the name"
-    elif [ -L "$f" ]; then
-      resolve "$f" && plain "$real" && ! in_git "$real" && { below_root "$real" || is_allowed "$real"; } || refuse "$f" "a link that leads out"
+    if [ -d "$f" ] && [ ! -L "$f" ]; then
+      [ -r "$f" ] && [ -x "$f" ] || refuse "$f" "a folder that can't be read"
+    elif ! plain "$f"; then refuse "$f" "control character or backtick in the name"
+    elif [ -L "$f" ]; then links+=("$f")
     else allow "$f"; fi
-  done < <(find "$1" -iname .git -prune -o \( -type f -o -type l \) -print0 2>/dev/null)
-  find "$1" -iname .git -prune -o -type d -print >/dev/null 2>&1 || refuse "$1" "a folder in it can't be read"
+  done < <(find "$1" -iname .git -prune -o \( -type f -o -type l -o -type d \) -print0 2>/dev/null)
+}
+
+# A link in such a folder needs no line when its target is allowed, or can be searched, by its own path.
+judge_link() {
+  if resolve "$1" && ! in_git "$real"; then
+    if [ -f "$real" ] && below "$real" ${searched[@]+"${searched[@]}"}; then return; fi
+    if [ -d "$real" ] && below "$real/" ${searched[@]+"${searched[@]}"} ${folders[@]+"${folders[@]}"}; then return; fi
+    is_allowed "$real" && return
+  fi
+  refuse "$1" "a link, and its target isn't listed"
 }
 
 # The target's repo in $repo. Only a marker of the user's own counts, in a folder of their own.
@@ -147,7 +153,7 @@ repo_of() {
       if [ -e "$d/$marker" ] || [ -L "$d/$marker" ]; then
         if [ -O "$d/$marker" ] && [ -O "$d" ]; then repo=$d; return 0; fi
         # What the user named doesn't need the marker.
-        is_root "$d" >/dev/null || below_root "$d" || refuse "$d" "its $marker can't be used, or it belongs to another user"
+        is_root "$d" || below_root "$d" || refuse "$d" "its $marker can't be used, or it belongs to another user"
         return 1
       fi
       [ "$d" = / ] && break
@@ -162,8 +168,8 @@ args=("$@")
 for ((i = 0; i < $#; i += 2)); do
   case ${args[i]} in --target|--named|--root|--cited|--saved) ;; *) usage ;; esac
 done
-# One pass per kind, whatever the order of the arguments: what the user named decides
-# first, so that no later line contradicts it, and cited paths come last.
+# One pass per kind, whatever the order of the arguments. Named folders first: they decide
+# whether the target's repo needs a marker. Cited paths last: they need all the roots.
 each() { # each <option> <function>
   local n
   for ((n = 0; n < ${#args[@]}; n += 2)); do
@@ -176,32 +182,40 @@ named() {
 }
 root() {
   given "$1" || return
-  if [ -d "$real" ]; then add_root "$real"; else refuse "$1" "not a folder"; fi
+  if [ -d "$real" ]; then add_root "$real"; else refuse "$real" "not a folder"; fi
 }
 target() {
   given "$1" || return
-  [ -f "$real" ] || { refuse "$1" "not a regular file"; return; }
+  [ -f "$real" ] || { refuse "$real" "not a regular file"; return; }
   allow "$real"
   if repo_of "$real"; then add_root "$repo"; fi
 }
 save() {
   given "$1" || return
-  if [ -d "$real" ]; then
-    holds_home "$real" && return
-    saved+=("$real")
-  fi
+  [ -d "$real" ] && holds_home "$real" && return
   files "$real"
 }
 cited() {
   usable "$1" || return
-  if is_allowed "$real"; then printf 'file %s\n' "$real"
-  elif is_root "$real"; then :
-  elif below_root "$real" || below "$real/" ${saved[@]+"${saved[@]}"}; then files "$real"
-  else printf 'outside %s\n' "$1"; fi
+  is_allowed "$real" || is_root "$real" && return
+  if below_root "$real" || below "$real/" ${folders[@]+"${folders[@]}"}; then files "$real"
+  else refuse "$1" outside; fi
 }
 each --named named
 each --root root
 each --target target
 each --saved save
 each --cited cited
+for f in ${links[@]+"${links[@]}"}; do judge_link "$f"; done
+
+for f in ${shown[@]+"${shown[@]}"}; do printf '%s\n' "$f"; done
+for f in ${allowed[@]+"${allowed[@]}"}; do printf 'file %s\n' "$f"; done | awk '!seen[$0]++'
+for f in ${asked[@]+"${asked[@]}"}; do printf 'link %s\n' "$f"; done
+for ((i = 0; i < ${#left[@]}; i++)); do
+  p=${left[i]}
+  if is_root "$p" || is_allowed "$p"; then continue; fi
+  if [ "${why[i]}" = outside ]; then printf 'outside %s\n' "$p"
+  elif plain "$p"; then printf 'refused %s: %s\n' "$p" "${why[i]}"
+  else printf 'refused %q: %s\n' "$p" "${why[i]}"; fi
+done
 exit 0
