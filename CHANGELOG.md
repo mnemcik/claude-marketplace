@@ -100,6 +100,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ### 0.3.1 — 2026-12-27 — what the user named reaches the review
 
 - **Changed:** for `independent-review` 0.6.0, which reads only the document's own repository or workspace and what the user names. The skill passes on the files, folders and repos the user named, and shows a main claim whose source wasn't checked before everything else. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+- **Requires:** `independent-review` 0.6.0 or newer. Update it too (in a shell: `claude plugin update independent-review@mnemcik`, then `/reload-plugins`): updating a plugin doesn't upgrade a dependency that is already installed.
 
 ### 0.3.0 — 2026-12-22 — related issues are reviewed, shown and linked
 

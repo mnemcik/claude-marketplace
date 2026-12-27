@@ -11,6 +11,8 @@ in_text() { if grep -qF -- "$2" <<<"$1"; then ok; else no "$3"; fi; }
 
 # The dependency range and the prose name the same analysis version.
 v=$(jq -r '.dependencies[] | objects | select(.name=="analysis") | .version' "$pj")
+r=$(jq -r '.dependencies[] | objects | select(.name=="independent-review") | .version' "$pj")
+[ "$r" = ">=0.6.0" ] && ok || no "dependency on independent-review is '$r', not >=0.6.0 (the first version that returns the unchecked claims)"
 [ "$v" = ">=0.6.0" ] && ok || no "dependency on analysis is '$v', not >=0.6.0 (the first version with the related-issues search)"
 in_text "$(section "$sk" "## Dependencies")" "\`analysis\` ${v#>=} or newer" "Dependencies prose doesn't name analysis ${v#>=}"
 
@@ -32,6 +34,7 @@ n() { grep -nF -- "$1" <<<"$s3" | head -1 | cut -d: -f1; }
 a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**The recommendation and the alternatives.**'); d=$(n '**Every open decision**')
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
 in_text "$s3" "**First of all, each main claim the review couldn't check**" "step 3: a main claim that wasn't checked isn't shown first"
+in_text "$s3" 'the review returns them, also on a clean round' "step 3: doesn't say where the unchecked claims come from"
 in_text "$s3" 'the user can name the file, its folder or its repo to have it checked' "step 3: the user isn't told how to have a claim checked"
 in_text "$s2" 'in every round, what the user named' "step 2: the review isn't told what the user named"
 in_text "$s2" 'A source that only the analysis cites is not one of them' "step 2: a cited source could count as named"

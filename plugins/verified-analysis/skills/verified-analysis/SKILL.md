@@ -18,7 +18,7 @@ It holds only how the two parts work together: the order, the hand-off between t
 
 ## Dependencies
 
-The plugin declares both parts as dependencies (`analysis` 0.6.0 or newer, and `independent-review`), so installing it installs them. Before doing anything, check that both skills are available in this session (`analysis:analysis` and `independent-review:independent-review`). If either is missing, stop and say which one; never fall back to analysing or reviewing without it.
+The plugin declares both parts as dependencies (`analysis` 0.6.0 or newer, and `independent-review` 0.6.0 or newer), so installing it installs them. Before doing anything, check that both skills are available in this session (`analysis:analysis` and `independent-review:independent-review`). If either is missing, stop and say which one; never fall back to analysing or reviewing without it.
 
 ## Step 1 — Analysis
 

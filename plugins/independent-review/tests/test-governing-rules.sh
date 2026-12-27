@@ -56,13 +56,16 @@ the files, folders and repos the user named ("Files outside the target's repo"),
 Then, first of all, each main claim that wasn't checked because its source is outside; the caller shows it at the top of its own result
 the git repository that holds the target, or without one the workspace (the nearest folder above it with a `.cg.json`)
 An issue's or pull request's URL names that item, not a local clone
-when its `realpath` differs from it, show the user the real path, and take no root from it until they confirm that path
+(the target, a `--baseline`, a named file, folder or repo): resolve it before Step 0
+Until they confirm it, don't open, hash or copy it, and take no root from it
+**The allowed set** is what these limits leave: the roots, and the files the user named. Every brief field below comes from it
+the reviewer's search doesn't return it, so list its snapshot
 Nothing named `.git`, or below it, is opened or copied
 A round can be clean and still have such a claim
 and which path the user can name to have it checked
 **In every round:** the files, folders and repos
 a file in the target's repo that git ignores, or that isn't text, when the review needs it
-`{{NAMED}}` in both code briefs is the real path of each file, folder or repo the user named
+`{{NAMED}}` in both code briefs is the allowed set without the target's repo (the real path of each named file and each other root), or "none"
 A target that this session wrote to its scratchpad belongs to the repo or workspace the session works in
 **Not outside:** the target itself, a `--baseline` the user gave, and what this session or the calling skill saved for the review
 Take a folder file by file: only regular files (`find '<real path>' -name .git -prune -o -type f -print`), never a link in it, and check each result the same way
@@ -123,7 +126,7 @@ done <<'TEXTS'
 **Open only the paths your brief lists, and files below the roots it gives.**
 points to anywhere else is not yours to open, and neither is one the brief names as not checked
 Run Grep with the root itself as its `path`, narrowed only by `glob` and the pattern, never with a deeper `path`
-Open only a path that such a search returned, exactly as it was returned, and only when it starts with that root plus `/` and has no `..` in it
+Open only a path that such a search returned, as it was returned; make a relative one absolute from your working folder. It has to start with that root plus `/` and have no `..` in it
 The search doesn't go through links, and Read does
 a path it doesn't return may lead out of the root, so list it as not verified
 Open nothing named `.git`, or below it

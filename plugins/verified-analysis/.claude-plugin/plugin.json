@@ -10,6 +10,9 @@
       "name": "analysis",
       "version": ">=0.6.0"
     },
-    "independent-review"
+    {
+      "name": "independent-review",
+      "version": ">=0.6.0"
+    }
   ]
 }
