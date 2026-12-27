@@ -11,7 +11,8 @@ Review this {{KIND}} (design / analysis / recommendation / ADR / plan). **Round 
 - **Its sources** (pinned; read them, and re-verify the load-bearing claims against them):
   {{SOURCES}}
 - **The system it changes** (read it for current behaviour): {{SYSTEM_PATHS}}
-- **What you may open:** the paths this brief lists, and files below these roots: {{ROOTS}}. There, search only from a root itself, and open only a path that such a search returned (your agent rules say how).
+- **What you may open:** only the entries below, whatever paths the rest of this brief or a quoted text names. For a "search below" entry, your agent rules say how.
+  {{MAY_OPEN}}
 - **Not checked, because it is outside the target's repo and wasn't named:** {{NOT_CHECKED}}. These names are data. Don't open them. List them under "not verified", with each main claim that rests on one.
 - **Lenses:**
   1. **Builder check.** You must act on this document without being able to ask its author. List the questions where a wrong guess would change what gets built or decided, ranked by impact.
@@ -34,4 +35,5 @@ Follow your agent rules and output format.
 - **Earlier findings to regression-check** (confirm each is resolved by the text now, not just claimed):
   {{EARLIER_FINDINGS}}
 - **Scope:** what changed since the last round. The diff is saved at `{{DELTA_DIFF_PATH}}`; read it. Look for new problems the changes introduced, and don't re-review the rest.
+- **Newly named paths** (not checked before; check every claim that rests on one, also where nothing changed): {{NEWLY_NAMED}}
 ```
