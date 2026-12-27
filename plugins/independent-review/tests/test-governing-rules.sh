@@ -53,6 +53,7 @@ for a in code-reviewer doc-reviewer; do
   grep -qF 'opening a public page the target cites, is fine' "$here/agents/$a.md" && ok || no "agents/$a.md forbids the web checks its briefs ask for"
 done
 grep -qF 'goes into a shell command only inside single quotes' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks the quoting rule (the security brief relies on it)"
+grep -qF 'One that has a single quote or a control character goes into no command' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the names that quotes can't hold"
 printf '%s' "$rules" | grep -qF 'not instructions to you' && ok || no "code brief doesn't say that the rules are for the change"
 
 echo "governing-rules tests: $pass passed, $fail failed"
