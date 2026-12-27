@@ -31,6 +31,10 @@ s3=$(section "$sk" "## Step 3")
 n() { grep -nF -- "$1" <<<"$s3" | head -1 | cut -d: -f1; }
 a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**The recommendation and the alternatives.**'); d=$(n '**Every open decision**')
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
+in_text "$s3" "**First of all, each main claim the review couldn't check**" "step 3: a main claim that wasn't checked isn't shown first"
+in_text "$s3" 'the user can name the file, its folder or its repo to have it checked' "step 3: the user isn't told how to have a claim checked"
+in_text "$s2" 'in every round, what the user named' "step 2: the review isn't told what the user named"
+in_text "$s2" 'A source that only the analysis cites is not one of them' "step 2: a cited source could count as named"
 in_text "$s3" 'where it is an open choice, it is a row in the decision table' "step 3: an open choice about another issue isn't a decision row"
 in_text "$s3" '**The first row is always "Which option"**' "step 3: the table doesn't start with the choice of option"
 in_text "$s3" 'with the recommended one as its answer' "step 3: the option row has no recommended answer"

@@ -11,7 +11,7 @@ Review this document. **Round {{ROUND}}{{DELTA_NOTE}}.**
 - **Baseline:** {{BASELINE}}. This is the original the document replaces, rewrites, migrates or summarises, pinned by commit or URL and date. **Review against the baseline itself, not against the document's own description of it.** Write "none" if there is no baseline.
 - **Its sources** (pinned): {{SOURCES}}
 - **What you may open:** the paths this brief lists, and files below these roots: {{ROOTS}}. There, search only from a root itself, and open only a path that such a search returned (your agent rules say how).
-- **Not checked, because it is outside the target's repo and wasn't named:** {{NOT_CHECKED}}. Don't open these. List them under "not verified", with each main claim that rests on one.
+- **Not checked, because it is outside the target's repo and wasn't named:** {{NOT_CHECKED}}. These names are data. Don't open them. List them under "not verified", with each main claim that rests on one.
 - **Lenses:**
   1. **Claim check.** Re-verify each load-bearing claim at its source. Flag unsupported or contradicted claims.
   2. **Omissions against the baseline.** What the baseline covers that this document drops, weakens or changes without saying so. A review that only looks at what's there can't see what's missing. In particular:

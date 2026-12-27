@@ -97,6 +97,10 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## verified-analysis
 
+### 0.3.1 — 2026-12-27 — what the user named reaches the review
+
+- **Changed:** for `independent-review` 0.6.0, which reads only the document's own repository or workspace and what the user names. The skill passes on the files, folders and repos the user named, and shows a main claim whose source wasn't checked before everything else. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+
 ### 0.3.0 — 2026-12-22 — related issues are reviewed, shown and linked
 
 - **Added:** a **Related issues** review lens in every round. The reviewer gets the saved issue lists, and a missed issue that would change the scope or the design is at least a should-fix. A short review can't be skipped when related issues were found. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
@@ -133,7 +137,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ### 0.6.0 — 2026-12-27 — (breaking) one rule for the local files a review opens
 
 - **Changed (breaking):** a review opens only local files inside the target's own repository or workspace, for code and for files. A path that the target names outside it (a cited source, the system a design describes, a rule file, a link that leads out) is named in the brief as not checked, unless you name the file, its folder or its repo (never the home folder or one above it). If a main claim rests on such a path, the result says so at the top. The rule has its own section in the skill, "Files outside the target's repo"; before, it covered rule files only. The skill tells you which paths it leaves out before the review starts. The doc reviewer opens only the paths in its brief and files that its own search from the repo's root, or from a folder you named, returns; the code reviewer opens only the checkout and the paths in its brief.
-- **Changed in the templates:** a new field `{{NOT_CHECKED}}` in all four, and `{{ROOTS}}` in `design.md` and `document.md`. Whatever fills the templates has to fill them too. A calling skill passes on what the user named.
+- **Changed in the templates:** new fields: `{{NOT_CHECKED}}` in all four, `{{ROOTS}}` in `design.md` and `document.md`, and `{{NAMED}}` in `code.md` and `security.md`. Whatever fills the templates has to fill them too. A calling skill passes on what the user named.
 - **Changed:** `container-test.sh` checks its image argument before it creates anything.
 - **Changed:** the code reviewer's own rules say that the repo's documented test command runs as a command, also with a single quote in it, and the base remote in the skill's fetch command has quotes. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
 - **Tests:** the quoting texts that could be removed unnoticed are covered, and so are the new rule and the image check.
