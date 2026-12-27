@@ -57,7 +57,8 @@ with each control character in its escaped form
 If it is the target itself or the base branch, stop and tell the user
 `git rev-parse --verify --end-of-options '<name>^{commit}'`
 `git hash-object '<path>'`
-`git log -1 --format=%h -- '<path>'`
+`git --literal-pathspecs log -1 --format=%h -- '<path>'`
+a local branch as `refs/heads/<name>`
 `git ls-tree` shows a name with a double quote or a backslash in an escaped form; use the real name
 A private one is never quoted anywhere public
 and name it in the brief as not checked
