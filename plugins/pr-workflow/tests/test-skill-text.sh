@@ -443,5 +443,16 @@ for t in 'gets a new one when it ends a turn with `DONE`' 'never closes that one
 grep -q 'Nothing re-arms a watch after a crash' "$here/README.md" && no "README still says that nothing re-arms a watch" || ok
 grep -q 'Leave them empty for now' "$here/README.md" && no "README still says to leave the settings empty" || ok
 [ "$(jq -r .description "$pj")" = "$(jq -r '.plugins[] | select(.name == "pr-workflow") | .description' "$here/../../.claude-plugin/marketplace.json")" ] && ok || no "the two plugin descriptions differ"
+# A size limit for the role skills (#123): each loads in full at every start of its role, and the
+# intake's grew by half in four days without anyone noticing. A pull request may raise a number
+# here, but its description has to say so, and why.
+while read -r s limit; do
+  size=$(wc -c < "$here/skills/$s/SKILL.md" | tr -d ' ')
+  [ "$size" -le "$limit" ] && ok || no "skills/$s/SKILL.md has $size bytes, over its limit of $limit: shorten it, or raise the limit here and say so in the pull request"
+done <<'LIMITS'
+pr-intake 100000
+pr-orchestrator 49000
+pr-author 44000
+LIMITS
 echo "skill-text tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]
