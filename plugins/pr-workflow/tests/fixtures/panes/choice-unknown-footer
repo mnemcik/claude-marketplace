@@ -1,0 +1,9 @@
+ Bash command
+
+   rm -r build
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for: echo '? for shortcuts'
+   3. No
+ some new footer nobody has seen

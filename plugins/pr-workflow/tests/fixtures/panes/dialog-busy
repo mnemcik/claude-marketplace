@@ -1,0 +1,18 @@
+⏺ Reading the page now.
+
+✽ Working… (1m 17s · ↓ 5.0k tokens)
+
+ Bash command (1m 17s)
+
+   curl http://10.0.0.1:80/
+
+ Auto mode asks you, blocked in 1:24
+ ↓ 5.0k tokens
+   at-job in 10:30
+   sleep (5s); echo "↓ 7k tokens, blocked in 2:22"
+   * rm old...
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ tab to amend · esc to cancel
+  ◯ reviewer one  Running tests  3m 11s

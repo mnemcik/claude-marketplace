@@ -1,0 +1,10 @@
+ Bash command
+
+   rm -r build
+
+ This command needs a look
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ tab to amend · esc to cancel
+────────────────────────────────────────

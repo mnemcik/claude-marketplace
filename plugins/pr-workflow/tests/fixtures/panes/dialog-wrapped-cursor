@@ -1,0 +1,16 @@
+⏺ Merged.
+
+  DONE a-one
+
+✻ Worked for 9s
+
+ Bash command
+
+   rm -r build
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for: echo
+      ❯ esc to interrupt
+   3. No
+ tab to amend · esc to cancel

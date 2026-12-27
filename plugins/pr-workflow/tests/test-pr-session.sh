@@ -44,7 +44,7 @@ run() { "$BASH" "$ps" --state-dir "$st" "$@" 2>&1; }
 # Each start writes into a folder of its own (#33); find it from the start's own output:
 # pm OUTPUT gives the prompt a manual-mode start printed; pl the launcher of the last
 # full-mode start (from the tmux stub's log); none() counts the folders for a window.
-pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))"$/\1/p' | tail -1; }
+pm() { printf '%s\n' "$1" | sed -n 's/.*"\$(cat \([^)]*\))")\{0,1\}$/\1/p' | tail -1; }
 pl() { sed -n 's/.* bash \(.*launcher\.sh\)$/\1/p' "$LOG" | tail -1; }
 plp() { printf '%s/prompt.md' "$(dirname "$(pl)")"; }
 none() { ls -d "$st/prompts/$1".* 2>/dev/null | wc -l | tr -d ' '; }
@@ -156,6 +156,16 @@ chmod +x "$tmp/bin/claude-stub"
 export PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
 setting() { awk 'p{print; exit} $0=="--settings"{p=1}' "$1"; }
 today='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
+# The lean set (#89), written out here on its own: a change of the set must change this too.
+lean=$(jq -nc --argjson t "$today" '$t | .permissions.deny += ["ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]
+  | . + {disableClaudeAiConnectors: true, enableArtifact: false, disableWorkflows: true, skillOverrides:
+    (["dataviz","claude-api","update-config","keybindings-help","loop","schedule","run","eval-builder","plugin-authoring",
+      "fewer-permission-prompts","claude-approvals","claude-in-chrome","ship-local","steward","init","workflow-authoring"]
+     | map({(.): "off"}) | add)}')
+# same_settings ARGS-FILE EXPECTED-JSON: equal as JSON, keys in any order.
+same_settings() { [ -s "$1" ] && [ "$(setting "$1" | jq -cS .)" = "$(printf '%s' "$2" | jq -cS .)" ]; }
+ok() { if "${@:2}"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; fi; }
+no() { if "${@:2}"; then fail=$((fail+1)); echo "FAIL: $1"; else pass=$((pass+1)); fi; }
 launch() { # window; runs the written launcher (the stub tmux runs nothing)
   ARGS_OUT="$tmp/args-$1" bash "$(pl)" </dev/null >/dev/null 2>&1
 }
@@ -184,7 +194,7 @@ out=$(run --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "$I
 check "checkout: full mode starts" 0 $rc "$out" "started @9 a-6"
 launch a-6; s=$(setting "$tmp/args-a-6")
 check "checkout: additionalDirectories" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.additionalDirectories')" "[\"$tmp/co\"]"
-check "checkout: keeps the deny list" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.deny' )" "$(printf '%s' "$today" | jq -c '.permissions.deny')"
+check "checkout: keeps the deny list" 0 0 "$(printf '%s' "$s" | jq -c '.permissions.deny' )" "$(printf '%s' "$lean" | jq -c '.permissions.deny')"
 check "checkout: keeps crossSessionInbound" 0 0 "$(printf '%s' "$s" | jq -r '.crossSessionInbound')" "accept"
 check "checkout: prompt keeps checkout line" 0 0 "$(cat "$(plp)")" "checkout: $tmp/co"
 check "checkout: agent still passed" 0 0 "$(sed -n 2p "$tmp/args-a-6")" "pr-workflow:pr-author"
@@ -268,11 +278,44 @@ uni="$tmp/žlté ú"; mkdir -p "$uni"
 out=$(run --role author --window a-12 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --add-dir "$uni"); launch a-12
 [ "$(setting "$tmp/args-a-12" | jq -r '.permissions.additionalDirectories[0]')" = "$uni" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: valid non-ASCII folder not kept unchanged"; }
 out=$(run --role intake --window intake-x --dir "$tmp/ws" --orchestrator o); launch intake-x
-[ "$(setting "$tmp/args-intake-x")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: intake settings changed: $(setting "$tmp/args-intake-x")"; }
+same_settings "$tmp/args-intake-x" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: intake settings changed: $(setting "$tmp/args-intake-x")"; }
 out=$(run --role orchestrator --window orchestrator-9 --dir "$tmp/ws" --orchestrator o --tracker "$I"); launch orchestrator-9
-[ "$(setting "$tmp/args-orchestrator-9")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: successor settings changed"; }
+same_settings "$tmp/args-orchestrator-9" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: successor settings changed"; }
 out=$(run --role author --window a-10 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); launch a-10
-[ "$(setting "$tmp/args-a-10")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author without folders: settings changed"; }
+same_settings "$tmp/args-a-10" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: author without folders: settings changed"; }
+
+# Lean and full starts (#89): every role, with folders, in manual mode.
+for r in intake orchestrator author; do
+  extra=(); [ "$r" = author ] && extra=(--item "$I" --stop spec)
+  out=$(run --role "$r" --window "l-$r" --dir "$tmp/ws" --orchestrator o ${extra[@]+"${extra[@]}"}); launch "l-$r"
+  ok "[89] $r: lean settings" same_settings "$tmp/args-l-$r" "$lean"
+  ok "[89] $r: --no-chrome" grep -qx -- --no-chrome "$tmp/args-l-$r"
+  check "[89] $r: start line" 0 0 "$(grep '^start:' "$(plp)")" "start: lean"
+  out=$(run --role "$r" --window "f-$r" --dir "$tmp/ws" --orchestrator o --full-start ${extra[@]+"${extra[@]}"}); launch "f-$r"
+  [ "$(setting "$tmp/args-f-$r")" = "$today" ]; ok "[89] $r: a full start has today's settings, byte for byte" [ $? = 0 ]
+  no "[89] $r: a full start has no --no-chrome" grep -qx -- --no-chrome "$tmp/args-f-$r"
+  check "[89] $r: full start line" 0 0 "$(grep '^start:' "$(plp)")" "start: full"
+done
+out=$(run --role author --window f-co --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co" --full-start); launch f-co
+ok "[89] full start with a folder: today's settings plus the folder" same_settings "$tmp/args-f-co" \
+  "$(printf '%s' "$today" | jq -c --arg c "$tmp/co" '.permissions.additionalDirectories = [$c]')"
+out=$(run --role author --window l-co --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --checkout "$tmp/co"); launch l-co
+ok "[89] lean start with a folder: the lean set plus the folder" same_settings "$tmp/args-l-co" \
+  "$(printf '%s' "$lean" | jq -c --arg c "$tmp/co" '.permissions.additionalDirectories = [$c]')"
+out=$(unset TMUX; run --role intake --window l-m --dir "$tmp/ws" --orchestrator o); printed l-m "$out"
+ok "[89] manual mode: lean settings" same_settings "$tmp/args-l-m-manual" "$lean"
+ok "[89] manual mode: --no-chrome" grep -qx -- --no-chrome "$tmp/args-l-m-manual"
+out=$(unset TMUX; run --role intake --window f-m --dir "$tmp/ws" --orchestrator o --full-start); printed f-m "$out"
+ok "[89] manual full start: today's settings" same_settings "$tmp/args-f-m-manual" "$today"
+no "[89] manual full start: no --no-chrome" grep -qx -- --no-chrome "$tmp/args-f-m-manual"
+# The first orchestrator, as the README starts it (criterion 5).
+out=$(run --role orchestrator --window orchestrator --orchestrator orchestrator --dir "$tmp/ws"); launch orchestrator
+ok "[89] first orchestrator: lean settings" same_settings "$tmp/args-orchestrator" "$lean"
+no "[89] no settings file written" [ -e "$CLAUDE_CONFIG_DIR/settings.json" ]
+# A preamble with a start: line of its own: the last line is this start's.
+mkdir -p "$tmp/wsp/.claude/pr-workflow"; echo "start: full" > "$tmp/wsp/.claude/pr-workflow/preamble.md"
+out=$(run --role intake --window l-p --dir "$tmp/wsp" --orchestrator o)
+[ "$(grep '^start:' "$(plp)" | tail -1)" = "start: lean" ]; ok "[89] the last start: line is this start's" [ $? = 0 ]
 
 # The added-folder trust prompt (criterion 6), as Claude Code 2.1.336 shows it.
 added='Adding a new directory: /x/wt. This directory is part of the repository at /x/main. Trusting it trusts that whole repository ...
@@ -328,10 +371,11 @@ export TMUX=fake; : > "$LOG"
 out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
 check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
 launch a-w1; s=$(setting "$tmp/args-a-w1")
-check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", profile:"a"}')"
+check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {standing_decisions:false, context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", author_login:"", author_app_client_id:"", author_app_key_file:"", push_app_client_id:"", push_app_key_file:"", fork_owner:"", owner_login:"", profile:"a"}')"
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
+check "[1] a profiled start is lean too (#89)" 0 0 "$(printf '%s' "$s" | jq -c '[.disableClaudeAiConnectors, .enableArtifact, .disableWorkflows, (.skillOverrides | length), (.permissions.deny | index("ScheduleWakeup") != null)]')" "[true,false,true,16,true]"
 check "[1] deny keeps the agent rules" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[0]')" "Agent(pr-workflow:pr-author)"
 check "[1] launcher exports the variable" 0 0 "$(cat "$(pl)")" "export PR_WORKFLOW_PROFILE=a"
 check "[1] the session gets the variable" 0 0 "$(cat "$tmp/args-a-w1.env")" "a"
@@ -358,6 +402,18 @@ out=$(pa --profile a "${pid[@]}" --window a-w3 --orchestrator a-orchestrator); r
 check "#65 profile with an end check starts" 0 $rc "$out" "started @9 a-w3"
 launch a-w3
 check "#65 the profile's end check is passed" 0 0 "$(setting "$tmp/args-a-w3" | jq -r '.pluginConfigs["pr-workflow@m"].options.end_check')" "test -f .done"
+# standing_decisions (#54): optional, passed as given, and false (never the user settings' value) when absent.
+cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/us-sd.json"
+jq -c '.pluginConfigs["pr-workflow@m"].options += {standing_decisions:true}' "$tmp/us-sd.json" > "$CLAUDE_CONFIG_DIR/settings.json"
+si=0
+for v in '{standing_decisions:true}=true' '{standing_decisions:false}=false' '{}=false'; do
+  si=$((si+1)); mkprof a "$(printf '%s' "$A" | jq -c ". + ${v%%=*}")"
+  out=$(pa --profile a "${pid[@]}" --window a-s$si --orchestrator a-orchestrator); rc=$?
+  check "#54 profile ${v%%=*} starts" 0 $rc "$out" "started @9 a-s$si"
+  launch a-s$si
+  check "#54 profile ${v%%=*} passes ${v#*=}" 0 0 "=$(setting "$tmp/args-a-s$si" | jq -c '.pluginConfigs["pr-workflow@m"].options.standing_decisions')=" "=${v#*=}="
+done
+mv "$tmp/us-sd.json" "$CLAUDE_CONFIG_DIR/settings.json"
 # The gate App: both options or neither; a profile without them never gets the user settings' App.
 app_opts() { setting "$tmp/args-$1" | jq -c '.pluginConfigs["pr-workflow@m"].options | [.gate_app_client_id, .gate_app_key_file]'; }
 cp "$CLAUDE_CONFIG_DIR/settings.json" "$tmp/us-gate.json"
@@ -393,6 +449,9 @@ mkprof z "$(printf '%s' "$A" | jq -c '. + {profile:"z"}')"; bad "extra key" "unk
 mkprof z "$(printf '%s' "$A" | jq -c '.standing_merge = "true"')"; bad "wrong type" "standing_merge must be true or false"
 for v in '"300000"' 50000 300000.5 1e12 null; do
   mkprof z "$(printf '%s' "$A" | jq -c ".context_budget_tokens = $v")"; bad "budget $v" "context_budget_tokens must be a whole number from 100000 to below 1e12"
+done
+for v in '"true"' 1 null; do
+  mkprof z "$(printf '%s' "$A" | jq -c ".standing_decisions = $v")"; bad "standing_decisions $v" "standing_decisions must be true or false"
 done
 mkprof z "$(printf '%s' "$A" | jq -c '.end_check = 7')"; bad "end check not a string" "end_check must be a string without control characters"
 mkprof z "$(printf '%s' "$A" | jq -c '.end_check = "a\nb"')"; bad "end check with a newline" "end_check must be a string without control characters"
@@ -531,7 +590,7 @@ rm -f "${P:?}/e.json"
 # [8] an inherited profile.
 out=$(PR_WORKFLOW_PROFILE=a pa --profile b "${pid[@]}" --window b-x --orchestrator b-o); check "[8] another profile refused" 1 $? "$out" "this session runs profile a"
 out=$(PR_WORKFLOW_PROFILE=a run --role intake --window intake --dir "$tmp/ws" --orchestrator o "${pid[@]}"); check "[8] no profile refused" 1 $? "$out" "start children with --profile a"
-mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"
+mkdir -p "$tmp/cache/mk/pr-workflow/0.13.0/bin"; cp "$ps" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session"; cp -R "$here/lib" "$tmp/cache/mk/pr-workflow/0.13.0/"
 cps() { "$BASH" "$tmp/cache/mk/pr-workflow/0.13.0/bin/pr-session" --state-dir "$st" --role author --item "$I" --stop spec --dir "$tmp/ws" "$@" 2>&1; }
 out=$(PR_WORKFLOW_PROFILE=a cps --profile a --window a-x --orchestrator a-o); check "[8] the same profile passes" 2 $? "$out" ""
 out=$(PR_WORKFLOW_PROFILE=a pa --profile a "${pid[@]}" --window a-x --orchestrator a-o); check "[8] a profiled session outside the plugin cache" 1 $? "$out" "plugin cache only"
@@ -570,9 +629,10 @@ rm -f "${P:?}"/*.json; echo 'not json' > "$CLAUDE_CONFIG_DIR/settings.json"
 export TMUX=fake; : > "$LOG"
 out=$(run --role intake --window intake-n --dir "$tmp/ws" --orchestrator o); check "[11] no profile, broken user settings: starts" 0 $? "$out" "started @9 intake-n"
 launch intake-n
-[ "$(setting "$tmp/args-intake-n")" = "$today" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
+same_settings "$tmp/args-intake-n" "$lean" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: [11] settings differ from 0.12.0: $(setting "$tmp/args-intake-n")"; }
 check "[11] no variable in the launcher" 0 0 "$(grep -c PR_WORKFLOW_PROFILE "$(pl)")" "0"
 unset TMUX PR_SESSION_CLAUDE
+rm "$CLAUDE_CONFIG_DIR/settings.json"   # an author isn't started on settings that can't be read (test-pr-identity.sh)
 
 # Pane close-out (#65).
 nw() { ls -d "$watches"/w.* 2>/dev/null | wc -l | tr -d ' '; }
@@ -620,6 +680,67 @@ rm -rf "$watches"
 out=$(TMUX_PANE=%3 FAKE_WINDOWS="orchestrator-4" "$tmp/bin/claude" -c 'bash "$@"; exit $?' claude "$ps" --state-dir "$st" --role orchestrator --window orchestrator-4 --dir "$tmp/ws" --orchestrator orchestrator 2>&1); rc=$?
 check "#65 refused start: no watch" 1 $rc "$(nw)" "0"
 unset TMUX PR_SESSION_CLAUDE
+
+# --- #117: the session's ID, in the command and in the start folder.
+export TMUX=fake; unset PR_WORKFLOW_PROFILE
+sidof() { sed -n 's/.* --session-id \([^ ]*\) .*/\1/p' "$(pl)"; }
+sfile() { printf '%s/session' "$(dirname "$(pl)")"; }
+uuid='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+sids=""
+for r in author intake orchestrator; do
+  x=(); [ $r = author ] && x=(--item "$I" --stop spec); : > "$LOG"
+  out=$(run --role $r --window s-$r --dir "$tmp/ws" --orchestrator s-$r ${x[@]+"${x[@]}"}); check "[117] $r starts" 0 $? "$out"
+  s=$(sidof); sids="$sids$s "
+  printf '%s' "$s" | grep -Eq "$uuid"; ok "[117] $r: the command has a version 4 UUID" [ $? = 0 ]
+  ok "[117] $r: the start folder holds the same ID, and no profile" [ "$(cat "$(sfile)")" = "id=$s"$'\n'"profile=" ]
+done
+ok "[117] every start has an ID of its own" [ "$(printf '%s' "$sids" | tr ' ' '\n' | sort -u | grep -c .)" = 3 ]
+au117() { : > "$LOG"; run --role author --window "$1" --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec; }
+out=$(FAKE_PANE='Quick safety check' au117 s-trust); check "[117] trust prompt" 5 $? "$out"
+ok "[117] at a trust prompt the ID is recorded too" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+out=$(FAKE_GONE=1 au117 s-gone); check "[117] the window closes at once" 6 $? "$out"
+no "[117] then no ID is recorded" [ -e "$(sfile)" ]
+# While the screen is watched there is none yet: the stub looks when it is asked for the screen.
+sed 's/^  capture-pane)/  capture-pane) ls "$(dirname "$(sed -n "s,.* bash \\(.*launcher.sh\\)$,\\1,p" "$LOG" | tail -1)")" >> "$SEEN";/' "$tmp/bin/tmux" > "$tmp/tmux.look"
+mkdir -p "$tmp/look" "$tmp/nowin"; mv "$tmp/tmux.look" "$tmp/look/tmux"; chmod +x "$tmp/look/tmux"; : > "$tmp/seen"
+out=$(SEEN="$tmp/seen" PATH="$tmp/look:$PATH" au117 s-look); check "[117] start with a look at the folder" 0 $? "$out"
+ok "[117] while the screen is watched: the folder is there" grep -qx launcher.sh "$tmp/seen"
+no "[117] while the screen is watched: no ID yet" grep -qx session "$tmp/seen"
+ok "[117] afterwards there is one" [ -f "$(sfile)" ]
+sed 's/^  new-window).*/  new-window) exit 1 ;;/' "$tmp/bin/tmux" > "$tmp/nowin/tmux"; chmod +x "$tmp/nowin/tmux"
+out=$(PATH="$tmp/nowin:$PATH" au117 s-nowin); check "[117] new-window fails" 1 $? "$out" "new-window failed"
+no "[117] then no ID is recorded" [ -e "$(sfile)" ]
+# The watch can't be made, or its watcher can't start: recorded all the same, and the messages stay.
+mkdir -p "$tmp/nopane" "$tmp/norun"
+sed 's/^  display).*/  display) case "$*" in *pane_id*) exit 1 ;; *) echo sess ;; esac ;;/' "$tmp/bin/tmux" > "$tmp/nopane/tmux"
+awk '/^  new-window[)]/ {print "  run-shell) exit 1 ;;"} {print}' "$tmp/bin/tmux" > "$tmp/norun/tmux"; chmod +x "$tmp/nopane/tmux" "$tmp/norun/tmux"
+out=$(PATH="$tmp/nopane:$PATH" au117 s-nopane); check "[117] no watch" 0 $? "$out" "no pane watch for s-nopane (its pane couldn't be read); the owner closes its window"
+ok "[117] no watch: the ID is recorded" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+out=$(PATH="$tmp/norun:$PATH" au117 s-norun); check "[117] no watcher" 0 $? "$out" "didn't start; the owner closes that window"
+ok "[117] no watcher: the ID is recorded" [ "$(head -1 "$(sfile)")" = "id=$(sidof)" ]
+chmod 775 "$st/prompts"; out=$(au117 s-mode); check "[117] start with a group-writable prompts folder" 0 $? "$out"
+ok "[117] the prompts folder is private afterwards" [ -n "$(find "$st/prompts" -prune -perm 700)" ]
+# With a profile, the file names it.
+xdg0=$XDG_CONFIG_HOME; export XDG_CONFIG_HOME="$tmp/xdg117"; mkdir -p "$XDG_CONFIG_HOME/pr-workflow/profiles"
+echo '{"author_repos":"o/z1","intake_repos":"o/z1","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":"o/zt"}' > "$XDG_CONFIG_HOME/pr-workflow/profiles/pz.json"
+: > "$LOG"; out=$(run --role author --window pz-a --dir "$tmp/ws" --orchestrator pz-o --item "$I" --stop spec --profile pz --plugin-id pr-workflow@m)
+check "[117] a start with a profile" 0 $? "$out"; ok "[117] the profile is recorded" grep -qx profile=pz "$(sfile)"
+export XDG_CONFIG_HOME=$xdg0
+# The file can't be written: the start still counts.
+mkdir -p "$tmp/nomv"; printf '#!/bin/bash\ncase "$*" in */session) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$tmp/nomv/mv"; chmod +x "$tmp/nomv/mv"
+out=$(PATH="$tmp/nomv:$PATH" au117 s-nomv); check "[117] the ID can't be recorded" 0 $? "$out" "can't record the session ID of s-nomv; if its pane watch is lost, the owner closes its window"
+ok "[117] and nothing is left behind" [ "$(ls -A "$(dirname "$(pl)")" | tr '\n' ' ')" = "launcher.sh prompt.md " ]
+# No random bytes: no start.
+mkdir -p "$tmp/nood"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nood/od"; chmod +x "$tmp/nood/od"
+out=$(PATH="$tmp/nood:$PATH" au117 s-nood); check "[117] no ID can be made" 1 $? "$out" "can't make a session ID"
+no "[117] then no window opens" grep -q new-window "$LOG"
+# Manual mode and --print: the command as before, no file.
+for m in tmux print; do
+  if [ $m = tmux ]; then out=$(unset TMUX; au117 s-m1); else out=$(run --role author --window s-m2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec --print); fi
+  check "[117] manual ($m)" 2 $? "$out"
+  no "[117] manual ($m): no session ID in the command" grep -q -- --session-id <<< "$out"
+  no "[117] manual ($m): no ID recorded" [ -e "$(dirname "$(pm "$out")")/session" ]
+done
 
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

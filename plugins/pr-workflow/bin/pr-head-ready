@@ -3,8 +3,14 @@
 # with text has an answer. Part of the pr-workflow plugin (skills pr-workflow:pr-author and pr-workflow:pr-intake).
 #
 # Usage:
-#   pr-head-ready check OWNER/REPO NUMBER [--line COMMENT_ID]
-#   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--head SHA] [--dry-run] [--] BODY_FILE
+#   pr-head-ready check OWNER/REPO NUMBER [--line COMMENT_ID] [--author LOGIN --owner LOGIN]
+#   pr-head-ready post OWNER/REPO NUMBER [--ack REVIEW_ID]... [--head SHA] [--dry-run] [--author LOGIN --owner LOGIN]
+#                      [--] BODY_FILE
+#
+# --author and --owner are for author sessions with a GitHub identity of their own (pr-identity): the App's login, with
+# its [bot], and the owner's. Then a reply by that App answers a thread, and lines and markers count when either of the
+# two wrote them, not only the authenticated account. `post` refuses under any other account. Two empty values count
+# as none.
 #
 # Open items:
 # - a review thread that isn't resolved and has no comment after its first one from an account that isn't a bot
@@ -32,28 +38,33 @@ export LC_ALL=C
 die() { echo "pr-head-ready: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "needs jq"
 MARK='<!-- pr-head-ready'
+lib="$(cd -P "$(dirname "$0")/../lib" 2>/dev/null && pwd)/owner-questions.sh"
+[ -f "$lib" ] || die "missing $lib"
+# shellcheck source=../lib/owner-questions.sh
+. "$lib"
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-# Every review thread of the PR as {url, open} (open: unresolved and no non-bot comment after the first).
+# Every review thread of the PR as {url, open} (open: unresolved and no answer after the first comment). An answer is a
+# comment by an account that isn't a bot (null: a deleted one), or by the author App. GraphQL names an App without the
+# [bot], and a person could register that name: it is the App only where GitHub also says Bot.
 threads() {
   local owner=${repo%%/*} name=${repo#*/} after="" page out all='[]' q qc
-  q='query($owner:String!,$name:String!,$num:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$num){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:100){pageInfo{hasNextPage endCursor} nodes{url createdAt publishedAt author{__typename}}}}}}}}'
-  qc='query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{author{__typename}}}}}}'
+  q='query($owner:String!,$name:String!,$num:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$num){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id isResolved comments(first:100){pageInfo{hasNextPage endCursor} nodes{url createdAt publishedAt author{__typename login}}}}}}}}'
+  qc='query($id:ID!,$after:String){node(id:$id){... on PullRequestReviewThread{comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{author{__typename login}}}}}}'
   # Every comment node must be an object with an author key, and a non-null author must carry __typename; a response
   # with errors, or any other shape, fails (a null node must not pass as a deleted account's answer).
-  local okc='def okc: type == "object" and has("author") and (.author == null or ((.author | type) == "object" and ((.author.__typename | type) == "string"))); '
+  local okc='def answer: .author == null or .author.__typename != "Bot" or ($a != "" and ((.author.login // "") | tostring | ascii_downcase) + "[bot]" == $a); def okc: type == "object" and has("author") and (.author == null or ((.author | type) == "object" and ((.author.__typename | type) == "string"))); '
   while :; do
     local a=(-f query="$q" -f owner="$owner" -f name="$name" -F num="$num")
     [ -n "$after" ] && a+=(-f after="$after")
     page=$(gh api graphql "${a[@]}") || return 1
     printf '%s' "$page" | jq -e 'type == "object" and (has("errors") | not)' >/dev/null 2>&1 || return 1
     out=$(printf '%s' "$page" | jq -e '.data.repository.pullRequest.reviewThreads' 2>/dev/null) || return 1
-    printf '%s' "$out" | jq -e "$okc"'(.pageInfo.hasNextPage | type) == "boolean" and (.nodes | type) == "array" and all(.nodes[]; type == "object" and (.id | type) == "string" and (.isResolved | type) == "boolean" and (.comments.pageInfo.hasNextPage | type) == "boolean" and (.comments.nodes | type) == "array" and all(.comments.nodes[]; okc))' >/dev/null 2>&1 || return 1
-    # A thread is answered if any comment after the first is by a non-bot (null author: a deleted account).
+    printf '%s' "$out" | jq -e --arg a "$author_l" "$okc"'(.pageInfo.hasNextPage | type) == "boolean" and (.nodes | type) == "array" and all(.nodes[]; type == "object" and (.id | type) == "string" and (.isResolved | type) == "boolean" and (.comments.pageInfo.hasNextPage | type) == "boolean" and (.comments.nodes | type) == "array" and all(.comments.nodes[]; okc))' >/dev/null 2>&1 || return 1
     local nodes
-    nodes=$(printf '%s' "$out" | jq -c '.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), at: (.comments.nodes[0] | (.publishedAt // .createdAt) // ""), resolved: .isResolved,
-        answered: ([.comments.nodes[1:][] | select(.author == null or .author.__typename != "Bot")] | length > 0),
+    nodes=$(printf '%s' "$out" | jq -c --arg a "$author_l" "$okc"'.nodes[] | {id, url: (.comments.nodes[0].url // "thread \(.id) (no comments)"), at: (.comments.nodes[0] | (.publishedAt // .createdAt) // ""), resolved: .isResolved,
+        answered: any(.comments.nodes[1:][]; answer),
         more: .comments.pageInfo.hasNextPage, cursor: .comments.pageInfo.endCursor}') || return 1
     while IFS= read -r t; do
       [ -n "$t" ] || continue
@@ -66,8 +77,8 @@ threads() {
         cp=$(gh api graphql -f query="$qc" -f id="$id" -f after="$cur") || return 1
         printf '%s' "$cp" | jq -e 'type == "object" and (has("errors") | not)' >/dev/null 2>&1 || return 1
         cp=$(printf '%s' "$cp" | jq -ce '.data.node.comments') || return 1
-        printf '%s' "$cp" | jq -e "$okc"'(.pageInfo.hasNextPage | type) == "boolean" and (.nodes | type) == "array" and all(.nodes[]; okc)' >/dev/null 2>&1 || return 1
-        ans=$(printf '%s' "$cp" | jq '[.nodes[] | select(.author == null or .author.__typename != "Bot")] | length > 0') || return 1
+        printf '%s' "$cp" | jq -e --arg a "$author_l" "$okc"'(.pageInfo.hasNextPage | type) == "boolean" and (.nodes | type) == "array" and all(.nodes[]; okc)' >/dev/null 2>&1 || return 1
+        ans=$(printf '%s' "$cp" | jq --arg a "$author_l" "$okc"'any(.nodes[]; answer)') || return 1
         more=$(printf '%s' "$cp" | jq -r .pageInfo.hasNextPage); cur=$(printf '%s' "$cp" | jq -r '.pageInfo.endCursor // ""')
       done
       all=$(printf '%s' "$all" | jq -c --argjson t "$t" --argjson a "$ans" '. + [{url: $t.url, at: $t.at, open: (($t.resolved | not) and ($a | not))}]') || return 1
@@ -79,10 +90,22 @@ threads() {
   printf '%s' "$all"
 }
 
-# Reads everything; sets me, head, reviews (JSON array), acked (JSON {id: comment url}), thr (JSON array).
+# Reads everything; sets ours (whose lines and markers count, a JSON array in lower case) and who (the same, to print), head, reviews (JSON array), acked (JSON {id: comment url}), thr (JSON array).
 load() {
-  me=$(gh api user --jq .login) || die "can't read the authenticated login"
-  [ -n "$me" ] || die "can't read the authenticated login"
+  local me=""
+  if [ -z "$author_l" ]; then
+    me=$(gh api user --jq .login) || die "can't read the authenticated login"
+    [ -n "$me" ] || die "can't read the authenticated login"
+    who=$me
+  else
+    who="$owner or $author"
+    # `gh api user` fails for an App; this answers for both. A line by a third account would count nowhere.
+    if [ "$cmd" = post ]; then
+      me=$(gh api graphql -f query='{viewer{login}}' --jq '.data.viewer.login // ""') && [ -n "$me" ] || die "can't read the authenticated login"
+      case "$(printf '%s' "$me" | tr '[:upper:]' '[:lower:]')" in "$author_l"|"$owner_l") ;; *) die "gh works as $me here, not as $who, so the line wouldn't count" ;; esac
+    fi
+  fi
+  ours=$(jq -nc --arg m "$me" --arg a "$author_l" --arg o "$owner_l" '(if $a == "" then [$m] else [$a, $o] end) | map(ascii_downcase)') || die "can't read the logins"
   local pr st
   pr=$(gh api "repos/$repo/pulls/$num") || die "can't read $repo#$num"
   st=$(printf '%s' "$pr" | jq -r '.state // ""'); head=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
@@ -90,17 +113,17 @@ load() {
   [[ $head =~ ^[0-9a-f]{40}$ ]] || die "can't read the head of $repo#$num"
   local cm
   cm=$(gh api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | {id: (.id | tostring), u: (.user.login // ""), b: (.body // ""), url: .html_url, at: .created_at}') || die "can't list the comments of $repo#$num"
-  # The acked set: ids in the marker on the last non-empty line of a comment by this account whose first line
+  # The acked set: ids in the marker on the last non-empty line of a comment by one of these accounts whose first line
   # starts "head <sha> ready".
   # With --line, the time of that comment: later reviews, threads and markers don't count.
   lt=""
   if [ -n "$line_id" ]; then
-    # It must be a "head ready" line by this account; any other id fails closed.
-    lt=$(printf '%s' "$cm" | jq -rs --arg i "$line_id" --arg me "$me" 'map(select(.id == $i and .u == $me and (.b | gsub("\r"; "") | split("\n")[0] | test("^head `[0-9a-f]{7,40}` ready")))) | .[0].at // ""') || die "can't read the comments of $repo#$num"
-    [ -n "$lt" ] || die "--line $line_id: no \"head ready\" comment by $me with this id on $repo#$num"
+    # It must be a "head ready" line by one of these accounts; any other id fails closed.
+    lt=$(printf '%s' "$cm" | jq -rs --arg i "$line_id" --argjson ours "$ours" 'map(select(.id == $i and (.u | ascii_downcase | IN($ours[])) and (.b | gsub("\r"; "") | split("\n")[0] | test("^head `[0-9a-f]{7,40}` ready")))) | .[0].at // ""') || die "can't read the comments of $repo#$num"
+    [ -n "$lt" ] || die "--line $line_id: no \"head ready\" comment by $who with this id on $repo#$num"
   fi
-  acked=$(printf '%s' "$cm" | jq -sc --arg me "$me" --arg lt "$lt" '
-    [ .[] | select(.u == $me) | select($lt == "" or .at <= $lt)
+  acked=$(printf '%s' "$cm" | jq -sc --argjson ours "$ours" --arg lt "$lt" '
+    [ .[] | select(.u | ascii_downcase | IN($ours[])) | select($lt == "" or .at <= $lt)
       | (.b | gsub("\r"; "") | split("\n") | map(sub("[ \t]+$"; ""))) as $l
       | ($l | map(select(length > 0))) as $ne
       | select(($ne | length) > 1 and ($l[0] | test("^head `[0-9a-f]{7,40}` ready")))
@@ -124,7 +147,7 @@ report() {
 }
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
-line_id=""
+line_id="" author="" owner=""
 case "$cmd" in
   check|post) ;;
   -h|--help) usage; exit 0 ;;
@@ -144,9 +167,12 @@ if [ "$cmd" = check ]; then
       --line) [ $# -ge 2 ] || die "--line needs a comment id"; line_id=$2; shift 2
               case "$line_id" in ''|*[!0-9]*) die "--line needs a comment's numeric id, got '$line_id'" ;; esac
               line_id=$(printf '%s' "$line_id" | sed 's/^0*\([0-9]\)/\1/') ;;
-      *) die "check takes OWNER/REPO NUMBER [--line COMMENT_ID] only" ;;
+      --author) [ $# -ge 2 ] || die "--author needs a login"; author=$2; shift 2 ;;
+      --owner) [ $# -ge 2 ] || die "--owner needs a login"; owner=$2; shift 2 ;;
+      *) die "check takes OWNER/REPO NUMBER [--line COMMENT_ID] [--author LOGIN --owner LOGIN] only" ;;
     esac
   done
+  who_check "$author" "$owner"
   load
   report '[]'; rc=$?
   case $rc in
@@ -161,6 +187,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ack) [ $# -ge 2 ] || die "--ack needs a review id"; acks+=("$2"); shift 2 ;;
     --dry-run) dry=1; shift ;;
+    --author) [ $# -ge 2 ] || die "--author needs a login"; author=$2; shift 2 ;;
+    --owner) [ $# -ge 2 ] || die "--owner needs a login"; owner=$2; shift 2 ;;
     --head) [ $# -ge 2 ] || die "--head needs a sha"; [ -z "$want" ] || die "--head given twice"; want=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]'); shift 2
             [[ $want =~ ^[0-9a-f]{7,40}$ ]] || die "--head needs 7-40 hex characters, got '$want'" ;;
     --) shift; [ $# -le 1 ] || die "one BODY_FILE only"; [ $# = 0 ] || { [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift; } ;;
@@ -168,6 +196,7 @@ while [ $# -gt 0 ]; do
     *) [ -z "$body" ] || die "one BODY_FILE only"; body=$1; shift ;;
   esac
 done
+who_check "$author" "$owner"
 [ -n "$body" ] || die "BODY_FILE missing"
 [ -f "$body" ] || die "no such file: $body"
 text=$(cat -- "$body") || die "can't read $body"

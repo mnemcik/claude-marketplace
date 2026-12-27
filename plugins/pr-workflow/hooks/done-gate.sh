@@ -20,6 +20,9 @@
 #   timers     the Stop input's background_tasks and session_crons are empty, and no
 #              caffeinate or systemd-inhibit runs below a tool shell of this session (Claude
 #              Code's own keep-awake, a direct child of its process, doesn't count)
+# An author without a working watch (#117: resumed after a restart, or its watcher gave up or died) gets a
+# new one at the Stop when bin/pr-session recorded this session's ID in a start folder
+# (${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/prompts/<window>.XXXXXX/session).
 # Pane watches are bin/pr-pane-close's folders under
 # ${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes. Bad input or a missing jq allows.
 export LC_ALL=C
@@ -88,22 +91,45 @@ tmo() {
   return $rc
 }
 
-# This session's Claude Code process: the first ancestor whose command's basename is claude.
+# As in bin/pr-pane-close. kind PID: 0: Claude Code, 1: surely a shell, or a script that an interpreter runs, 2: anything else, or nobody can tell.
+# Claude Code's name (left in kname) is claude, or a version, the file name of the native install's binary; a script of
+# that name is a wrapper. On Linux a script's process has the script's name, so the program is read from /proc, where it
+# stands on its own; elsewhere the name is the program's.
+kind() {
+  local a=""
+  kname=$(ps -o comm= -p "$1" 2>/dev/null); kname=${kname##*/}
+  [ -n "$kname" ] || return 2
+  { IFS= read -r -d '' a < "/proc/$1/cmdline"; } 2>/dev/null
+  a=${a:-$kname}; a=${a##*/}
+  case "${a#-}" in
+    sh|bash|zsh|dash|ash|ksh|ksh93|mksh|csh|tcsh|fish|nu|elvish|pwsh) return 1 ;;
+    [Pp]ython|[Pp]ython[0-9]*|perl|perl[0-9]*|ruby|ruby[0-9]*) return 1 ;;  # not node or bun: they can be Claude Code
+  esac
+  claude_name "$kname" || return 2
+}
+claude_name() { case "$1" in claude|[0-9]*.[0-9]*.[0-9]*) return 0 ;; esac; return 1; }
+# claude_pid: this session's Claude Code process, the first such ancestor (for another role than an author a wrapper of
+# that name counts too), and 1 when only shells and scripts stand between it and this hook. Else 0: the process next to
+# the hook may be a Claude Code with an unknown name, and the one found another session's.
 claude_pid() {
-  local p=$$ i=0 l c
+  local p=$$ i=0 k own=1
   while [ "$i" -lt 12 ]; do
-    l=$(ps -o ppid=,comm= -p "$p" 2>/dev/null) || return 1
-    [ -n "$l" ] || return 1
-    c=$(printf '%s' "$l" | sed 's/^ *[0-9]* *//'); c=${c##*/}
-    if [ "$c" = claude ] && [ "$p" != $$ ]; then echo "$p"; return 0; fi
-    p=$(printf '%s' "$l" | awk '{print $1}')
+    if [ "$p" != $$ ]; then
+      kind "$p"; k=$?
+      if [ "$k" = 0 ] || { [ "$role" != author ] && claude_name "$kname"; }; then echo "$p $own"; return 0; fi
+      [ "$k" = 1 ] || own=0
+    fi
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
     case "$p" in ''|*[!0-9]*|0|1) return 1 ;; esac
     i=$((i + 1))
   done
   return 1
 }
-cpid=$(claude_pid) || cpid=""
-cparent=""; [ -n "$cpid" ] && cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
+cpid="" own=0 cparent=""
+c=$(claude_pid) && { cpid=${c% *}; own=${c#* }; }
+[ -z "$cpid" ] || cparent=$(ps -o ppid= -p "$cpid" 2>/dev/null | tr -d ' ')
+# The parent's watch is this author's only when the parent is surely a shell or a script (#117), not another session.
+if [ -n "$cparent" ] && [ "$role" = author ]; then kind "$cparent"; [ $? = 1 ] || cparent=""; fi
 
 start="" scwd=""
 if regular "$sfile"; then IFS=$'\t' read -r start scwd < "$sfile" || true; fi
@@ -177,8 +203,12 @@ fi
 
 # The session's open pane watches: target pane = $TMUX_PANE and pid = this Claude pid.
 root="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/panes"
-watches=()
-if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; then
+find_watches() {
+  local d wpid
+  watches=()
+  # An author's window closes by itself, so only when the process found is surely this session's own.
+  [ "$role" != author ] || [ "$own" = 1 ] || return 0
+  { [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ]; } || return 0
   for d in "$root"/w.*; do
     [ -d "$d" ] && [ ! -L "$d" ] && regular "$d/target" || continue
     [ -e "$d/acked" ] || [ -e "$d/superseded" ] && continue
@@ -188,7 +218,51 @@ if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ -d "$root" ] && [ ! -L "$root"
     [ "$wpid" = "$cpid" ] || { [ -n "$cparent" ] && [ "$wpid" = "$cparent" ]; } || continue
     watches+=("$d")
   done
-fi
+}
+find_watches
+
+# start_record: the start folder that holds this session's ID, into sname (its window) and sprofile. Exactly one
+# has to; a folder with a value that isn't valid doesn't count. Values are only compared and passed on.
+start_record() {
+  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i pr hits=0
+  printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
+  [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
+  for d in "$p"/*; do
+    # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && regular "$d/session" && [ -O "$d/session" ] || continue
+    i="" pr="-"
+    # Two short lines; of a longer file only the beginning is read.
+    while IFS= read -r l; do
+      case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
+    done 2>/dev/null <<< "$(head -c 400 "$d/session")"
+    [ "$i" = "$session" ] || continue
+    n=${d##*/}; n=${n%.??????}
+    [ "$n" != "${d##*/}" ] || continue
+    case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+    case "$pr" in *[!A-Za-z0-9_]*|_*) continue ;; esac
+    [ "${#pr}" -le 32 ] || continue
+    hits=$((hits + 1)); sname=$n sprofile=$pr
+  done
+  [ "$hits" = 1 ]
+}
+# rearm: a new watch for an author whose own is lost. The record is looked up first: it is written after the
+# watcher's start, so "doesn't work" can't mean "not started yet". 10 s for all calls, and no output waited for.
+rearm() {
+  local pc end=$((SECONDS + 10)) d old=() sname="" sprofile=""
+  pc="$(cd -P "$(dirname "$0")/../bin" 2>/dev/null && pwd)/pr-pane-close"
+  [ -f "$pc" ] && start_record || return 0
+  for d in ${watches[@]+"${watches[@]}"}; do
+    [ "$SECONDS" -lt "$end" ] || return 0
+    tmo $((end - SECONDS)) bash "$pc" works "${d##*/}" </dev/null >/dev/null 2>&1
+    [ $? = 1 ] || return 0  # it works, or nobody can tell
+    old+=("${d##*/}")
+  done
+  [ "$SECONDS" -lt "$end" ] || return 0
+  tmo $((end - SECONDS)) bash "$pc" rearm --pane "$TMUX_PANE" --pid "$cpid" --name "$sname" --profile "$sprofile" \
+    ${old[@]+"${old[@]}"} </dev/null >/dev/null 2>&1
+  find_watches
+}
+if [ "$event" = Stop ] && [ "$role" = author ] && [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ] && [ "$own" = 1 ]; then rearm; fi
 
 list=$(printf -- '- %s\n' ${items[@]+"${items[@]}"})
 if [ ${#items[@]} -eq 0 ]; then

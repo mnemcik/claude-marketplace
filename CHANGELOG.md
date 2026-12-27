@@ -257,6 +257,56 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.27.0 — 2026-12-26 — a resumed author's window closes again
+
+- **Fixed:** an author whose pane watch was lost, because tmux or the machine restarted or the watch gave up, kept its window open after its `DONE`. The `DONE` gate now makes the watch again and the window closes as usual. It works for authors started by `pr-session` 0.27.0 or newer in tmux and resumed under the same session ID. ([#117](https://github.com/mnemcik/claude-marketplace/issues/117), step 1)
+- **Added:** `pr-session` gives every session it starts in tmux a session ID and records it, with the profile, in the start folder.
+- **Added:** `pr-pane-close works` and `pr-pane-close rearm`, which the gate uses.
+- **Changed:** an author's window now also closes when Claude Code runs more than one level below the pane's own process, as when a script resumed it. A Claude Code session started from inside another one never closes that one's window.
+- **Changed:** the `DONE` gate also recognises a Claude Code process that is named by its version number. An author whose process has any other name keeps its window open, and so does one that a program other than a shell or a script started and still waits for. For an orchestrator started under a version number, the check for a running keep-awake no longer gets skipped.
+
+### 0.26.0 — 2026-12-25 — the roles know the author sessions' own GitHub identity
+
+- **Added:** with the seven settings of 0.25.0 filled in, `pr-author`, `pr-intake` and `pr-orchestrator` follow rules for that identity: whose posts count (what the author App posts is an author's, never your word), pull requests from the fork, and the intake approving them itself instead of asking CodeRabbit. The README has the setup guide, how to change a key and how to switch it off ("pr-identity"). With the settings empty the roles work as before. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 2)
+- **Added:** `pr-fork-runs` starts the workflow runs that wait on an author session's pull request, and says whether they are done. It refuses anybody else's pull request.
+- **Added:** `pr-owner-post trusted` says whether only you touched a comment of yours: it fails when another account edited it last or deleted a comment on the item after it. It prints the text it checked. The roles run it before they act on what you wrote, when the identity is configured.
+- **Added:** `--author` and `--owner` for `pr-head-ready` and `pr-owner-post`, and `--author` for `pr-status`, so that they count the author App's posts as an author's. Without them nothing changes, except that `pr-owner-post post` now refuses under any App.
+- **Changed:** `pr-identity check` also fails when the state folder can't be used, and names the command that repairs a folder others can write to. Before, only the author's start found it.
+- **Changed:** `pr-head-ready` needs the plugin's `lib/` folder next to its `bin/`, as `pr-owner-post` and `pr-status` do: a copy of the script alone no longer runs.
+- **Changed:** `pr-status` never takes an App that has your account's name for you.
+- **Changed:** `pr-status` counts unpushed commits against the branch a clone pushes to, when that is another remote than the one it fetches from.
+- **Fixed:** the text of 0.25.0 said that nothing changes while the settings are empty. One thing does: an author's start command names the settings that `pr-session` read.
+
+### 0.25.0 — 2026-12-25 — author sessions can get a GitHub identity of their own (off by default)
+
+- **Added:** `pr-identity` signs an author session in to GitHub as two GitHub Apps instead of the account `gh` is signed in as: one that works on pull requests and issues in the repos, and one that can push only to their forks. The session gets tokens that end after an hour and are renewed while it runs, never a key, and it never falls back to your account. `check`, `run`, `whoami`, `checkout` and `fork` are described in the README ("pr-identity"). ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 2)
+- **Added:** seven settings, `author_login` to `owner_login`, also allowed in a profile. Leave them empty for now: the role skills learn the identity in the next version. With all seven empty nothing changes; with only some of them filled in, or settings that can't be read, `pr-session` starts no author. A half-filled profile stops every start, as any faulty profile does.
+- **Changed:** with the settings filled in, `pr-session` checks the two Apps' rights and installations before it starts an author, and runs the author under `pr-identity run`. The intake and the orchestrator start as before.
+- **Changed:** `pr-session` writes `HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and the profile into an author's start command, set or unset as it read them itself. A new tmux window has the tmux server's environment, so an author could read other settings than the ones that were checked.
+- **Fixed:** `pr-session` started through a link finds the plugin's other files.
+
+### 0.24.0 — 2026-12-25 — role sessions start without the tools they never use, and `pr-usage`
+
+- **Changed:** `pr-session` starts every author, intake and orchestrator lean: without the claude.ai connectors, the browser, the artifact and workflow tools, three other tools and 16 built-in skills that no role used in a measured week. A session's first request holds about 26,000 tokens less of 62,000 to 64,000. Only the flow's own sessions change, and no settings file is written. ([#89](https://github.com/mnemcik/claude-marketplace/issues/89))
+- **Added:** `pr-session --full-start` for an item that needs a browser or a connector. The orchestrator uses it only when the item's agreement or the owner's own word says so. An author that finds out later asks on the item and hands over.
+- **Changed:** the first orchestrator is started with `pr-session` too (README, "The orchestrator"). The older `claude --agent …` command still works, but starts with every tool.
+- **Added:** `pr-usage --since <date>` reports, from the local session logs, what each role's sessions used and cost, and the review rounds and the room of lean intakes for the decision on #88's worker. It prints numbers only.
+
+### 0.23.0 — 2026-12-24 — messages that lead with what needs you, and `pr-status`
+
+- **Changed (breaking):** the status block is now the whole message, in one layout for the three roles: what happened, what needs the owner (one decision explained, the others as one line each), a table or a line with the state, what to check, and the question again. The marks are 🔵 working, 🟡 waiting but not on you, 🔴 waiting on you, 🟢 finished, ⚠️ problem; the old words and the seven-column table are gone, and every link is a full URL. Restart the orchestrator, the intake and the authors to get it; a session on an older version keeps its block. ([#55](https://github.com/mnemcik/claude-marketplace/issues/55))
+- **Added:** `pr-status` prints the orchestrator's message from tmux and GitHub, and the session fills in only the parts that need judgement. It lists every open session of the run, marks what changed since the last message, prints one line when nothing did, and names every read that failed. `--json` gives the same data to scripts.
+- **Changed:** the output of `pr-owner-post show` no longer goes into the orchestrator's messages. The session reads all of it before it explains a question and again before it posts the answer, and tells the owner what changed in between.
+- **Changed:** two first lines are fixed, so the state can be read from GitHub: a maintainer review starts ``Review <n> (maintainer side) at `<sha7>`: clean`` or `: not clean`, and an author's proposal `Question for the owner: proposed analysis` or `: proposed agreement`.
+- **Fixed:** a PR whose "head ready" line was refused, and a draft PR, no longer count as handed over, and a release hold that fits none of the words waits on the owner. ([#107](https://github.com/mnemcik/claude-marketplace/issues/107))
+
+### 0.22.0 — 2026-12-23 — standing decisions
+
+- **Added:** `standing_decisions` (default `false`). With it on, an author or the intake settles a gap in an agreed spec without asking, when the gap is of an allowed kind and no exception applies. Each decision is recorded in one comment, checked by the other role before the gate, listed in the status block while its issue is open (label `decision-applied`), and can be overturned with a `Decision overturned:` post on the issue (label `decision-overturned`): before the gate, the approval and every merge the intake compares the PR with the overturns as they read then and holds a PR that doesn't do what one says, after the merge it opens a follow-up issue. An agreement can opt its item out. ([#54](https://github.com/mnemcik/claude-marketplace/issues/54))
+- **Added:** a profile can hold `standing_decisions` (optional). Add it only after updating the plugin and restarting every orchestrator: an older `pr-session` refuses every start while any profile has it.
+- **Changed:** the intake reads the item's issue for a `Decision overturned:` comment at every wake for a PR and before the gate, the approval and the merge, also with the setting off.
+- **Changed:** an author may hand back an unchanged head when its answers needed no push, and the status templates of the intake and the orchestrator have a line for decisions.
+
 ### 0.21.0 — 2026-12-23 — the gate status is set and read with `pr-gate`, through a GitHub App when one is configured
 
 - **Added:** `pr-gate`. `post` sets the gate status on the head the intake reviewed, `check` says whether it is set on the current head, `app` shows what the App may do and where. With the new settings `gate_app_client_id` and `gate_app_key_file` it works as a dedicated GitHub App, so branch protection can accept the gate from that App alone; before, anything that could post a status or run a job of that name could turn it green. Without them the gate is set by the account `gh` is signed in as, as before. The README has the App's setup, key rotation and limits. ([consigliere#255](https://github.com/mnemcik/consigliere/issues/255))
