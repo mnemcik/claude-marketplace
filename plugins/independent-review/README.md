@@ -21,8 +21,8 @@ Independent, fresh-context review as one repeatable step.
 **What a reviewer knows:** its brief and the target. It starts without the rule files of the workspace, the project and the user: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/` (`omitClaudeMd`, needs Claude Code 2.1.271; an older version ignores it and loads them). Managed policy files still load, and so do a subfolder's `CLAUDE.md` and path-scoped rules that match a file it works with. The brief names the rule files of the repo under review. A personal rule in your own `CLAUDE.md` reaches a reviewer only when the brief states it. The security brief names no rule files: its reviewer looks up narrower rules in the repo's docs on the base commit, and the correctness reviewer checks the repo's rules.
 
 **Read-only:**
-- `doc-reviewer` is read-only by its tool list. It opens only the paths in its brief and files in the target's repo.
-- A local file outside the target's repo or workspace that the target names (a source it cites, for example) is not opened and is recorded as not checked, unless you name that file.
+- `doc-reviewer` is read-only by its tool list. It opens only the paths in its brief and files its own search finds in the target's repo, or in a folder you named.
+- A local file outside the target's repo or workspace that the target names (a source it cites, for example) is not opened and is recorded as not checked, unless you name the file, its folder or its repo. The home folder can't be named.
 - `code-reviewer` works in a throwaway detached checkout at the pinned commit. In `container` mode it writes nothing on the host; the skill checks the checkout after the run and removes the run's containers by their name prefix.
 - For code in the session's own repo, the built-in `/code-review` adds a second opinion.
 
