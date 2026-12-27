@@ -14,6 +14,7 @@ cat > "$tmp/bin/gh" <<'E'
 #!/bin/bash
 [ "$1" = api ] || exit 1; shift
 [ "$1" != --paginate ] || shift
+[ "$1" != -H ] || shift 2
 echo "$1" >> "$FIX/calls"
 case "$1" in
   repos/o/r/pulls/5) if [ -f "$FIX/pr.2" ] && [ "$(grep -c pulls/5 "$FIX/calls")" -gt 1 ]; then f=pr.2; else f=pr; fi ;;
@@ -21,6 +22,8 @@ case "$1" in
   "repos/o/r/actions/runs/"*"/jobs?filter=latest&per_page=100") f=${1#*runs/}; f=jobs.${f%%/*} ;;
   repos/o/r/branches/rel%2F1) f=branch ;;
   "repos/o/r/rules/branches/rel%2F1?per_page=100") f=rules ;;
+  "repos/o/r/contents/.github/workflows?ref="*) echo '[{"name":"ci.yml","path":".github/workflows/ci.yml","type":"file"}]'; exit ;;
+  "repos/o/r/contents/.github/workflows/ci.yml?ref="*) echo 'on: pull_request'; exit ;;
   *) exit 1 ;;
 esac
 cat "$FIX/$f" 2>/dev/null
@@ -55,9 +58,9 @@ c() { run check o/r 5 --tested-here macos-latest; }
 t() { if [ "$rc" = "$2" ] && case "$out" in *"$3"*) true ;; *) false ;; esac; then ok; else no "$1: exit $rc, want $2 and: $3"; fi; }
 
 # A1
-reset; c; t "only the macOS job waits" 0 "done: nothing else is still going on o/r#5 @ $H"; t "it is named" 0 "not waited for, tested here: $mac (run 1)"
+reset; c; t "only the macOS job waits" 0 "done: nothing else is still going on o/r#5 @ $H"; t "it is named" 0 "not waited for, tested here: $mac (run 1, job 102)"
 reset; run check o/r 5; t "without the option" 2 "run 1 (CI) is still going"; [ "$(grep -c 'jobs\|branches' "$FIX/calls")" = 0 ] && ok || no "without the option nothing more is read"
-for s in in_progress waiting pending requested; do reset; edit jobs.1 ".jobs[2].status = \"$s\""; c; t "the macOS job is $s" 0 "$mac"; done
+for s in in_progress pending requested; do reset; edit jobs.1 ".jobs[2].status = \"$s\""; c; t "the macOS job is $s" 0 "$mac"; done
 reset; run check o/r 5 --tested-here MacOS-Latest; t "the label in another case" 0 "$mac"
 reset; edit runs '.workflow_runs[0].status = "completed"'; c; t "every run ended" 0 "done: 2 runs"
 # A2: as on cg-extensions#127.
@@ -65,6 +68,7 @@ reset; required manifests=$A gate=99; jobs 1 manifests ubuntu-latest completed "
 t "a Linux job waits too" 2 "run 1 (CI): tmux (ubuntu-latest) is still going"; case "$out" in *macos*) no "only what holds is named" ;; *) ok ;; esac
 reset; run check o/r 5 --tested-here windows-latest; t "another label" 2 "$mac is still going"
 reset; edit jobs.1 '.jobs[2].labels = []'; c; t "a job without a label" 2 "$mac is still going"
+reset; edit jobs.2 '.jobs[0].name = "Extra" | .jobs[0].status = "queued"'; required Lint=$A; c; t "a job of a run that had ended is going again" 2 "run 2 (CI): Extra is still going"
 # A3
 reset; edit jobs.1 '.jobs[0].status = "queued"'; c; t "a required check is still going" 2 "the required check Lint is still going"
 reset; jobs 1 Lint ubuntu-latest completed "$mac" macos-latest queued; c; t "a required check isn't listed yet" 2 "the required check $win has no finished job"
@@ -82,8 +86,11 @@ reset; required; c; t "nothing is required" 0 "$mac"
 reset; required "$mac=$A"; c; t "the macOS job is required" 2 "the required check $mac is still going"
 # A5, and what holds it as before.
 reset; run_ 3 30 completed action_required; c; t "a run waits for an approval" 2 "run 3 (CI) waits for an approval"
+reset; edit jobs.1 '.jobs[2].status = "waiting"'; c; t "the macOS job waits for an approval" 2 "$mac waits for an approval"
+reset; edit runs '.workflow_runs[].event = "push"'; c; t "no run of the pull request's own" 2 "has no run yet"
 reset; edit jobs.1 '.jobs[2].status = "completed"'; c; t "still going without an unfinished job" 2 "lists no unfinished job"
 reset; pr pr.2 '.head.sha = "ffffff1234567890abcdef1234567890abcdef12"'; c; t "the head moved" 2 "moved from abcdef1 to ffffff1"
+reset; pr pr.2 '.base.ref = "main"'; c; t "the base changed" 2 "the base branch of o/r#5 changed meanwhile"
 reset; pr pr '.mergeable = false'; c; t "a conflict" 3 "has a conflict with its base"
 reset; pr pr '.mergeable = null'; c; t "a conflict not worked out yet" 2 "still working out"
 for m in null true; do reset; pr pr ".mergeable = $m"; pr pr.2 '.mergeable = false'; c; t "a conflict that shows meanwhile (from $m)" 3 "has a conflict with its base"; done
@@ -96,6 +103,7 @@ reset; edit jobs.1 '.jobs[2].id = .jobs[1].id'; c; t "a job listed twice" 1 "can
 for x in '.jobs[2].labels = null' '.jobs[2].status = null' '.jobs[2].name = ""' '.jobs[2].run_id = 2'; do reset; edit jobs.1 "$x"; c; t "jobs with $x" 1 "can't list the jobs of run 1"; done
 reset; edit runs '.workflow_runs[1].workflow_id = null'; c; t "a run that names no workflow" 1 "can't look through the runs"
 reset; edit branch '.protection.required_status_checks.checks[0].app_id = "x"'; c; t "an odd App" 1 "unexpected answer about the required checks"
+reset; echo '[{"type":"workflows","parameters":{"workflows":[{"path":"x.yml"}]}}]' > "$FIX/rules"; c; t "a ruleset that requires a workflow" 1 "requires a whole workflow"
 reset; pr pr 'del(.base.ref)'; c; t "no base branch" 1 "can't read the base branch"
 reset; edit jobs.1 '.total_count = 4'; jq -c '.total_count = 4 | .jobs = [.jobs[0] | .id = 999 | .name = "Late" | .status = "queued"]' "$FIX/jobs.1" > "$FIX/x"; cat "$FIX/x" >> "$FIX/jobs.1"; c; t "a job on the second page" 2 "Late is still going"
 # A jq that fails, or answers nothing, is a failed read.
@@ -104,7 +112,8 @@ printf '#!/bin/bash\n[ ! -f "$FIX/jqfail" ] || case "$*" in *"$(cat "$FIX/jqfail
 for r in 0 2; do for x in 'def names' 'group_by(.workflow)' '$jobs' '.total_count | type) == "number" and (.jobs'; do
   reset; printf '%s' "$x" > "$FIX/jqfail"; echo $r > "$FIX/jqrc"; p=$PATH; PATH="$tmp/jq:$PATH"; c; PATH=$p; t "jq fails at $x ($r)" 1 "pr-fork-runs: "; done; done
 # Control characters in a name don't reach the terminal.
-reset; edit jobs.1 '.jobs[2].name = "a\u001b[31mb\nfree"'; c; t "a name with control characters" 0 "tested here: a??31mb?free (run 1)"
+reset; edit jobs.1 '.jobs[2].name = "a\u001b[31mb\nfree"'; c; t "a name with control characters" 0 "tested here: a??31mb?free (run 1, job 102)"
+reset; edit jobs.1 '.jobs[2].name = "x" * 101'; c; t "a long name is marked" 0 "$(printf 'x%.0s' $(seq 100))... (run 1, job 102)"
 # Usage
 for a in "check o/r 5 --tested-here" "check o/r 5 --tested-here -x" "check o/r 5 --other macos-latest" "check o/r 5 --tested-here a b" "approve o/r 5 --tested-here macos-latest"; do reset; run $a; [ "$rc" = 1 ] && [ ! -s "$FIX/calls" ] && ok || no "usage: '$a'"; done
 reset; run check o/r 5 --tested-here ''; t "an empty label" 1 "a runner label expected"

@@ -22,6 +22,7 @@
 # label, there is one, and none is a required check. And every required check that comes from GitHub Actions needs a
 # finished job in the newest run of its workflow: a job that waits for others isn't listed before they end. Required are
 # the checks of the base branch's protection and rulesets; one bound to another App, such as the gate, is left out here.
+# A job that waits for an approval always counts as open, and a ruleset that requires a whole workflow is a failure (exit 1).
 # Limits: a job that isn't required and starts only after others isn't listed before they end, so it is neither waited for
 # nor named until then. And a job of the same name in another workflow can stand in for a required one not listed yet.
 #
@@ -162,16 +163,17 @@ read_required() {
     def names(f): if all(.[]; (.context | type) == "string" and .context != "" and (f | type | IN("number", "null")))
       then .[] | select(f | IN(null, -1, 15368)) | .context else error("shape") end;
     if length != 2 or (.[0] | length) != 1 then error("shape") else . end
-    | .[0][0].protection.required_status_checks as $p
+    | if any(.[1][]; .type? == "workflows") then "workflows" else .[0][0].protection.required_status_checks as $p
     | if ($p.checks | type) == "array" and ($p.contexts | type) == "array" then . else error("shape") end
     | [ ($p.checks | names(.app_id)),
         ($p.contexts - [$p.checks[].context] | map({context: .}) | names(null)),
         (.[1][] | if (.type | type) == "string" then . else error("shape") end | select(.type == "required_status_checks")
-          | .parameters.required_status_checks | if type == "array" then . else error("shape") end | names(.integration_id)) ] | unique' 2>/dev/null) \
+          | .parameters.required_status_checks | if type == "array" then . else error("shape") end | names(.integration_id)) ] | unique end' 2>/dev/null) \
     && [ -n "$required" ] || die "unexpected answer about the required checks of $repo"
+  [ "$required" != '"workflows"' ] || die "a ruleset of $repo requires a whole workflow, which --tested-here can't check; run this without it"
 }
-# read_jobs: the jobs of the newest run of each workflow and of every run still going, into jobs: [{run, newest, name, open,
-# here}]. `here`: the job asks for the label. GitHub lists a run's latest attempt; a list that isn't complete is a failed read.
+# read_jobs: the jobs of the newest run of each workflow and of every run still going, into jobs: [{run, id, newest, name,
+# open, waits, here}]. `here`: the job asks for the label, and doesn't wait for an approval (of an environment). GitHub lists a run's latest attempt; a list that isn't complete is a failed read.
 read_jobs() {
   local ids id newest out one
   ids=$(printf '%s' "$runs" | jq -re 'if length > 0 and all(.[]; (.workflow | type) == "number") then . else error("shape") end
@@ -186,7 +188,8 @@ read_jobs() {
           and all(.jobs[]; (.id | type) == "number" and .run_id == $r and (.name | type) == "string" and .name != "" and (.status | type) == "string"
             and (.labels | type) == "array" and all(.labels[]; type == "string")))
         and ([.[].jobs[].id] | unique | length) >= .[-1].total_count
-      then [.[].jobs[]] | unique_by(.id) | map({run: $r, newest: $n, name, open: (.status != "completed"), here: any(.labels[]; ascii_downcase == $l)})
+      then [.[].jobs[]] | unique_by(.id) | map({run: $r, id, newest: $n, name, open: (.status != "completed"), waits: (.status == "waiting"),
+        here: (.status != "waiting" and any(.labels[]; ascii_downcase == $l))})
       else error("shape") end' 2>/dev/null) && [ -n "$one" ] || die "can't list the jobs of run $id"
     jobs="$jobs$one"
   done
@@ -197,17 +200,19 @@ covered() {
   local out
   read_required; read_jobs
   out=$(printf '%s' "$jobs" | jq -sre --argjson runs "$runs" --argjson req "$required" '
-    def show: gsub("[^A-Za-z0-9 ._/(),:-]"; "?") | .[:100];
+    def show: gsub("[^A-Za-z0-9 ._/(),:-]"; "?") | if length > 100 then .[:100] + "..." else . end;
     add as $jobs
-    | [ ($runs[] | select(.open) | .id as $id | .name as $n | [$jobs[] | select(.run == $id and .open)]
-          | if length == 0 then "run \($id) (\($n)) is still going, and lists no unfinished job"
-            else .[] | select(.here | not) | "run \($id) (\($n)): \(.name | show) is still going" end),
+    | [ ($runs[] | select(.open) | .id as $id | select(any($jobs[]; .run == $id and .open) | not)
+          | "run \($id) (\(.name)) is still going, and lists no unfinished job"),
+        # In every run that was read: one that had ended can be going again by the time its jobs are listed.
+        ($jobs[] | select(.open and (.here | not)) | .run as $id
+          | "run \($id) (\($runs[] | select(.id == $id) | .name)): \(.name | show) \(if .waits then "waits for an approval" else "is still going" end)"),
         ($req[] | . as $c | [$jobs[] | select(.name == $c)]
           | if any(.[]; .open) then "the required check \($c | show) is still going"
             elif any(.[]; .newest) then empty
             else "the required check \($c | show) has no finished job in the newest run of its workflow" end) ] as $held
     | if ($held | length) > 0 then "held", $held[]
-      else "free", ($jobs[] | select(.open) | "not waited for, tested here: \(.name | show) (run \(.run))") end') \
+      else "free", ($jobs[] | select(.open) | "not waited for, tested here: \(.name | show) (run \(.run), job \(.id))") end') \
     || die "can't look through the jobs on ${head:0:7}"
   why=$(printf '%s\n' "$out" | sed '1d; s/^/  - /')
   case "$out" in free$'\n'?*) return 0 ;; held$'\n'?*) return 1 ;; *) die "can't look through the jobs on ${head:0:7}" ;; esac
@@ -230,9 +235,10 @@ if [ "$cmd" = check ]; then
     esac
     if has_workflow; then echo "not done: $repo#$num @ $head has no run yet"; exit 2; fi
   fi
-  first=$head; read_pr
+  first=$head first_base=$base; read_pr
   [ "$head" = "$first" ] || { echo "not done: the head of $repo#$num moved from ${first:0:7} to ${head:0:7} meanwhile"; exit 2; }
   if [ -n "$why" ]; then
+    [ "$base" = "$first_base" ] || { echo "not done: the base branch of $repo#$num changed meanwhile"; exit 2; }
     case "$conflict" in
       true) echo "not done: $repo#$num @ $head has a conflict with its base"; exit 3 ;;
       unknown) echo "not done: GitHub is still working out whether $repo#$num @ $head can be merged"; exit 2 ;;
