@@ -19,8 +19,9 @@
 # messages from other sessions and deny delegating to the role agents as subagents.
 #
 # Lean start (#89): the settings also turn off what no role uses (claude.ai connectors,
-# artifacts, workflows, three tools, 16 built-in skills), and the command has --no-chrome,
-# so a session starts with about 26,000 tokens less. It holds for that session only.
+# artifacts, workflows, three tools, 16 built-in skills) and cut every other skill's
+# description to 100 characters (#123: a role calls its skills by name), and the command has
+# --no-chrome, so a session starts with about 30,000 tokens less. It holds for that session only.
 # --full-start leaves all of that out, for an item that needs a browser or a connector.
 #
 # --checkout and each --add-dir must be
@@ -485,7 +486,7 @@ settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workf
 # The lean set (#89), the same for every role: today's settings above plus what no role
 # uses. This is its only copy; the flag that goes with it is --no-chrome, below.
 if [ "$full" = 0 ]; then
-  settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)","ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]},"disableClaudeAiConnectors":true,"enableArtifact":false,"disableWorkflows":true,"skillOverrides":{"dataviz":"off","claude-api":"off","update-config":"off","keybindings-help":"off","loop":"off","schedule":"off","run":"off","eval-builder":"off","plugin-authoring":"off","fewer-permission-prompts":"off","claude-approvals":"off","claude-in-chrome":"off","ship-local":"off","steward":"off","init":"off","workflow-authoring":"off"}}'
+  settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)","ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]},"disableClaudeAiConnectors":true,"enableArtifact":false,"disableWorkflows":true,"skillListingMaxDescChars":100,"skillOverrides":{"dataviz":"off","claude-api":"off","update-config":"off","keybindings-help":"off","loop":"off","schedule":"off","run":"off","eval-builder":"off","plugin-authoring":"off","fewer-permission-prompts":"off","claude-approvals":"off","claude-in-chrome":"off","ship-local":"off","steward":"off","init":"off","workflow-authoring":"off"}}'
 fi
 if [ ${#folders[@]} -gt 0 ]; then
   settings=$(jq -nc --argjson base "$settings" '$base | .permissions.additionalDirectories = $ARGS.positional' --args "${folders[@]}") \

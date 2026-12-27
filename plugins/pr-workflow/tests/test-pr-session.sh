@@ -158,7 +158,7 @@ setting() { awk 'p{print; exit} $0=="--settings"{p=1}' "$1"; }
 today='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
 # The lean set (#89), written out here on its own: a change of the set must change this too.
 lean=$(jq -nc --argjson t "$today" '$t | .permissions.deny += ["ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]
-  | . + {disableClaudeAiConnectors: true, enableArtifact: false, disableWorkflows: true, skillOverrides:
+  | . + {disableClaudeAiConnectors: true, enableArtifact: false, disableWorkflows: true, skillListingMaxDescChars: 100, skillOverrides:
     (["dataviz","claude-api","update-config","keybindings-help","loop","schedule","run","eval-builder","plugin-authoring",
       "fewer-permission-prompts","claude-approvals","claude-in-chrome","ship-local","steward","init","workflow-authoring"]
      | map({(.): "off"}) | add)}')
@@ -375,7 +375,7 @@ check "[1] pluginConfigs = a's values + the default budget + an empty end check 
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
-check "[1] a profiled start is lean too (#89)" 0 0 "$(printf '%s' "$s" | jq -c '[.disableClaudeAiConnectors, .enableArtifact, .disableWorkflows, (.skillOverrides | length), (.permissions.deny | index("ScheduleWakeup") != null)]')" "[true,false,true,16,true]"
+check "[1] a profiled start is lean too (#89)" 0 0 "$(printf '%s' "$s" | jq -c '[.disableClaudeAiConnectors, .enableArtifact, .disableWorkflows, .skillListingMaxDescChars, (.skillOverrides | length), (.permissions.deny | index("ScheduleWakeup") != null)]')" "[true,false,true,100,16,true]"
 check "[1] deny keeps the agent rules" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[0]')" "Agent(pr-workflow:pr-author)"
 check "[1] launcher exports the variable" 0 0 "$(cat "$(pl)")" "export PR_WORKFLOW_PROFILE=a"
 check "[1] the session gets the variable" 0 0 "$(cat "$tmp/args-a-w1.env")" "a"
