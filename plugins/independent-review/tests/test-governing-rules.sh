@@ -28,7 +28,7 @@ grep -qF 'as they are on the **base commit**' "$skill/SKILL.md" && ok || no "SKI
 
 # Everything omitClaudeMd leaves out has to be named, or a rule kept there is checked by nobody.
 line=$(grep -F -- '- **Governing rules:**' "$skill/SKILL.md")
-for f in '`CLAUDE.md`' '`.claude/CLAUDE.md`' '`AGENTS.md`' '`.claude/rules/`' '`CONTRIBUTING`'; do
+for f in '`CLAUDE.md`' '`.claude/CLAUDE.md`' '`AGENTS.md`' '`.claude/AGENTS.md`' '`.claude/rules/`' '`CONTRIBUTING`'; do
   printf '%s' "$line" | grep -qF -- "$f" && ok || no "SKILL.md's governing rules don't name $f"
 done
 grep -qF 'list its target' "$skill/SKILL.md" && ok || no "SKILL.md doesn't resolve a rule file that is a symlink"
