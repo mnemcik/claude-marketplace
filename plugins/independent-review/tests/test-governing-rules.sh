@@ -44,6 +44,8 @@ or an untracked `CLAUDE.local.md` that isn't a symlink
 **Never open what leads out of the target's repo** (a symlink, an import, a path that a rule file points to), for code and for files
 Name it in the brief as not checked, unless the user names that file
 resolve the whole path without reading the file
+check that it is below the `realpath` of the repo's root plus `/`
+Pass a file as an absolute path
 **A name the repo chose goes into a command only inside single quotes:** every command, yours and the reviewer's, for code and for files
 One that has a single quote or a control character goes into no command: leave it out
 `git ls-tree` shows a name with a double quote or a backslash in an escaped form; use the real name
