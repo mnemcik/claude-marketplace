@@ -15,7 +15,7 @@ Review this document. **Round {{ROUND}}{{DELTA_NOTE}}.**
   2. **Omissions against the baseline.** What the baseline covers that this document drops, weakens or changes without saying so. A review that only looks at what's there can't see what's missing. In particular:
      - **Orphaned terms:** for each term the baseline *defines* that the document still *uses*, check that the definition survived.
      - **Steppability:** every action the document names can be carried out from it, or it links to where it can.
-  3. **Governing rules.** Check the document against the rules of the repo or workspace it lives in ({{GOVERNING_RULES}}), and the conventions of where it will be published.
+  3. **Governing rules.** Check the document against the rules of the repo or workspace it lives in ({{GOVERNING_RULES}}; read them from these snapshots and not from the live paths), and the conventions of where it will be published.
   4. **Audience and scope.** It should hold only what's in scope and actionable for this reader. Flag content the reader can't act on, and gaps that would leave them stuck.
   {{EXTRA_LENSES}}
 {{DELTA_BLOCK}}
