@@ -130,6 +130,14 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## independent-review
 
+### 0.6.0 — 2026-12-27 — (breaking) one rule for the local files a review opens
+
+- **Changed (breaking):** a review opens only local files inside the target's own repository or workspace, for code and for files. A path that the target names outside it (a cited source, the system a design describes, a rule file, a link that leads out) is named in the brief as not checked, unless you name that file as one to read. The rule has its own section in the skill, "Files outside the target's repo"; before, it covered rule files only. The doc reviewer opens only the paths in its brief and files in the target's repo.
+- **Changed in `templates/design.md` and `templates/document.md`:** new fields `{{REPO_ROOT}}`, `{{LINKS_OUT}}` and `{{NOT_CHECKED}}`. Whatever fills the templates has to fill them too; the skill has the command that lists the links.
+- **Changed:** `container-test.sh` checks its image argument before it creates anything.
+- **Changed:** the code reviewer's own rules say that the repo's documented test command runs as a command, also with a single quote in it, and the base remote in the skill's fetch command has quotes. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+- **Tests:** the quoting texts that could be removed unnoticed are covered, and so are the new rule, the link command and the image check.
+
 ### 0.5.0 — 2026-12-27 — (breaking) reviewers start without the workspace's rules file
 
 - **Changed:** both reviewer agents have `omitClaudeMd: true`, so they no longer start with the rule files of the workspace, the project and the user (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/`). Managed policy files still load, and so do a subfolder's `CLAUDE.md` and path-scoped rules that match a file a reviewer works with. Most of what is left out says how to work in the workspace, not how to review. In the workspace measured, a reviewer starts with 13,300 fewer tokens. **Breaking: a personal rule in your own `CLAUDE.md` no longer reaches a reviewer unless the brief states it.** The security brief names no rule files, as before: its reviewer looks up narrower rules in the repo's docs on the base commit, and the correctness reviewer checks the repo's rules. Needs Claude Code 2.1.271; an older version ignores the field. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))

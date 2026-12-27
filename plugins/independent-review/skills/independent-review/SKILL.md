@@ -65,6 +65,13 @@ If the workspace or a caller names a mode for this repo, use it. Never fall back
 - Pass a file on disk as an absolute path. In `git show '<sha>:<path>'`, the path starts at the repo's root.
 - `git ls-tree` shows a name with a double quote or a backslash in an escaped form; use the real name.
 
+## Files outside the target's repo
+
+**A review never opens a local file that lies outside the target's repo**, for code and for files: the target chose that path, not the user. This holds for every path that comes from the target or from a file it points to (a source it cites, the system it describes, a rule file, an import, a symlink), for you and for the reviewer. Name such a path in the brief as not checked, unless the user names that file as one to read.
+- **The target's repo** is the git repository that holds the target, or without one the workspace (the nearest folder above it with a `.cg.json`). A target that this session wrote to its scratchpad belongs to the repo or workspace the session works in. With none of these, every path that the target names is outside.
+- **To tell**, resolve the whole path without reading the file (`realpath`, which also follows a symlinked folder above it) and check that it is below the `realpath` of the repo's root plus `/`; one that doesn't resolve isn't checked. Open or copy the path that `realpath` printed, not the original one. On the base commit, follow the link's text.
+- **Not outside:** the target itself, a `--baseline` the user gave, and what this session or the calling skill saved for the review (snapshots, diffs, issue texts).
+
 ## Step 0 — Scope and pin
 
 Pin the exact version **before** anything runs. Record it; every later statement refers to it.
@@ -72,12 +79,12 @@ Pin the exact version **before** anything runs. Record it; every later statement
 **Code:**
 1. **Find the repo.** A PR in another repo uses its local clone (look in the usual clone location first). If there is none, ask once whether to clone it.
 2. **Pin the head and the base.**
-   - **PR:** `gh pr view <n> -R '<owner/repo>' --json headRefOid,headRefName,baseRefOid,baseRefName,title,body,isCrossRepository,author`. `-R '<owner/repo>'` is the base repo. Its **local remote** is the one whose URL in `git -C <repo> remote -v` matches `<owner/repo>` (it isn't always `origin`; in a fork clone it may be `upstream`). Fetch from it: `git -C <repo> fetch <base-remote> pull/<n>/head 'refs/heads/<baseRefName>'`. If no remote matches, fetch by URL instead: `git -C <repo> fetch 'https://github.com/<owner/repo>.git' pull/<n>/head 'refs/heads/<baseRefName>'`. Then check that both SHAs resolve: `git -C <repo> cat-file -e <headRefOid>` and `git -C <repo> cat-file -e <baseRefOid>`. **If either can't be resolved, stop and say so.** Never review something else instead.
+   - **PR:** `gh pr view <n> -R '<owner/repo>' --json headRefOid,headRefName,baseRefOid,baseRefName,title,body,isCrossRepository,author`. `-R '<owner/repo>'` is the base repo. Its **local remote** is the one whose URL in `git -C <repo> remote -v` matches `<owner/repo>` (it isn't always `origin`; in a fork clone it may be `upstream`). Fetch from it: `git -C <repo> fetch '<base-remote>' pull/<n>/head 'refs/heads/<baseRefName>'`. If no remote matches, fetch by URL instead: `git -C <repo> fetch 'https://github.com/<owner/repo>.git' pull/<n>/head 'refs/heads/<baseRefName>'`. Then check that both SHAs resolve: `git -C <repo> cat-file -e <headRefOid>` and `git -C <repo> cat-file -e <baseRefOid>`. **If either can't be resolved, stop and say so.** Never review something else instead.
    - **Always pin both ends as SHAs:** head = `headRefOid`, base = `baseRefOid`. Never pin a branch name or the literal `HEAD`. A local `main` may be stale, and `HEAD` means something else inside the checkout.
    - **Branch or range:** resolve each end to a SHA with `git rev-parse --verify --end-of-options '<name>^{commit}'` (a local branch as `refs/heads/<name>`, a remote-tracking one as `refs/remotes/<remote>/<name>`, because a tag of the same name would win). In a workspace with no remote, branches and ranges are already in the shared object store, so there's nothing to fetch.
    - **Uncommitted:** `snap=$(git stash create)`. Empty output means there are no tracked changes: pin the `HEAD` SHA (`git rev-parse HEAD`) and say so. Otherwise the version is `uncommitted snapshot <snap> of <HEAD-sha>`, and the **base is `<HEAD-sha>`**. List untracked files (`git ls-files --others --exclude-standard`). They are **not** in the snapshot, so the coverage block must say so unless they're staged first.
 
-**File (design or document):** `git hash-object '<path>'` is the version, plus the commit that last touched it (`git --literal-pathspecs log -1 --format=%h -- '<path>'`) and "uncommitted" if it is dirty. Save a snapshot copy to `<scratchpad>/independent-review/snapshots/<name>-<hash>`, so the next round can diff against it. **Snapshot each local source** the target cites the same way, because the doc reviewer can only read files and would otherwise check the live, possibly changed, source. Pin web sources by URL and the date read.
+**File (design or document):** `git hash-object '<path>'` is the version, plus the commit that last touched it (`git --literal-pathspecs log -1 --format=%h -- '<path>'`) and "uncommitted" if it is dirty. Save a snapshot copy to `<scratchpad>/independent-review/snapshots/<name>-<hash>`, so the next round can diff against it. **Snapshot each local source** the target cites the same way, but only one inside the target's repo ("Files outside the target's repo" above), because the doc reviewer can only read files and would otherwise check the live, possibly changed, source. Pin web sources by URL and the date read.
 
 **Size check.** Propose `--split-lenses` (one reviewer per lens) when the target is large (a diff over about 1,500 changed lines, or a document over about 3,000 words) or high-stakes (architecture, security, data, money). State the cost, and only split if the user agrees. For a **code** target, the security split is `--security` (above); `--split-lenses` stays for file targets.
 
@@ -89,12 +96,19 @@ Read the template from this skill's directory: `templates/code.md`, `templates/d
 - **Probes:** for this specific change, name the edge cases it could break and the other places that enumerate the same thing.
 - **Word cap:** about 900 words for a first round, about 450 for a delta round.
 - **Governing rules:** list the target repo's or workspace's rule files (`CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/AGENTS.md`, `.claude/rules/`, `CONTRIBUTING`, and any rule notes they import or point to that are relevant to the target). The reviewers start without the workspace's, the project's and the user's rule files, so name every one that counts.
-  - **Never open what leads out of the target's repo** (a symlink, an import, a path that a rule file points to), for code and for files: the repo chose that path. Name it in the brief as not checked, unless the user names that file as one to read. To tell, resolve the whole path without reading the file (`realpath`, which also follows a symlinked folder above it) and check that it is below the `realpath` of the repo's root plus `/`; one that doesn't resolve isn't checked. Open or copy the path that `realpath` printed, not the original one. On the base commit, follow the link's text.
+  - One that leads out of the target's repo isn't opened ("Files outside the target's repo" above).
   - **Code:** list paths in the repo under review as they are on the **base commit** (`git -C <repo> -c core.quotePath=false ls-tree -r <base>`), including rule files in a folder the diff touches. Never take them from the head, where the change may have edited them. Write "none on the base" if there are none.
   - **Code, symlinks** (mode `120000`): `git show` prints only the link's text, so list the target as a path from the repo root, and for a folder the files under it.
   - **Code, your own rules** (your `CLAUDE.md`, or an untracked `CLAUDE.local.md` that isn't a symlink): if one applies to this change, write the rule itself into the brief, marked "not from the base". Otherwise leave it out. A private one is never quoted anywhere public.
   - **Files:** snapshot the rule files like the sources (Step 0), and list the snapshot paths.
-- **File targets:** give the reviewer the **snapshot paths** from Step 0 (the target and its sources) as the things to read. The doc reviewer has no git, so this is the only way it sees the pinned version.
+- **File targets:** give the reviewer the **snapshot paths** from Step 0 (the target and its sources) as the things to read. The doc reviewer has no git, so this is the only way it sees the pinned version. It opens nothing but the paths in its brief and files in the target's repo, so also fill in:
+  - `{{REPO_ROOT}}`: the `realpath` of the repo's root, or "none";
+  - `{{LINKS_OUT}}`: the symlinks in the repo that lead out of it or don't resolve, because the reviewer can't tell a link from a file. List them with the command below, or write "none";
+  - `{{NOT_CHECKED}}`: the paths left out because they are outside, or "none". Name them in the coverage block too (under "Not verified").
+
+  ```bash
+  find '<root>' -name .git -prune -o -type l -exec sh -c 'root=$(realpath "$1"); shift; for l; do case $(realpath "$l" 2>/dev/null) in "$root"/*) ;; *) printf "%s\n" "$l" ;; esac; done' sh '<root>' {} +
+  ```
 - **Delta rounds for file targets:** run the diff yourself (`diff -u '<previous-snapshot>' '<new-snapshot>'`), save it to `<scratchpad>/independent-review/snapshots/<name>-<old>-to-<new>.diff`, and give the reviewer that path. The doc reviewer can't run commands.
 - **Never include** the conversation, your reasoning, or what you think the answer is.
 

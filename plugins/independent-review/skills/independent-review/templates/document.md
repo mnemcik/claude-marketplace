@@ -10,6 +10,8 @@ Review this document. **Round {{ROUND}}{{DELTA_NOTE}}.**
 - **Audience:** {{AUDIENCE}} (who reads it, and what they should do with it)
 - **Baseline:** {{BASELINE}}. This is the original the document replaces, rewrites, migrates or summarises, pinned by commit or URL and date. **Review against the baseline itself, not against the document's own description of it.** Write "none" if there is no baseline.
 - **Its sources** (pinned): {{SOURCES}}
+- **What you may open:** the paths this brief lists, and files below `{{REPO_ROOT}}` (the target's repo). Never these links, or anything below them: {{LINKS_OUT}}.
+- **Not checked, because it is outside the target's repo:** {{NOT_CHECKED}}. Don't open these. List them under "not verified".
 - **Lenses:**
   1. **Claim check.** Re-verify each load-bearing claim at its source. Flag unsupported or contradicted claims.
   2. **Omissions against the baseline.** What the baseline covers that this document drops, weakens or changes without saying so. A review that only looks at what's there can't see what's missing. In particular:

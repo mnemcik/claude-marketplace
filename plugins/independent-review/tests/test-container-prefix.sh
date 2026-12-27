@@ -1,5 +1,5 @@
 #!/bin/bash
-# container-test.sh names its container under CT_NAME_PREFIX, with a stub runtime (no real container runs).
+# container-test.sh names its container under CT_NAME_PREFIX, and checks its image argument, with a stub runtime (no real container runs).
 # Run: bash plugins/independent-review/tests/test-container-prefix.sh
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -58,6 +58,16 @@ for loc in $(locale -a 2>/dev/null | grep -Ei '^(en_US|C)\.utf-?8$'); do
     [ "$rc" = 2 ] && ok || no "prefix '$bad' under $loc exited $rc, want 2"
     [ ! -s "$t/log3" ] && ok || no "prefix '$bad' under $loc still called the runtime"
   done
+done
+
+# An empty image, or one that starts with "-", is refused before anything is created.
+for bad in '' '-' '-x' '--privileged'; do
+  : > "$t/log6"
+  err=$(env PATH="$t/bin:$PATH" STUB_LOG="$t/log6" TMPDIR="$t/tmp" bash "$script" "$t/src" "$bad" true true 2>&1 >/dev/null); rc=$?
+  [ "$rc" = 2 ] && ok || no "image '$bad' exited $rc, want 2"
+  case $err in *'the image must not'*) ok ;; *) no "image '$bad' isn't named as the reason: $err" ;; esac
+  [ ! -s "$t/log6" ] && ok || no "image '$bad' still called the runtime"
+  [ -z "$(ls -A "$t/tmp")" ] && ok || no "image '$bad' left files in TMPDIR"
 done
 
 # A scratch area removed during the prepare phase: the test phase never starts.

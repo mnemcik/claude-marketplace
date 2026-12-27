@@ -29,6 +29,10 @@ if [ $# -ne 4 ]; then
   exit 2
 fi
 src=$1 image=$2 prepare=$3 test=$4
+# The image argument is checked before anything is created.
+case $image in
+  ''|-*) echo "container-test: the image must not be empty or start with '-'" >&2; exit 2 ;;
+esac
 timeout=${CT_TIMEOUT:-300}
 cache=${CT_CACHE_DIR:-/cache}
 

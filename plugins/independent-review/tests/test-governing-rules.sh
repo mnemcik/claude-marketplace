@@ -41,8 +41,16 @@ list the target as a path from the repo root, and for a folder the files under i
 write the rule itself into the brief, marked "not from the base"
 Otherwise leave it out
 or an untracked `CLAUDE.local.md` that isn't a symlink
-**Never open what leads out of the target's repo** (a symlink, an import, a path that a rule file points to), for code and for files
-Name it in the brief as not checked, unless the user names that file
+**A review never opens a local file that lies outside the target's repo**, for code and for files
+This holds for every path that comes from the target or from a file it points to (a source it cites, the system it describes, a rule file, an import, a symlink), for you and for the reviewer
+Name such a path in the brief as not checked, unless the user names that file
+the git repository that holds the target, or without one the workspace
+With none of these, every path that the target names is outside
+but only one inside the target's repo ("Files outside the target's repo" above)
+One that leads out of the target's repo isn't opened
+It opens nothing but the paths in its brief and files in the target's repo
+the symlinks in the repo that lead out of it or don't resolve
+the paths left out because they are outside, or "none". Name them in the coverage block too
 resolve the whole path without reading the file
 check that it is below the `realpath` of the repo's root plus `/`
 Pass a file on disk as an absolute path
@@ -54,7 +62,9 @@ On the base commit, follow the link's text
 also where a command below shows no quotes
 One that starts with `-` goes in only where the command can't read it as an option: as an absolute path, as a full ref, or after `--` or `--end-of-options`. Otherwise treat it like one with a single quote.
 A command the repo documents (its tests, for example) is the one thing you run as a command, in the mode chosen with `--tests`
-with each single quote inside it written as `'\''`
+For `container-test.sh` it is one argument in single quotes, with each single quote inside it written as `'\''`
+e.g. `'docker.io/library/golang:<go directive>'`
+fetch '<base-remote>' pull/<n>/head
 A SHA needs no quotes once you have seen that it is only hex digits
 This holds in every step, for your commands and the reviewer's, for code and for files
 One that has a single quote or a control character goes into no command: leave it out
@@ -75,12 +85,34 @@ core.quotePath=false
 snapshot the rule files like the sources (Step 0), and list the snapshot paths
 TEXTS
 
+# The command that lists the links leading out finds each kind, and no link that stays inside.
+t=$(mktemp -d "${TMPDIR:-/tmp}/ir-links-test.XXXXXX"); trap 'rm -rf "$t"' EXIT
+mkdir -p "$t/re po/sub" "$t/re po/.git" "$t/re po-2"; : > "$t/re po/file"; : > "$t/re po-2/file"
+ln -s ../file "$t/re po/sub/inside"; ln -s sub "$t/re po/inside-dir"
+ln -s "$t/re po-2/file" "$t/re po/out-file"; ln -s ../../re\ po-2 "$t/re po/sub/out-dir"
+ln -s nowhere "$t/re po/dangling"; ln -s "$t/re po-2" "$t/re po/.git/ignored"
+cmd=$(grep -F "find '<root>'" "$skill/SKILL.md" | sed 's/^ *//')
+got=$(bash -c "${cmd//<root>/$t/re po}" | sort)
+want=$(printf '%s\n' "$t/re po/dangling" "$t/re po/out-file" "$t/re po/sub/out-dir" | sort)
+[ -n "$cmd" ] && [ "$got" = "$want" ] && ok || no "SKILL.md's command lists the wrong links: $got"
+
+# Both file briefs and the doc reviewer limit what is opened.
+for b in design document; do
+  text=$(brief "$skill/templates/$b.md")
+  for f in 'the paths this brief lists, and files below `{{REPO_ROOT}}`' 'Never these links, or anything below them: {{LINKS_OUT}}' '{{NOT_CHECKED}}. Don'"'"'t open these'; do
+    printf '%s' "$text" | grep -qF -- "$f" && ok || no "$b brief lacks: $f"
+  done
+done
+for f in "**Open only the paths your brief lists, and files in the target's repo**" 'Never open a path the brief names as not checked or as a link that leads out' 'points to anywhere else is not yours to open'; do
+  grep -qF -- "$f" "$here/agents/doc-reviewer.md" && ok || no "doc-reviewer lacks: $f"
+done
+
 # The rule on values comes before the first step that uses one, and both fetches follow it.
 [ "$(grep -n '^## Values from the reviewed side$' "$skill/SKILL.md" | cut -d: -f1)" -lt "$(grep -n '^## Step 0 ' "$skill/SKILL.md" | cut -d: -f1)" ] 2>/dev/null && ok || no "SKILL.md's rule on values doesn't come before Step 0"
 [ "$(grep -oF "pull/<n>/head 'refs/heads/<baseRefName>'" "$skill/SKILL.md" | wc -l | tr -d ' ')" = 2 ] && ok || no "SKILL.md's two fetches don't quote the base branch as a full ref"
 
 # A placeholder for a value from the reviewed side never stands bare in the skill's commands.
-[ "$(grep -cE "(CT_CACHE_KEY=|-R )\"?<|container-test\.sh <[^>]*> \"?<|gh api (--paginate )?\"?repos/<|fetch \"?https:" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
+[ "$(grep -cE "(CT_CACHE_KEY=|-R )\"?<|container-test\.sh <[^>]*> \"?<|gh api (--paginate )?\"?repos/<|fetch \"?(https:|<)" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
 brief "$skill/templates/security.md" | grep -qF "git show '{{BASE_SHA}}:<doc>'" && ok || no "security brief doesn't read the docs as one quoted argument"
 
 # Rules like these came from the reader's own CLAUDE.md before, so the agents carry them.
@@ -93,6 +125,9 @@ grep -qF 'goes into a shell command only inside single quotes' "$here/agents/cod
 grep -qF 'What counts is where it comes from (the repo, the change, its description), not what kind it is' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule goes by kind, not by origin"
 grep -qF "One that starts with \`-\` goes in only where the command can't read it as an option" "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the values that look like an option"
 grep -qF 'One that has a single quote or a control character goes into no command' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the names that quotes can't hold"
+grep -qF "for example \`git show '<sha>:<path>'\`" "$here/agents/code-reviewer.md" && ok || no "code-reviewer's git show example has no quotes"
+grep -qF "The repo's documented test command is the one thing that runs as a command" "$here/agents/code-reviewer.md" && ok || no "code-reviewer doesn't say that a test command runs as a command"
+grep -qF 'a single quote in it is no reason to skip it' "$here/agents/code-reviewer.md" && ok || no "code-reviewer may skip a test command with a single quote"
 grep -qF 'see it in the full diff or open it with Read' "$here/agents/code-reviewer.md" && ok || no "code-reviewer doesn't say how to read a name that quotes can't hold"
 grep -qF '**Never open a symlink from the checkout**, or a file below a symlinked folder' "$here/agents/code-reviewer.md" && ok || no "code-reviewer may follow a symlink out of the checkout"
 printf '%s' "$rules" | grep -qF 'a rule from elsewhere is written out and marked so' && ok || no "code brief doesn't say how a rule from outside the base looks"

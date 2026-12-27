@@ -11,6 +11,8 @@ Review this {{KIND}} (design / analysis / recommendation / ADR / plan). **Round 
 - **Its sources** (pinned; read them, and re-verify the load-bearing claims against them):
   {{SOURCES}}
 - **The system it changes** (read it for current behaviour): {{SYSTEM_PATHS}}
+- **What you may open:** the paths this brief lists, and files below `{{REPO_ROOT}}` (the target's repo). Never these links, or anything below them: {{LINKS_OUT}}.
+- **Not checked, because it is outside the target's repo:** {{NOT_CHECKED}}. Don't open these. List them under "not verified".
 - **Lenses:**
   1. **Builder check.** You must act on this document without being able to ask its author. List the questions where a wrong guess would change what gets built or decided, ranked by impact.
   2. **Claim check.** Re-verify each load-bearing claim (facts about code, tools, vendors, versions, earlier decisions) at its source. Flag unsupported or contradicted claims.
