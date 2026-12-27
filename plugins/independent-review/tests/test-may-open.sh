@@ -1,5 +1,5 @@
 #!/bin/bash
-# may-open.sh: which local files a review may open. Everything happens in a temp folder with its own HOME.
+# may-open.sh: which local files a review may open. Not covered: files of another user, which a test can't create. Everything happens in a temp folder with its own HOME.
 # Run: bash plugins/independent-review/tests/test-may-open.sh
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,16 +23,14 @@ is "a link that leads out" "$(m --target "$r/plan.md" --cited "$r/linked.md" | t
 is "below a linked folder" "$(m --target "$r/plan.md" --cited "$r/docs/out/x.md" | tail -1)" "outside $r/docs/out/x.md"
 is "dots that lead out" "$(m --target "$r/plan.md" --cited "$r/../secret" | tail -1)" "outside $r/../secret"
 is "a sibling with the same start" "$(m --target "$r/plan.md" --cited "$h/re po-2/s.md" | tail -1)" "outside $h/re po-2/s.md"
-is "a folder, file by file, its links refused" "$(m --target "$r/plan.md" --cited "$r/docs" | tail -n +3 | sort)" "file $r/docs/a.md
+is "a folder, file by file, and a link that leads out is refused" "$(m --target "$r/plan.md" --cited "$r/docs" | tail -n +3 | sort)" "file $r/docs/a.md
 file $r/docs/sub/b.md
-refused $r/docs/alias: a link in a folder
-refused $r/docs/out: a link in a folder
-refused $r/docs/sub/in.md: a link in a folder"
+refused $r/docs/out: a link that leads out"
 is ".git is refused" "$(m --target "$r/plan.md" --cited "$r/.git/config" | tail -1)" "refused $r/.git/config: in .git"
 is "a missing file" "$(m --target "$r/plan.md" --cited "$r/none.md" | tail -1)" "refused $r/none.md: doesn't resolve"
 is "a relative path" "$(m --target "$r/plan.md" --cited docs/a.md | tail -1)" "refused docs/a.md: not an absolute path"
 
-is "a named repo is a root, whatever the order" "$(m --cited "$o/x.md" --named "$o" --target "$r/plan.md")" "root $o
+is "a named repo is a root, whatever the order" "$(m --cited "$o/x.md" --target "$r/plan.md" --named "$o")" "root $o
 file $r/plan.md
 root $r
 file $o/x.md"
@@ -64,6 +62,10 @@ mkdir "$r/docs/broken"; echo x > "$r/docs/broken/d.md"; ln -s "$t/none" "$r/docs
 is "a .git that leads nowhere gives no root" "$(m --target "$r/docs/broken/d.md" --cited "$r/plan.md")" "file $r/docs/broken/d.md
 refused $r/docs/broken: its .git can't be used, or it belongs to another user
 outside $r/plan.md"
+is "unless the user named the folder" "$(m --target "$r/docs/broken/d.md" --named "$r/docs/broken")" "root $r/docs/broken
+file $r/docs/broken/d.md"
+is "or one above it" "$(m --target "$r/docs/broken/d.md" --named "$r")" "root $r
+file $r/docs/broken/d.md"
 rm -rf "$r/docs/broken"
 printf '[core]\n\tworktree = ../..\n' > "$r/.git/config"
 is "the repo's own config can't move the root" "$(m --target "$r/docs/a.md" | tail -1)" "root $r"
@@ -113,7 +115,10 @@ ln -s "$h/secret" "$t/scratch/visible/l.md"; ln -s "$o" "$t/scratch/dir"
 is "a saved link is asked about" "$(m --saved "$t/scratch/visible/l.md")" "link $t/scratch/visible/l.md -> $h/secret"
 is "a saved path below a link too" "$(m --saved "$t/scratch/dir/x.md")" "link $t/scratch/dir/x.md -> $o/x.md"
 is "a link in a saved folder" "$(m --saved "$t/scratch/visible" | sort)" "file $t/scratch/visible/1.md
-refused $t/scratch/visible/l.md: a link in a folder"
+refused $t/scratch/visible/l.md: a link that leads out"
+is "a saved folder that is cited" "$(m --cited "$t/scratch/visible" --saved "$t/scratch/visible" | grep -c "^file $t/scratch/visible/1.md$")" 2
+is "a named repo that is also the target's" "$(m --target "$r/plan.md" --named "$r")" "root $r
+file $r/plan.md"
 is "the home folder can't be saved" "$(m --saved "$h")" "refused $h: the home folder, or a folder above it"
 
 # Names that a search result can't carry: the root can't be searched, its files can still be named one by one.
@@ -138,6 +143,23 @@ is "a saved file with a line break" "$(printf '%s\n' "$got" | tail -1)" 1
 is "nothing else for that target" "$(m --target "$r/plan.md$nl" | grep -c '^file \|^root ')" 0
 ln -s "plan.md$nl" "$r/tail.md"
 is "a link to such a name" "$(m --named "$r" --cited "$r/tail.md" | grep -c '^file ')" 0
+
+# Whatever is combined, no path is both allowed (root, files-only, file) and left out (outside, refused).
+mkdir "$h/broken"; echo x > "$h/broken/d.md"; ln -s "$t/none" "$h/broken/.git"
+paths=("$r" "$r/docs" "$r/plan.md" "$r/linked.md" "$o" "$o/x.md" "$h/secret" "$t/scratch/visible" "$h/broken")
+cited=(); for b in "${paths[@]}"; do cited+=(--cited "$b"); done
+combine() { # combine <target> <option> <path>: prints the paths that are in both groups
+  local both
+  both=$(m --target "$1" "$2" "$3" "${cited[@]}" | awk '/^(root|files-only|file) /{sub(/^[^ ]+ /,""); yes[$0]} /^outside /{sub(/^[^ ]+ /,""); no[$0]} /^refused /{sub(/^[^ ]+ /,""); sub(/: [^:]*$/,""); no[$0]} END{if(!length(yes)) print "no result"; for(p in no) if(p in yes) print p}')
+  [ -z "$both" ] || echo "[$1 $2 $3: $both]"
+}
+mkdir "$t/out"; n=0
+for tg in "$r/plan.md" "$h/broken/d.md"; do for kind in --named --saved; do
+  for a in "${paths[@]}"; do n=$((n+1)); { combine "$tg" "$kind" "$a"; echo done; } > "$t/out/$n" & done; wait
+done; done
+is "every combination ran" "$(cat "$t/out/"* | grep -c '^done$')" 36
+clash=$(cat "$t/out/"* | grep -v '^done$')
+is "no path is both allowed and left out" "$clash" ""
 
 for bad in "" "--cited" "--what $h" "--cited $h --root"; do
   # shellcheck disable=SC2086

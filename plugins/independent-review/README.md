@@ -24,7 +24,7 @@ Independent, fresh-context review as one repeatable step.
 - `doc-reviewer` is read-only by its tool list. It opens only what one field of its brief lists: snapshots, and the folders it may search. `scripts/may-open.sh` decides which paths those are.
 - A local file outside the target's repo or workspace that the target names (a source it cites, for example) is not opened and is recorded as not checked, unless you name the file, its folder or its repo. The home folder can't be named. A path in a pasted or linked text doesn't count as named by you.
 - `code-reviewer` works in a throwaway detached checkout at the pinned commit. In `container` mode it writes nothing on the host; the skill checks the checkout after the run and removes the run's containers by their name prefix.
-- For code in the session's own repo, the built-in `/code-review` adds a second opinion. It takes no brief, so it isn't run when the change relies on local paths outside the repo (system and temporary paths aside).
+- For code in the session's own repo, the built-in `/code-review` adds a second opinion. It takes no brief, so it isn't run when the change relies on local paths outside the repo (a system or temporary path that the code merely uses aside).
 
 **Caller mode:** another skill can run it and get back the findings, the open questions and the coverage block, without its own target being edited.
 

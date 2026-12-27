@@ -142,7 +142,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 - **Added:** `scripts/may-open.sh` decides which paths a review may open. It reads names only, never a file's content.
 - **Changed in the templates:** one field, `{{MAY_OPEN}}`, says what the reviewer may open; nothing else in a brief does. `{{NOT_CHECKED}}` names what is left out, and `{{NEWLY_NAMED}}` in the delta block what was named since. Whatever fills the templates has to fill them too. A calling skill passes on what the user named.
 - **Changed:** `container-test.sh` checks its image argument before it creates anything: it takes a plain image name, with an optional registry, tag and digest.
-- **Changed:** `/code-review` isn't run when the change relies on local paths outside the repo (system and temporary paths aside).
+- **Changed:** `/code-review` isn't run when the change relies on local paths outside the repo (a system or temporary path that the code merely uses aside).
 - **Changed:** the code reviewer's own rules say that the repo's documented test command runs as a command, also with a single quote in it, and the base remote in the skill's fetch command has quotes. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
 - **Tests:** new `tests/test-may-open.sh`. The quoting texts that could be removed unnoticed are covered, and so are the new rule and the image check.
 
