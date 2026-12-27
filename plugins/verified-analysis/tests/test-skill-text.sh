@@ -12,6 +12,7 @@ in_text() { if grep -qF -- "$2" <<<"$1"; then ok; else no "$3"; fi; }
 # The dependency range and the prose name the same analysis version.
 v=$(jq -r '.dependencies[] | objects | select(.name=="analysis") | .version' "$pj")
 r=$(jq -r '.dependencies[] | objects | select(.name=="independent-review") | .version' "$pj")
+grep -qF "and \`independent-review\` ${r#>=} or newer" "$here/skills/verified-analysis/SKILL.md" && ok || no "SKILL.md names another independent-review version than the dependency"
 [ "$r" = ">=0.6.0" ] && ok || no "dependency on independent-review is '$r', not >=0.6.0 (the first version that returns the unchecked claims)"
 [ "$v" = ">=0.6.0" ] && ok || no "dependency on analysis is '$v', not >=0.6.0 (the first version with the related-issues search)"
 in_text "$(section "$sk" "## Dependencies")" "\`analysis\` ${v#>=} or newer" "Dependencies prose doesn't name analysis ${v#>=}"

@@ -57,7 +57,7 @@ Then, first of all, each main claim that wasn't checked because its source is ou
 the git repository that holds the target, or without one the workspace (the nearest folder above it with a `.cg.json`)
 An issue's or pull request's URL names that item, not a local clone
 (the target, a `--baseline`, a named file, folder or repo): resolve it before Step 0
-Until they confirm it, don't open, hash or copy it, and take no root from it
+When a link leads it somewhere else than its absolute form says (a system link such as macOS's `/tmp` doesn't count), show the user the real path. Until they confirm it, don't open, hash or copy it, and take no root from it
 **The allowed set** is what these limits leave: the roots, and the files the user named. Every brief field below comes from it
 the reviewer's search doesn't return it, so list its snapshot
 Nothing named `.git`, or below it, is opened or copied
