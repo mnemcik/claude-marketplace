@@ -21,7 +21,7 @@
 # Lean start (#89): the settings also turn off what no role uses (claude.ai connectors,
 # artifacts, workflows, three tools, 16 built-in skills) and cut every other skill's
 # description to 100 characters (#123: a role calls its skills by name), and the command has
-# --no-chrome, so a session starts with about 30,000 tokens less. It holds for that session only.
+# --no-chrome, so a session starts with about 31,000 tokens less. It holds for that session only.
 # --full-start leaves all of that out, for an item that needs a browser or a connector.
 #
 # --checkout and each --add-dir must be

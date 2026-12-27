@@ -259,7 +259,7 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ### 0.29.0 — 2026-12-27 — role sessions start with short skill descriptions, and the role skills have a size limit
 
-- **Changed:** a lean start also cuts the descriptions of the skills it lists to 100 characters (`skillListingMaxDescChars`), which takes about 4,600 tokens off the first request. A role calls its skills by name, and a skill it calls still loads in full. It holds for role sessions only, and `--full-start` leaves it out. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
+- **Changed:** a lean start also cuts the descriptions of the skills it lists to 100 characters (`skillListingMaxDescChars`), which takes about 5,600 tokens off the first request. A role calls its skills by name, and a skill it calls still loads in full. It holds for role sessions only, and `--full-start` leaves it out. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
 - **Tests:** a role's `SKILL.md` over its size limit fails `test-skill-text.sh` (100,000 bytes for the intake, 49,000 for the orchestrator, 44,000 for the author, about 5% above the sizes of 26 December). A pull request may raise a limit, but has to say so.
 
 ### 0.28.0 — 2026-12-26 — no wait for GitHub's macOS jobs that the intake tested itself
