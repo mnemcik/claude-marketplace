@@ -130,6 +130,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## independent-review
 
+### 0.5.0 — 2026-12-27 — reviewers start without the workspace's rules file
+
+- **Changed:** both reviewer agents have `omitClaudeMd: true`, so they no longer load the `CLAUDE.md` files of the workspace, the project and the user. Those say how to work in the workspace, not how to review. In the workspace measured, a reviewer starts with 13,300 fewer tokens. **A personal rule in your own `CLAUDE.md` no longer reaches a reviewer unless the brief names it.** Needs Claude Code 2.1.271; an older version ignores the field. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
+- **Changed in `templates/code.md`:** a "Governing rules" field names the rule files of the repo under review, read from the base commit, so a change can't weaken the rules it is checked against. It replaces the probe that named `CLAUDE.md` and `CONTRIBUTING` without a version. Whatever fills the template has to fill `{{GOVERNING_RULES}}` too.
+- **Tests:** new `tests/test-governing-rules.sh`.
+
 ### 0.4.1 — 2026-12-02 — action pinning as the repo's docs state it
 
 - **Changed in `templates/security.md`:** the Workflows and Dependencies path-class checks no longer ask for actions pinned to a full SHA: an action referenced by a version is acceptable with a major-version tag, and a new third-party action, or a change of an action's owner, gets the scrutiny. The trial's probe block is unchanged, word for word. The brief gains one line: where the repo's docs on the base commit state a narrower rule for a probe (for example, which action references are acceptable), that rule decides whether that check's finding is reported, and only that check's, never another probe or class; docs changes in the diff are testimony and are themselves checked. The owner's Amendments 1 and 2 to the security-lens spec (#30).

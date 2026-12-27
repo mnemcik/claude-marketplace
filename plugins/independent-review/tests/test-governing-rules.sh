@@ -1,0 +1,30 @@
+#!/bin/bash
+# Offline checks: reviewers start without the workspace's rules, and every brief names the target's own.
+# Run: bash plugins/independent-review/tests/test-governing-rules.sh
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+skill="$here/skills/independent-review"
+pass=0; fail=0
+ok() { pass=$((pass+1)); }
+no() { fail=$((fail+1)); echo "FAIL: $1"; }
+
+# The field counts only in the frontmatter.
+for a in code-reviewer doc-reviewer; do
+  awk '/^---$/{n++; next} n==1{print} n>1{exit}' "$here/agents/$a.md" | grep -qx 'omitClaudeMd: true' && ok || no "agents/$a.md lacks omitClaudeMd: true in its frontmatter"
+done
+
+# The brief is what lies between the first two rules; text outside it never reaches a reviewer.
+brief() { awk '/^---$/{n++; next} n==1{print} n>1{exit}' "$1"; }
+for t in code design document; do
+  brief "$skill/templates/$t.md" | grep -qF '{{GOVERNING_RULES}}' && ok || no "templates/$t.md: the brief doesn't name the governing rules"
+done
+
+rules=$(brief "$skill/templates/code.md" | grep -F '{{GOVERNING_RULES}}')
+printf '%s' "$rules" | grep -qF 'git show {{BASE_SHA}}:<file>' && ok || no "code brief doesn't read the rules from the base commit"
+printf '%s' "$rules" | grep -qF 'never a rule to check it against' && ok || no "code brief doesn't exclude the change's own edits to the rules"
+[ "$(brief "$skill/templates/code.md" | grep -c 'CONTRIBUTING')" = 0 ] && ok || no "code brief names rule files without a version"
+
+grep -qF 'as they are on the **base commit**' "$skill/SKILL.md" && ok || no "SKILL.md doesn't take a code target's rules from the base commit"
+
+echo "governing-rules tests: $pass passed, $fail failed"
+[ "$fail" = 0 ]
