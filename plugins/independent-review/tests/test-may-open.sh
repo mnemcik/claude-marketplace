@@ -38,6 +38,12 @@ root $r
 file $o/x.md"
 is "a named file allows only itself" "$(m --named "$h/secret" --cited "$o/x.md")" "file $h/secret
 outside $o/x.md"
+is "a named file that the target cites" "$(m --target "$r/plan.md" --cited "$h/secret" --named "$h/secret" | tail -1)" "file $h/secret"
+is "a link in the repo to a named file" "$(m --target "$r/plan.md" --named "$h/secret" --cited "$r/linked.md" | tail -1)" "file $h/secret"
+is "a saved file that is cited" "$(m --cited "$t/scratch/draft.md" --saved "$t/scratch/draft.md")" "file $t/scratch/draft.md
+file $t/scratch/draft.md"
+is "a file in a saved folder that is cited" "$(m --cited "$t/scratch/visible/1.md" --saved "$t/scratch/visible" | tail -1)" "file $t/scratch/visible/1.md"
+is "a target without a repo that cites itself" "$(m --target "$t/scratch/draft.md" --cited "$t/scratch/draft.md" | tail -1)" "file $t/scratch/draft.md"
 is "a named repo's .git stays closed" "$(m --named "$o" --cited "$o/.git/config" | tail -1)" "refused $o/.git/config: in .git"
 is "a link the user gave is asked about first" "$(m --named "$h/olink" --cited "$o/x.md")" "link $h/olink -> $o
 outside $o/x.md"
@@ -54,6 +60,11 @@ refused $h: the home folder, or a folder above it
 outside $o/x.md"
 is "the nearest .git decides" "$(m --target "$r/plan.md" | tail -1)" "root $r"
 rm -rf "$h/.git"
+mkdir "$r/docs/broken"; echo x > "$r/docs/broken/d.md"; ln -s "$t/none" "$r/docs/broken/.git"
+is "a .git that leads nowhere gives no root" "$(m --target "$r/docs/broken/d.md" --cited "$r/plan.md")" "file $r/docs/broken/d.md
+refused $r/docs/broken: its .git can't be used, or it belongs to another user
+outside $r/plan.md"
+rm -rf "$r/docs/broken"
 printf '[core]\n\tworktree = ../..\n' > "$r/.git/config"
 is "the repo's own config can't move the root" "$(m --target "$r/docs/a.md" | tail -1)" "root $r"
 
@@ -65,7 +76,8 @@ is "a cited root that can be searched" "$(m --named "$o" --cited "$o")" "root $o
 root $o"
 is "a folder as target" "$(m --target "$r/docs")" "refused $r/docs: not a regular file"
 is "a file as --root" "$(m --root "$h/secret")" "refused $h/secret: not a folder"
-is "a slash at the end" "$(m --named "$o/")" "root $o"
+for p in "$o/" "$o//" "$o/." "$o/./" "$h//other" "$h/./other" "$h/.//./other/."; do is "slashes and dots are no link: $p" "$(m --named "$p")" "root $o"; done
+is "two dots are asked about" "$(m --named "$r/../other")" "link $r/../other -> $o"
 mkfifo "$r/pipe"; is "a special file" "$(m --target "$r/plan.md" --cited "$r/pipe" | tail -1)" "refused $r/pipe: not a regular file or a folder"; rm "$r/pipe"
 mkdir -p "$r/docs/priv"; echo x > "$r/docs/priv/p.md"; chmod 000 "$r/docs/priv"
 if [ ! -r "$r/docs/priv" ]; then

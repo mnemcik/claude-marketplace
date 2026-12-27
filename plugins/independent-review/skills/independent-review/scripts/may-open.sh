@@ -7,7 +7,8 @@
 #                    [--cited <path>]... [--saved <path>]...
 #
 #   --target  the file under review; its repo becomes a root: the nearest folder
-#             above it with a .git entry, or without one with a .cg.json
+#             above it with a .git entry, or without one with a .cg.json. An entry or
+#             a folder of another user gives no root
 #   --named   a file, folder or repo the user named; a folder becomes a root
 #   --root    the session's own repo or workspace, for a target it wrote itself
 #   --cited   a path that comes from the target or from a file it points to
@@ -23,7 +24,8 @@
 #   outside <path>      not below a root and not named
 #   refused <path>: <why>
 # A name with a control character or a backtick is refused, and printed in the shell's
-# escaped form. A cited path that is a root prints that root's line again.
+# escaped form. A cited path that is a root, or a file already allowed, prints that
+# line again, so no path is both allowed and outside.
 #
 # Exit: 0 results printed, 2 usage, 3 no realpath or no home folder.
 set -uo pipefail
@@ -43,7 +45,7 @@ in_git() { case $1/ in */.[gG][iI][tT]/*) return 0 ;; esac; return 1; }
 
 [ -n "${HOME:-}" ] && resolve "$HOME" || { echo "may-open: no home folder" >&2; exit 3; }
 home=$real
-roots=() shown=()
+roots=() shown=() allowed=()
 
 # Checks shared by all kinds; leaves the real path in $real.
 usable() {
@@ -58,7 +60,16 @@ usable() {
 # A path the user or the session gave has to be its own real path. macOS's system links don't count.
 given() {
   usable "$1" || return 1
-  local p=${1%/}; p=${p:-/}
+  local p=$1
+  while :; do
+    case $p in
+      *//*) p=${p%%//*}/${p#*//} ;;
+      */./*) p=${p%%/./*}/${p#*/./} ;;
+      */.) p=${p%.} ;;
+      ?*/) p=${p%/} ;;
+      *) break ;;
+    esac
+  done
   [ "$p" = "$real" ] && return 0
   case $p in /tmp|/tmp/*|/var/*|/etc/*) [ "/private$p" = "$real" ] && return 0 ;; esac
   printf 'link %s -> %s\n' "$1" "$real"
@@ -103,28 +114,36 @@ below_root() {
   return 1
 }
 
+allow() { allowed+=("$1"); printf 'file %s\n' "$1"; }
+is_allowed() {
+  local f
+  for f in ${allowed[@]+"${allowed[@]}"}; do [ "$1" = "$f" ] && return 0; done
+  return 1
+}
+
 # A folder is listed file by file, without .git. Its links are refused, not followed.
 files() {
   local f
-  if [ -f "$1" ]; then printf 'file %s\n' "$1"; return; fi
+  if [ -f "$1" ]; then allow "$1"; return; fi
   [ -d "$1" ] || { refuse "$1" "not a regular file or a folder"; return; }
   while IFS= read -r -d '' f; do
     if ! plain "$f"; then refuse "$f" "control character or backtick in the name"
     elif [ -L "$f" ]; then refuse "$f" "a link in a folder"
-    else printf 'file %s\n' "$f"; fi
+    else allow "$f"; fi
   done < <(find "$1" -iname .git -prune -o \( -type f -o -type l \) -print0 2>/dev/null)
   find "$1" -iname .git -prune -o -type d -print >/dev/null 2>&1 || refuse "$1" "a folder in it can't be read"
 }
 
-# Only a marker of the user's own counts, in a folder of their own.
+# The target's repo in $repo. Only a marker of the user's own counts, in a folder of their own.
 repo_of() {
   local d marker
   for marker in .git .cg.json; do
     d=$(dirname "$1")
     while :; do
-      if [ -e "$d/$marker" ]; then
-        [ -O "$d/$marker" ] && [ -O "$d" ] && printf '%s' "$d"
-        return
+      if [ -e "$d/$marker" ] || [ -L "$d/$marker" ]; then
+        if [ -O "$d/$marker" ] && [ -O "$d" ]; then repo=$d; return 0; fi
+        refuse "$d" "its $marker can't be used, or it belongs to another user"
+        return 1
       fi
       [ "$d" = / ] && break
       d=$(dirname "$d")
@@ -138,15 +157,15 @@ args=("$@")
 for ((i = 0; i < $#; i += 2)); do
   case ${args[i]} in --target|--named|--root|--cited|--saved) ;; *) usage ;; esac
 done
-# Roots first, so that the order of the arguments doesn't matter.
+# Cited paths last, so that the order of the arguments doesn't matter.
 for ((i = 0; i < $#; i += 2)); do
   p=${args[i+1]}
   case ${args[i]} in
     --target)
       given "$p" || continue
       [ -f "$real" ] || { refuse "$p" "not a regular file"; continue; }
-      t=$real; printf 'file %s\n' "$t"
-      if d=$(repo_of "$t"); then add_root "$d"; fi ;;
+      allow "$real"
+      if repo_of "$real"; then add_root "$repo"; fi ;;
     --named|--root)
       given "$p" || continue
       if [ -d "$real" ]; then add_root "$real"
@@ -156,12 +175,15 @@ for ((i = 0; i < $#; i += 2)); do
 done
 for ((i = 0; i < $#; i += 2)); do
   p=${args[i+1]}
-  case ${args[i]} in
-    --cited)
-      usable "$p" || continue
-      is_root "$real" && continue
-      if below_root "$real"; then files "$real"; else printf 'outside %s\n' "$p"; fi ;;
-    --saved) given "$p" && ! { [ -d "$real" ] && holds_home "$real"; } && files "$real" ;;
-  esac
+  [ "${args[i]}" = --saved ] || continue
+  given "$p" && ! { [ -d "$real" ] && holds_home "$real"; } && files "$real"
+done
+for ((i = 0; i < $#; i += 2)); do
+  p=${args[i+1]}
+  [ "${args[i]}" = --cited ] && usable "$p" || continue
+  if is_allowed "$real"; then printf 'file %s\n' "$real"
+  elif is_root "$real"; then :
+  elif below_root "$real"; then files "$real"
+  else printf 'outside %s\n' "$p"; fi
 done
 exit 0

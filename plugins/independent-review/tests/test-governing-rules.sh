@@ -59,7 +59,7 @@ The home folder and every folder above it are never a root. Nothing named `.git`
 but only what `may-open.sh` prints as `file` ("Files outside the target's repo" above)
 One that leads out of the target's repo isn't opened ("Files outside the target's repo" above). On the base commit, follow a link's text to see where it leads
 and add that path to `{{MAY_OPEN}}`
-skip it when a claim, an import, a link or a rule file of the change relies on a local path outside the repo (a path that its code merely uses, such as `/tmp`, doesn't count)
+skip it when a claim, an import, a link or a rule file of the change relies on a local path outside the repo (a system or temporary path that its code merely uses, such as `/dev/null` or `/tmp`, doesn't count; one in the home folder or in another repo does)
 and when the user has named a path that wasn't checked before, run Steps 0–5 again
 **Newly named paths:** each claim that rests on one, also where the text didn't change
 [**Main claim not checked:** <claim>, because <path>
