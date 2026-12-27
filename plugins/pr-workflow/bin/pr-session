@@ -483,8 +483,9 @@ fi
 
 # The settings.
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
-# The lean set (#89), the same for every role: today's settings above plus what no role
-# uses. This is its only copy; the flag that goes with it is --no-chrome, below.
+# The lean set (#89), the same for every role: today's settings above, plus what no role
+# uses turned off, plus short descriptions for the skills that stay (#123). This is its only
+# copy; the flag that goes with it is --no-chrome, below.
 if [ "$full" = 0 ]; then
   settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)","ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]},"disableClaudeAiConnectors":true,"enableArtifact":false,"disableWorkflows":true,"skillListingMaxDescChars":100,"skillOverrides":{"dataviz":"off","claude-api":"off","update-config":"off","keybindings-help":"off","loop":"off","schedule":"off","run":"off","eval-builder":"off","plugin-authoring":"off","fewer-permission-prompts":"off","claude-approvals":"off","claude-in-chrome":"off","ship-local":"off","steward":"off","init":"off","workflow-authoring":"off"}}'
 fi
