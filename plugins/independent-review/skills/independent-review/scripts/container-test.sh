@@ -40,7 +40,7 @@ valid_image() {
     atomic|containers-storage|dir|docker|docker-archive|docker-daemon|oci|oci-archive|ostree|sif|tarball) return 1 ;;
   esac
 }
-valid_image "$image" || { echo "container-test: not a plain image name: [registry[:port]/]name[:tag][@sha256:digest]" >&2; exit 2; }
+valid_image "$image" || { echo "container-test: not a plain image name: [registry[:port]/]name[:tag][@sha256:digest] (docker with a tag needs its registry: docker.io/library/docker:<tag>)" >&2; exit 2; }
 timeout=${CT_TIMEOUT:-300}
 cache=${CT_CACHE_DIR:-/cache}
 

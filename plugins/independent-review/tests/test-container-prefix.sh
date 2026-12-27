@@ -69,7 +69,7 @@ for good in img golang:1.26 library/golang docker.io/library/golang:1.26.12 loca
   [ "$rc" = 0 ] && grep -qF -- " $good sh -c" "$t/log6" && ok || no "image '$good' exited $rc, want 0"
 done
 for bad in '' '-' '-x' '--privileged' ' img' 'a b' 'img:' 'img:a:b' 'img@sha256:12' 'Img' '/img' './img' '../img' 'a//b' 'a/../b' 'a,b' "img
-x" 'dir:x' 'dir:12/x' 'dir:/x' 'oci:x' 'oci-archive:x' 'docker-archive:x' 'docker-daemon:x:1' 'containers-storage:x' 'docker://x' 'sif:x' 'tarball:x' 'ostree:x'; do
+x" 'dir:x' 'dir:12/x' 'dir:/x' 'oci:x' 'oci-archive:x' 'docker-archive:x' 'docker-daemon:x' 'docker-daemon:x:1' 'atomic:x' 'docker:x' 'containers-storage:x' 'docker://x' 'sif:x' 'tarball:x' 'ostree:x'; do
   : > "$t/log6"
   err=$(env PATH="$t/bin:$PATH" STUB_LOG="$t/log6" TMPDIR="$t/tmp" bash "$script" "$t/src" "$bad" true true 2>&1 >/dev/null); rc=$?
   [ "$rc" = 2 ] && ok || no "image '$bad' exited $rc, want 2"

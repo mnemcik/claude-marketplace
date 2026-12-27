@@ -22,7 +22,8 @@
 #                       pass the real path
 #   outside <path>      not below a root and not named
 #   refused <path>: <why>
-# A path with a control character is printed in the shell's escaped form.
+# A name with a control character or a backtick is refused, and printed in the shell's
+# escaped form. A cited path that is a root prints that root's line again.
 #
 # Exit: 0 results printed, 2 usage, 3 no realpath or no home folder.
 set -uo pipefail
@@ -31,30 +32,30 @@ export LC_ALL=C
 usage() { echo "usage: $0 [--target <file>] [--named <path>]... [--root <dir>]... [--cited <path>]... [--saved <path>]..." >&2; exit 2; }
 command -v realpath >/dev/null 2>&1 || { echo "may-open: realpath not found" >&2; exit 3; }
 
-plain() { case $1 in *[[:cntrl:]]*) return 1 ;; esac; }
+plain() { case $1 in *[[:cntrl:]\`]*) return 1 ;; esac; }
 refuse() { if plain "$1"; then printf 'refused %s: %s\n' "$1" "$2"; else printf 'refused %q: %s\n' "$1" "$2"; fi; }
 # The real path in $real. The x keeps a line break at the end, which $(…) would drop.
 resolve() {
   real=$(realpath "$1" 2>/dev/null; printf x); real=${real%x}; real=${real%$'\n'}
   [ -n "$real" ] && [ -e "$real" ]
 }
-in_git() { case $1/ in */.git/*) return 0 ;; esac; return 1; }
+in_git() { case $1/ in */.[gG][iI][tT]/*) return 0 ;; esac; return 1; }
 
 [ -n "${HOME:-}" ] && resolve "$HOME" || { echo "may-open: no home folder" >&2; exit 3; }
 home=$real
-roots=()
+roots=() shown=()
 
 # Checks shared by all kinds; leaves the real path in $real.
 usable() {
   case $1 in /*) ;; *) refuse "$1" "not an absolute path"; return 1 ;; esac
-  plain "$1" || { refuse "$1" "control character in the name"; return 1; }
+  plain "$1" || { refuse "$1" "control character or backtick in the name"; return 1; }
   resolve "$1" || { refuse "$1" "doesn't resolve"; return 1; }
-  plain "$real" || { refuse "$real" "control character in the name"; return 1; }
+  plain "$real" || { refuse "$real" "control character or backtick in the name"; return 1; }
   in_git "$real" && { refuse "$1" "in .git"; return 1; }
   return 0
 }
 
-# A path the user gave has to be its own real path. macOS's system links don't count.
+# A path the user or the session gave has to be its own real path. macOS's system links don't count.
 given() {
   usable "$1" || return 1
   local p=${1%/}; p=${p:-/}
@@ -64,21 +65,36 @@ given() {
   return 1
 }
 
-add_root() {
-  local dir=$1 up=$home bad
-  while :; do
-    [ "$dir" -ef "$up" ] && { refuse "$dir" "the home folder, or a folder above it"; return; }
-    [ "$up" = / ] && break
-    up=$(dirname "$up")
+# The home folder or one above it, also by the second path that macOS gives its data volume.
+holds_home() {
+  local up
+  for up in "$home" "/System/Volumes/Data$home"; do
+    while :; do
+      if [ "$1" -ef "$up" ]; then refuse "$1" "the home folder, or a folder above it"; return 0; fi
+      [ "$up" = / ] && break
+      up=$(dirname "$up")
+    done
   done
-  roots+=("$dir")
+  return 1
+}
+
+add_root() {
+  local dir=$1 bad kind=root
+  holds_home "$dir" && return
   # A search prints one path per line, or <path>:<line>:<text>.
-  case $dir in *:[0-9]*:*) printf 'files-only %s\n' "$dir"; return ;; esac
-  if bad=$(find "$dir" -name .git -prune -o \( -name '*[[:cntrl:]]*' -o -name '*:[0-9]*:*' \) -print 2>/dev/null) && [ -z "$bad" ]; then
-    printf 'root %s\n' "$dir"
-  else
-    printf 'files-only %s\n' "$dir"
-  fi
+  case $dir in *:[0-9]*:*) kind=files-only ;; esac
+  bad=$(find "$dir" -iname .git -prune -o \( -name '*[[:cntrl:]`]*' -o -name '*:[0-9]*:*' \) -print 2>/dev/null) && [ -z "$bad" ] || kind=files-only
+  roots+=("$dir"); shown+=("$kind $dir")
+  printf '%s %s\n' "$kind" "$dir"
+}
+
+# Prints the line of the root that is exactly this path.
+is_root() {
+  local n
+  for ((n = 0; n < ${#roots[@]}; n++)); do
+    if [ "$1" = "${roots[n]}" ]; then printf '%s\n' "${shown[n]}"; return 0; fi
+  done
+  return 1
 }
 
 below_root() {
@@ -87,22 +103,29 @@ below_root() {
   return 1
 }
 
-# A folder is listed file by file, without its links and without .git.
+# A folder is listed file by file, without .git. Its links are refused, not followed.
 files() {
   local f
   if [ -f "$1" ]; then printf 'file %s\n' "$1"; return; fi
   [ -d "$1" ] || { refuse "$1" "not a regular file or a folder"; return; }
   while IFS= read -r -d '' f; do
-    if plain "$f"; then printf 'file %s\n' "$f"; else refuse "$f" "control character in the name"; fi
-  done < <(find "$1" -name .git -prune -o -type f -print0 2>/dev/null)
+    if ! plain "$f"; then refuse "$f" "control character or backtick in the name"
+    elif [ -L "$f" ]; then refuse "$f" "a link in a folder"
+    else printf 'file %s\n' "$f"; fi
+  done < <(find "$1" -iname .git -prune -o \( -type f -o -type l \) -print0 2>/dev/null)
+  find "$1" -iname .git -prune -o -type d -print >/dev/null 2>&1 || refuse "$1" "a folder in it can't be read"
 }
 
+# Only a marker of the user's own counts, in a folder of their own.
 repo_of() {
   local d marker
   for marker in .git .cg.json; do
     d=$(dirname "$1")
     while :; do
-      if [ -e "$d/$marker" ] || [ -L "$d/$marker" ]; then printf '%s' "$d"; return; fi
+      if [ -e "$d/$marker" ]; then
+        [ -O "$d/$marker" ] && [ -O "$d" ] && printf '%s' "$d"
+        return
+      fi
       [ "$d" = / ] && break
       d=$(dirname "$d")
     done
@@ -136,8 +159,9 @@ for ((i = 0; i < $#; i += 2)); do
   case ${args[i]} in
     --cited)
       usable "$p" || continue
+      is_root "$real" && continue
       if below_root "$real"; then files "$real"; else printf 'outside %s\n' "$p"; fi ;;
-    --saved) usable "$p" && files "$real" ;;
+    --saved) given "$p" && ! { [ -d "$real" ] && holds_home "$real"; } && files "$real" ;;
   esac
 done
 exit 0

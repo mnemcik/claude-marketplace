@@ -23,8 +23,11 @@ is "a link that leads out" "$(m --target "$r/plan.md" --cited "$r/linked.md" | t
 is "below a linked folder" "$(m --target "$r/plan.md" --cited "$r/docs/out/x.md" | tail -1)" "outside $r/docs/out/x.md"
 is "dots that lead out" "$(m --target "$r/plan.md" --cited "$r/../secret" | tail -1)" "outside $r/../secret"
 is "a sibling with the same start" "$(m --target "$r/plan.md" --cited "$h/re po-2/s.md" | tail -1)" "outside $h/re po-2/s.md"
-is "a folder, file by file, without its links" "$(m --target "$r/plan.md" --cited "$r/docs" | tail -n +3 | sort)" "file $r/docs/a.md
-file $r/docs/sub/b.md"
+is "a folder, file by file, its links refused" "$(m --target "$r/plan.md" --cited "$r/docs" | tail -n +3 | sort)" "file $r/docs/a.md
+file $r/docs/sub/b.md
+refused $r/docs/alias: a link in a folder
+refused $r/docs/out: a link in a folder
+refused $r/docs/sub/in.md: a link in a folder"
 is ".git is refused" "$(m --target "$r/plan.md" --cited "$r/.git/config" | tail -1)" "refused $r/.git/config: in .git"
 is "a missing file" "$(m --target "$r/plan.md" --cited "$r/none.md" | tail -1)" "refused $r/none.md: doesn't resolve"
 is "a relative path" "$(m --target "$r/plan.md" --cited docs/a.md | tail -1)" "refused docs/a.md: not an absolute path"
@@ -54,15 +57,52 @@ rm -rf "$h/.git"
 printf '[core]\n\tworktree = ../..\n' > "$r/.git/config"
 is "the repo's own config can't move the root" "$(m --target "$r/docs/a.md" | tail -1)" "root $r"
 
+mkdir -p "$r/docs/nested/.git" "$r/docs/nested/.GIT"; echo x > "$r/docs/nested/.git/config"; echo x > "$r/docs/nested/.GIT/other"
+is "a nested repo's .git isn't listed" "$(m --target "$r/plan.md" --cited "$r/docs" | grep -ci '/\.git')" 0
+is "another spelling of .git" "$(m --target "$r/plan.md" --cited "$r/docs/nested/.GIT/other" | tail -1 | grep -c '^refused .*: in .git$')" 1
+rm -rf "$r/docs/nested"
+is "a cited root that can be searched" "$(m --named "$o" --cited "$o")" "root $o
+root $o"
+is "a folder as target" "$(m --target "$r/docs")" "refused $r/docs: not a regular file"
+is "a file as --root" "$(m --root "$h/secret")" "refused $h/secret: not a folder"
+is "a slash at the end" "$(m --named "$o/")" "root $o"
+mkfifo "$r/pipe"; is "a special file" "$(m --target "$r/plan.md" --cited "$r/pipe" | tail -1)" "refused $r/pipe: not a regular file or a folder"; rm "$r/pipe"
+mkdir -p "$r/docs/priv"; echo x > "$r/docs/priv/p.md"; chmod 000 "$r/docs/priv"
+if [ ! -r "$r/docs/priv" ]; then
+  is "a root with a folder that can't be read" "$(m --named "$r")" "files-only $r"
+  is "a cited folder with one that can't be read" "$(m --named "$r" --cited "$r/docs" | tail -1)" "refused $r/docs: a folder in it can't be read"
+fi
+chmod 700 "$r/docs/priv"; rm -rf "$r/docs/priv"
+mkdir "$h/x:12:y"; is "a root's own name counts" "$(m --named "$h/x:12:y")" "files-only $h/x:12:y"
+mkdir "$h/x:12:y/in"; is "and so does a name above it" "$(m --named "$h/x:12:y/in")" "files-only $h/x:12:y/in"; rm -rf "$h/x:12:y"
+echo x > "$o/a\`b.md"
+is "a backtick in a name: files only" "$(m --named "$o")" "files-only $o"
+is "a backtick in a name: refused" "$(m --named "$o" --cited "$o/a\`b.md" | tail -1 | grep -c '^refused ')" 1
+rm "$o/a\`b.md"
+# macOS: its system link /tmp doesn't count, and the data volume's second path to the home folder does.
+if [ "$(realpath /tmp)" = /private/tmp ]; then
+  q=$(mktemp -d /tmp/ir-may-open-q.XXXXXX); is "macOS's /tmp" "$(m --named "$q")" "root /private$q"; rmdir "$q"
+  for d in /System /System/Volumes /System/Volumes/Data; do is "$d is never a root" "$(m --named "$d")" "refused $d: the home folder, or a folder above it"; done
+fi
+
 mkdir -p "$h/ws/p"; echo x > "$h/ws/p/d.md"
 is "no repo and no workspace: no root" "$(m --target "$h/ws/p/d.md" --cited "$h/secret")" "file $h/ws/p/d.md
 outside $h/secret"
 echo '{}' > "$h/ws/.cg.json"
 is "a workspace without git" "$(m --target "$h/ws/p/d.md" | tail -1)" "root $h/ws"
+mkdir "$h/ws/.git"; echo '{}' > "$h/ws/p/.cg.json"
+is ".git comes before .cg.json" "$(m --target "$h/ws/p/d.md" | tail -1)" "root $h/ws"
 
 is "saved files need no root" "$(m --root "$r" --saved "$t/scratch/draft.md" --saved "$t/scratch/visible")" "root $r
 file $t/scratch/draft.md
 file $t/scratch/visible/1.md"
+
+ln -s "$h/secret" "$t/scratch/visible/l.md"; ln -s "$o" "$t/scratch/dir"
+is "a saved link is asked about" "$(m --saved "$t/scratch/visible/l.md")" "link $t/scratch/visible/l.md -> $h/secret"
+is "a saved path below a link too" "$(m --saved "$t/scratch/dir/x.md")" "link $t/scratch/dir/x.md -> $o/x.md"
+is "a link in a saved folder" "$(m --saved "$t/scratch/visible" | sort)" "file $t/scratch/visible/1.md
+refused $t/scratch/visible/l.md: a link in a folder"
+is "the home folder can't be saved" "$(m --saved "$h")" "refused $h: the home folder, or a folder above it"
 
 # Names that a search result can't carry: the root can't be searched, its files can still be named one by one.
 nl=$'\n'
@@ -72,7 +112,8 @@ file $o/x.md"
 got=$(m --named "$o" --cited "$o/a${nl}b")
 is "a path with a line break is refused on one line" "$(printf '%s\n' "$got" | wc -l | tr -d ' ') $(printf '%s\n' "$got" | grep -c '^refused .*control character')" "2 1"
 got=$(m --named "$o" --cited "$o")
-is "a root itself isn't a source" "$(printf '%s\n' "$got" | tail -1)" "outside $o"
+is "a cited root prints its line again" "$got" "files-only $o
+files-only $o"
 rm -rf "$o/a${nl}b"; echo x > "$o/x.md:12:y"
 is "a name that looks like a search result" "$(m --named "$o")" "files-only $o"
 rm "$o/x.md:12:y"; mkdir "$o/.git/a${nl}b"
@@ -80,6 +121,8 @@ is "names in .git don't matter" "$(m --named "$o")" "root $o"
 # A target whose name ends in a line break must not become the entry without it.
 echo x > "$r/plan.md$nl"
 is "a line break at the end of the target" "$(m --target "$r/plan.md$nl" | grep -c '^refused ')" 1
+got=$(m --saved "$t/scratch/visible"; echo x > "$t/scratch/visible/a${nl}b"; m --saved "$t/scratch/visible" | grep -c '^refused .*control character')
+is "a saved file with a line break" "$(printf '%s\n' "$got" | tail -1)" 1
 is "nothing else for that target" "$(m --target "$r/plan.md$nl" | grep -c '^file \|^root ')" 0
 ln -s "plan.md$nl" "$r/tail.md"
 is "a link to such a name" "$(m --named "$r" --cited "$r/tail.md" | grep -c '^file ')" 0
