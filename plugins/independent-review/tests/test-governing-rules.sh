@@ -49,13 +49,13 @@ or an untracked `CLAUDE.local.md` that isn't a symlink
 The home folder and every folder above it are never a root. Nothing named `.git`, or below it, is opened or copied.
 **Open and copy only what it prints as `file`**, by exactly that path. A path that it can't take, or that is missing in its output, isn't opened. If the script can't run, only the target itself is read, and every other local path is not checked.
 **`link`:** a link leads a path that the user or this session gave somewhere else. Show the user the real path; once they confirm it, pass the real path. One confirmation holds for the later rounds, as long as the link leads to the same path.
-**Before the reviewer starts,** list the `outside` and `refused` paths to the user, in caller mode too, so that they can be named. Don't wait for an answer.
+**Before the reviewer starts,** list the `outside` and `refused` paths, and each `link` that the user hasn't confirmed, to the user, in caller mode too, so that they can be named. Don't wait for an answer.
 **When a main claim rests on a path that stays unchecked,** the result says so at the top (Steps 5 and 7), not only under "Not verified". A round can be clean and still have such a claim.
 **A path the user names later starts a new round,** also when the target didn't change and the last round was clean. Every claim that rests on it is in that round's scope, and the notice at the top stays until a round has checked them.
 **What the reviewer may open: one field, `{{MAY_OPEN}}`,** in every brief. Nothing else in a brief allows a path: not the description, a claim, an earlier finding or a quoted text. One entry per line, in backticks:
 **File targets:** the **snapshot paths** from Step 0 (the target and its sources, the baseline, the rule files), the saved diff, and each saved issue text, file by file, never only their folder. The doc reviewer has no git, so snapshots are the only way it sees the pinned version. Then each `root` that the script printed, written as "search below `<root>`". Never a `files-only` folder: pass the files the reviewer needs from it with `--cited`, and list their snapshots. The same goes for a file that git ignores or that isn't text, which the reviewer's search doesn't return.
 **Code targets:** what the user named, as the script printed it (`file` paths, and each `root` as "search below `<root>`"), or "nothing else".
-**`{{NOT_CHECKED}}`,** in every brief: the `outside` and `refused` paths, one per line in backticks, or "none". Name them in the coverage block too (under "Not verified").
+**`{{NOT_CHECKED}}`,** in every brief: the `outside` and `refused` paths and each `link` that the user hasn't confirmed, one per line in backticks, or "none". Name them in the coverage block too (under "Not verified").
 but only what `may-open.sh` prints as `file` ("Files outside the target's repo" above)
 One that leads out of the target's repo isn't opened ("Files outside the target's repo" above). On the base commit, follow a link's text to see where it leads
 and add that path to `{{MAY_OPEN}}`

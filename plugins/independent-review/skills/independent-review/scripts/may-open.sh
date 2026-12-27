@@ -25,8 +25,9 @@
 #   outside <path>      not below a root and not named
 #   refused <path>: <why>
 # A name with a control character, a Unicode line separator or direction mark, or a
-# backtick is refused, and printed in the shell's escaped form. What may be opened comes first, then the links to ask about, then what
-# is left out. A path that may be opened is never also left out.
+# backtick is refused, and printed with every unusual byte as \ooo (octal). What may be opened comes first, then the links to ask about, then what
+# is left out. A path that may be opened is never also left out. A link in a cited or
+# saved folder gets no line when it leads to a folder below a root or a listed folder.
 #
 # Limit: the script checks names, and the caller opens them later. It doesn't protect
 # against someone who can change these folders in between.
@@ -49,6 +50,18 @@ plain() {
   done
 }
 
+escaped() {
+  local s=$1 c n i out=''
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    case $c in
+      [a-zA-Z0-9._/\ :@%+=,~-]) out+=$c ;;
+      *) printf -v n '%d' "'$c"; printf -v c '\\%03o' $((n & 255)); out+=$c ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
 # Nothing is printed before the end: a path may be left out by one argument and allowed
 # by another, and then it is allowed.
 roots=() shown=() searched=() allowed=() asked=() left=() why=() folders=() links=()
@@ -66,9 +79,9 @@ home=$real
 # Checks shared by all kinds; leaves the real path in $real.
 usable() {
   case $1 in /*) ;; *) refuse "$1" "not an absolute path"; return 1 ;; esac
-  plain "$1" || { refuse "$1" "control character or backtick in the name"; return 1; }
+  plain "$1" || { refuse "$1" "a character in the name that can't be shown safely"; return 1; }
   resolve "$1" || { refuse "$1" "doesn't resolve"; return 1; }
-  plain "$real" || { refuse "$real" "control character or backtick in the name"; return 1; }
+  plain "$real" || { refuse "$real" "a character in the name that can't be shown safely"; return 1; }
   in_git "$real" && { refuse "$1" "in .git"; return 1; }
   return 0
 }
@@ -88,6 +101,7 @@ given() {
   done
   [ "$p" = "$real" ] && return 0
   case $p in /tmp|/tmp/*|/var/*|/etc/*) [ "/private$p" = "$real" ] && return 0 ;; esac
+  case $1$real in *' -> '*) refuse "$1" "a link, and an arrow in a name"; return 1 ;; esac
   asked+=("$1 -> $real")
   return 1
 }
@@ -145,7 +159,7 @@ files() {
   while IFS= read -r -d '' f; do
     if [ -d "$f" ] && [ ! -L "$f" ]; then
       [ -r "$f" ] && [ -x "$f" ] || { closed=1; refuse "$f" "a folder that can't be read"; }
-    elif ! plain "$f"; then refuse "$f" "control character or backtick in the name"
+    elif ! plain "$f"; then refuse "$f" "a character in the name that can't be shown safely"
     elif [ -L "$f" ]; then links+=("$f")
     elif [ -f "$f" ]; then allow "$f"
     else refuse "$f" "can't be read"; fi
@@ -156,6 +170,8 @@ files() {
 # A link in such a folder needs no line when its target is allowed, or can be searched, by its own path.
 judge_link() {
   if resolve "$1" && ! in_git "$real"; then
+    # The reviewer's search leaves out files that git ignores, so name the file.
+    if [ -f "$real" ] && plain "$real" && below "$real" ${searched[@]+"${searched[@]}"}; then allow "$real"; return; fi
     if [ -f "$real" ] || [ -d "$real" ] && below "$real/" ${searched[@]+"${searched[@]}"} ${folders[@]+"${folders[@]}"}; then return; fi
     is_allowed "$real" && return
   fi
@@ -170,7 +186,8 @@ repo_of() {
     while :; do
       if [ -e "$d/$marker" ] || [ -L "$d/$marker" ]; then
         if [ "$marker" = .git ] && above_home "$d"; then hidden=$d; break; fi
-        if [ -O "$d/$marker" ] && [ -O "$d" ]; then repo=$d; return 0; fi
+        # -O follows a link, find doesn't: both the entry and what it leads to count.
+        if [ -O "$d/$marker" ] && [ -O "$d" ] && [ -n "$(find "$d/$marker" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]; then repo=$d; return 0; fi
         # What the user named doesn't need the marker.
         is_root "$d" || below_root "$d" || refuse "$d" "its $marker can't be used, or it belongs to another user"
         return 1
@@ -236,6 +253,6 @@ for ((i = 0; i < ${#left[@]}; i++)); do
   if is_root "$p" || is_allowed "$p"; then continue; fi
   if [ "${why[i]}" = outside ]; then printf 'outside %s\n' "$p"
   elif plain "$p"; then printf 'refused %s: %s\n' "$p" "${why[i]}"
-  else printf 'refused %q: %s\n' "$p" "${why[i]}"; fi
+  else printf 'refused %s: %s\n' "$(escaped "$p")" "${why[i]}"; fi
 done | awk '{ p = $0; if (sub(/^refused /, "", p)) sub(/: [^:]*$/, "", p); else sub(/^outside /, "", p) } !seen[p]++'
 exit 0

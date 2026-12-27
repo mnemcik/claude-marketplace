@@ -113,6 +113,11 @@ mkdir "$h/x:12:y/in"; is "and so does a name above it" "$(m --named "$h/x:12:y/i
 echo x > "$o/a\`b.md"
 is "a backtick in a name: files only" "$(m --named "$o")" "files-only $o"
 is "a backtick in a name: refused" "$(m --named "$o" --cited "$o/a\`b.md" | tail -1 | grep -c '^refused ')" 1
+is "a refused name is escaped" "$(m --cited "$o/none\`\\${nl:-$'\n'}é b.md")" "refused $(printf %s "$o/none" | sed 's/[^a-zA-Z0-9._/ :@%+=,~-]/?/g')\\140\\134\\012\\303\\251 b.md: a character in the name that can't be shown safely"
+is "no backtick is ever printed" "$(m --target "$o/a\`b.md" --named "$o/a\`b.md" --saved "$o" --cited "$o/no\`ne" --cited "$o" | grep -c '`')" 0
+mkdir "$h/a -> b"; echo x > "$h/a -> b/f"; ln -s "$h/a -> b" "$h/arrow"
+is "a link with an arrow in a name" "$(m --named "$h/arrow")" "refused $h/arrow: a link, and an arrow in a name"
+is "an arrow without a link" "$(m --named "$h/a -> b/f")" "file $h/a -> b/f"; rm -rf "$h/a -> b" "$h/arrow"
 rm "$o/a\`b.md"
 # macOS: its system link /tmp doesn't count, and the data volume's second path to the home folder does.
 if [ "$(realpath /tmp)" = /private/tmp ]; then
@@ -149,6 +154,7 @@ refused() { m "$@" | sed -n "s|^refused $k/d/\([0-9]\): a link, and its target i
 is "links in a root that can be searched" "$(refused --target "$k/p.md" --cited "$k/d")" 5679
 is "a link to a named file" "$(refused --target "$k/p.md" --cited "$k/d" --named "$h/secret")" 579
 is "links in a saved folder" "$(refused --saved "$k/d")" 1256789
+is "a link to a file in the root names the file" "$(m --target "$k/p.md" --cited "$k/d" | grep -c "^file $k/n/x.md$")" 1
 echo x > "$k/n:1:z"
 is "links in a root that is files-only" "$(refused --target "$k/p.md" --cited "$k/d")" 1256789
 is "a link whose target is cited too" "$(refused --target "$k/p.md" --cited "$k/d" --cited "$k/n")" 56789
@@ -159,7 +165,7 @@ mkdir "$o/a${nl}b"; echo x > "$o/a${nl}b/f.md"
 is "a line break in a name" "$(m --named "$o" --cited "$o/x.md")" "files-only $o
 file $o/x.md"
 got=$(m --named "$o" --cited "$o/a${nl}b")
-is "a path with a line break is refused on one line" "$(printf '%s\n' "$got" | wc -l | tr -d ' ') $(printf '%s\n' "$got" | grep -c '^refused .*control character')" "2 1"
+is "a path with a line break is refused on one line" "$(printf '%s\n' "$got" | wc -l | tr -d ' ') $(printf '%s\n' "$got" | grep -c '^refused .*shown safely')" "2 1"
 got=$(m --named "$o" --cited "$o")
 is "a cited root stays files-only" "$got" "files-only $o"
 rm -rf "$o/a${nl}b"; echo x > "$o/x.md:12:y"
@@ -174,6 +180,7 @@ is "its files stay closed" "$(m --named "$o" --cited "$o/docs" | grep -c '^file 
 for u in '\302\205' '\330\234' '\342\200\216' '\342\200\250' '\342\200\251' '\342\200\256' '\342\201\246' '\342\201\251'; do
   c=$(printf "$u"); echo x > "$o/a${c}b"
   is "U+… $u in a name" "$(m --named "$o" --cited "$o/a${c}b" | cut -d' ' -f1 | tr '\n' ' ')" "files-only refused "
+  is "U+… $u isn't printed" "$(m --cited "$o/a${c}b" --cited "$o/none${c}b" | grep -cF "$c")" 0
   rm "$o/a${c}b"
 done
 for c in 'ľščťžýáíé' '—' '中文' '€' '🙂' 'à'; do echo x > "$o/$c"; is "an ordinary name: $c" "$(m --named "$o" --cited "$o/$c")" "root $o
@@ -182,7 +189,7 @@ echo x > "$o/x.md:12"; is "a name that ends like a line number" "$(m --named "$o
 # A target whose name ends in a line break must not become the entry without it.
 echo x > "$r/plan.md$nl"
 is "a line break at the end of the target" "$(m --target "$r/plan.md$nl" | grep -c '^refused ')" 1
-got=$(m --saved "$t/scratch/visible"; echo x > "$t/scratch/visible/a${nl}b"; m --saved "$t/scratch/visible" | grep -c '^refused .*control character')
+got=$(m --saved "$t/scratch/visible"; echo x > "$t/scratch/visible/a${nl}b"; m --saved "$t/scratch/visible" | grep -c '^refused .*shown safely')
 is "a saved file with a line break" "$(printf '%s\n' "$got" | tail -1)" 1
 is "nothing else for that target" "$(m --target "$r/plan.md$nl" | grep -c '^file \|^root ')" 0
 ln -s "plan.md$nl" "$r/tail.md"
