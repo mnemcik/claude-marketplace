@@ -49,7 +49,7 @@ With none of these, every path that the target names is outside
 but only one inside the target's repo ("Files outside the target's repo" above)
 One that leads out of the target's repo isn't opened
 It opens nothing but the paths in its brief and files in the target's repo
-the symlinks in the repo that lead out of it or don't resolve
+the symlinks in the repo that lead out of it (on macOS also those that don't resolve)
 the paths left out because they are outside, or "none". Name them in the coverage block too
 resolve the whole path without reading the file
 check that it is below the `realpath` of the repo's root plus `/`
@@ -90,7 +90,7 @@ t=$(mktemp -d "${TMPDIR:-/tmp}/ir-links-test.XXXXXX"); trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/re po/sub" "$t/re po/.git" "$t/re po-2"; : > "$t/re po/file"; : > "$t/re po-2/file"
 ln -s ../file "$t/re po/sub/inside"; ln -s sub "$t/re po/inside-dir"
 ln -s "$t/re po-2/file" "$t/re po/out-file"; ln -s ../../re\ po-2 "$t/re po/sub/out-dir"
-ln -s nowhere "$t/re po/dangling"; ln -s "$t/re po-2" "$t/re po/.git/ignored"
+ln -s ../nowhere "$t/re po/dangling"; ln -s "$t/re po-2" "$t/re po/.git/ignored"
 cmd=$(grep -F "find '<root>'" "$skill/SKILL.md" | sed 's/^ *//')
 got=$(bash -c "${cmd//<root>/$t/re po}" | sort)
 want=$(printf '%s\n' "$t/re po/dangling" "$t/re po/out-file" "$t/re po/sub/out-dir" | sort)

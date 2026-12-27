@@ -103,7 +103,7 @@ Read the template from this skill's directory: `templates/code.md`, `templates/d
   - **Files:** snapshot the rule files like the sources (Step 0), and list the snapshot paths.
 - **File targets:** give the reviewer the **snapshot paths** from Step 0 (the target and its sources) as the things to read. The doc reviewer has no git, so this is the only way it sees the pinned version. It opens nothing but the paths in its brief and files in the target's repo, so also fill in:
   - `{{REPO_ROOT}}`: the `realpath` of the repo's root, or "none";
-  - `{{LINKS_OUT}}`: the symlinks in the repo that lead out of it or don't resolve, because the reviewer can't tell a link from a file. List them with the command below, or write "none";
+  - `{{LINKS_OUT}}`: the symlinks in the repo that lead out of it (on macOS also those that don't resolve), because the reviewer can't tell a link from a file. List them with the command below, or write "none";
   - `{{NOT_CHECKED}}`: the paths left out because they are outside, or "none". Name them in the coverage block too (under "Not verified").
 
   ```bash
