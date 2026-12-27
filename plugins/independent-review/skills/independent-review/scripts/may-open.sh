@@ -21,11 +21,11 @@
 #                       pass the files the reviewer needs with --cited instead
 #   file <path>         may be opened or copied, by exactly this path
 #   link <path> -> <real path>   a link on a path the user gave: ask the user, then
-#                       pass the real path
+#                       pass the real path. No line if that may be opened anyway
 #   outside <path>      not below a root and not named
 #   refused <path>: <why>
 # A name with a control character, a Unicode line separator or direction mark, or a
-# backtick is refused, and printed with every unusual byte as \ooo (octal). What may be opened comes first, then the links to ask about, then what
+# backtick, or a backslash, is refused, and printed with every unusual byte as \ooo (octal). What may be opened comes first, then the links to ask about, then what
 # is left out. A path that may be opened is never also left out. A link in a cited or
 # saved folder gets no line when it leads to a folder below a root or a listed folder.
 #
@@ -44,6 +44,8 @@ command -v realpath >/dev/null 2>&1 || { echo "may-open: realpath not found" >&2
 unsafe=('*[[:cntrl:]`]*' $'*\302[\200-\237]*' $'*\330\234*' $'*\342\200[\216\217\250-\256]*' $'*\342\201[\246-\251]*')
 plain() {
   local u
+  # So that no path looks like the escaped form of another. A search result can hold one.
+  case $1 in *\\*) return 1 ;; esac
   for u in "${unsafe[@]}"; do
     # shellcheck disable=SC2254 # a pattern
     case $1 in $u) return 1 ;; esac
@@ -64,7 +66,7 @@ escaped() {
 
 # Nothing is printed before the end: a path may be left out by one argument and allowed
 # by another, and then it is allowed.
-roots=() shown=() searched=() allowed=() asked=() left=() why=() folders=() links=()
+roots=() shown=() searched=() allowed=() asked=() leads=() left=() why=() folders=() links=()
 refuse() { left+=("$1"); why+=("$2"); }
 # The real path in $real. The x keeps a line break at the end, which $(…) would drop.
 resolve() {
@@ -102,7 +104,7 @@ given() {
   [ "$p" = "$real" ] && return 0
   case $p in /tmp|/tmp/*|/var/*|/etc/*) [ "/private$p" = "$real" ] && return 0 ;; esac
   case $1$real in *' -> '*) refuse "$1" "a link, and an arrow in a name"; return 1 ;; esac
-  asked+=("$1 -> $real")
+  asked+=("$1"); leads+=("$real")
   return 1
 }
 
@@ -244,10 +246,18 @@ each --target target
 each --saved save
 each --cited cited
 for f in ${links[@]+"${links[@]}"}; do judge_link "$f"; done
+# No question about a file that may be opened anyway.
+ask=()
+for ((i = 0; i < ${#asked[@]}; i++)); do
+  f=${leads[i]}
+  if is_root "$f" || is_allowed "$f"; then :
+  elif [ -f "$f" ] && below "$f" ${searched[@]+"${searched[@]}"}; then allow "$f"
+  else ask+=("${asked[i]} -> $f"); fi
+done
 
 for f in ${shown[@]+"${shown[@]}"}; do printf '%s\n' "$f"; done
 for f in ${allowed[@]+"${allowed[@]}"}; do printf 'file %s\n' "$f"; done | awk '!seen[$0]++'
-for f in ${asked[@]+"${asked[@]}"}; do printf 'link %s\n' "$f"; done
+for f in ${ask[@]+"${ask[@]}"}; do printf 'link %s\n' "$f"; done
 for ((i = 0; i < ${#left[@]}; i++)); do
   p=${left[i]}
   if is_root "$p" || is_allowed "$p"; then continue; fi

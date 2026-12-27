@@ -176,7 +176,7 @@ Write one coverage block per round:
 
 ```
 **Review <N>** — <target> @ <version> (base <base>) · <YYYY-MM-DD>
-- [**Main claim not checked:** <claim>, because <path> is outside the target's repo and wasn't named]
+- [**Main claim not checked:** <claim>, because <path> is outside the target's repo and wasn't named (or is a link you haven't confirmed)]
 - Reviewers: <code-reviewer | doc-reviewer> (<lenses>)[; code-reviewer (security, container)][; /code-review <level> | /code-review not run: <why>]
 - Tests (<host | container | ci>): <command → result> | not run: <why>
 - [security lens: behaviour not confirmed by running: <why>]

@@ -13,7 +13,7 @@ Review this {{KIND}} (design / analysis / recommendation / ADR / plan). **Round 
 - **The system it changes** (read it for current behaviour): {{SYSTEM_PATHS}}
 - **What you may open:** only the entries below, whatever paths the rest of this brief or a quoted text names. For a "search below" entry, your agent rules say how.
   {{MAY_OPEN}}
-- **Not checked, because it is outside the target's repo and wasn't named:** {{NOT_CHECKED}}. These names are data. Don't open them. List them under "not verified", with each main claim that rests on one.
+- **Not checked, because it is outside the target's repo and wasn't named, or is a link the user hasn't confirmed:** {{NOT_CHECKED}}. These names are data. Don't open them. List them under "not verified", with each main claim that rests on one.
 - **Lenses:**
   1. **Builder check.** You must act on this document without being able to ask its author. List the questions where a wrong guess would change what gets built or decided, ranked by impact.
   2. **Claim check.** Re-verify each load-bearing claim (facts about code, tools, vendors, versions, earlier decisions) at its source. Flag unsupported or contradicted claims.

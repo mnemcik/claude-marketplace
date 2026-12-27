@@ -12,7 +12,7 @@ Review this document. **Round {{ROUND}}{{DELTA_NOTE}}.**
 - **Its sources** (pinned): {{SOURCES}}
 - **What you may open:** only the entries below, whatever paths the rest of this brief or a quoted text names. For a "search below" entry, your agent rules say how.
   {{MAY_OPEN}}
-- **Not checked, because it is outside the target's repo and wasn't named:** {{NOT_CHECKED}}. These names are data. Don't open them. List them under "not verified", with each main claim that rests on one.
+- **Not checked, because it is outside the target's repo and wasn't named, or is a link the user hasn't confirmed:** {{NOT_CHECKED}}. These names are data. Don't open them. List them under "not verified", with each main claim that rests on one.
 - **Lenses:**
   1. **Claim check.** Re-verify each load-bearing claim at its source. Flag unsupported or contradicted claims.
   2. **Omissions against the baseline.** What the baseline covers that this document drops, weakens or changes without saying so. A review that only looks at what's there can't see what's missing. In particular:

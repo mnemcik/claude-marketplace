@@ -114,6 +114,12 @@ echo x > "$o/a\`b.md"
 is "a backtick in a name: files only" "$(m --named "$o")" "files-only $o"
 is "a backtick in a name: refused" "$(m --named "$o" --cited "$o/a\`b.md" | tail -1 | grep -c '^refused ')" 1
 is "a refused name is escaped" "$(m --cited "$o/none\`\\${nl:-$'\n'}é b.md")" "refused $(printf %s "$o/none" | sed 's/[^a-zA-Z0-9._/ :@%+=,~-]/?/g')\\140\\134\\012\\303\\251 b.md: a character in the name that can't be shown safely"
+touch "$o/c\\140d"
+is "no path looks like another's escaped form" "$(m --cited "$o/c\\140d" --cited "$o/c\`d" --named "$o" | grep -c '^refused .*/c\\1')" 2; rm "$o/c\\140d"
+is "a named link to a file in a root that can be searched" "$(m --target "$r/plan.md" --named "$r/docs/sub/in.md")" "root $r
+file $r/plan.md
+file $r/docs/a.md"
+is "a named link to a file that is named too" "$(m --named "$r/linked.md" --named "$h/secret")" "file $h/secret"
 is "no backtick is ever printed" "$(m --target "$o/a\`b.md" --named "$o/a\`b.md" --saved "$o" --cited "$o/no\`ne" --cited "$o" | grep -c '`')" 0
 mkdir "$h/a -> b"; echo x > "$h/a -> b/f"; ln -s "$h/a -> b" "$h/arrow"
 is "a link with an arrow in a name" "$(m --named "$h/arrow")" "refused $h/arrow: a link, and an arrow in a name"
