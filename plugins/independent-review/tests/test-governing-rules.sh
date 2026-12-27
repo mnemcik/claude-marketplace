@@ -52,7 +52,8 @@ Open or copy the path that `realpath` printed, not the original one
 On the base commit, follow the link's text
 **A value from the reviewed side goes into a command only inside single quotes.** What counts is where it comes from, not what kind it is: everything taken from the repository, the document or the pull request under review. Paths, branches, symlink targets, versions and images are only examples.
 also where a command below shows no quotes
-One that starts with `-` goes in only where the command can't read it as an option: as an absolute path, as a full ref, or after `--` or `--end-of-options`
+One that starts with `-` goes in only where the command can't read it as an option: as an absolute path, as a full ref, or after `--` or `--end-of-options`. Otherwise treat it like one with a single quote.
+A command the repo documents (its tests, for example) is the one thing you run as a command, in the mode chosen with `--tests`
 with each single quote inside it written as `'\''`
 A SHA needs no quotes once you have seen that it is only hex digits
 This holds in every step, for your commands and the reviewer's, for code and for files
@@ -79,7 +80,7 @@ TEXTS
 [ "$(grep -oF "pull/<n>/head 'refs/heads/<baseRefName>'" "$skill/SKILL.md" | wc -l | tr -d ' ')" = 2 ] && ok || no "SKILL.md's two fetches don't quote the base branch as a full ref"
 
 # A placeholder for a value from the reviewed side never stands bare in the skill's commands.
-[ "$(grep -cE "(CT_CACHE_KEY=|-R )<|container-test\.sh <[^>]*> <|\"repos/<" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
+[ "$(grep -cE "(CT_CACHE_KEY=|-R )\"?<|container-test\.sh <[^>]*> \"?<|gh api (--paginate )?\"?repos/<|fetch \"?https:" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
 brief "$skill/templates/security.md" | grep -qF "git show '{{BASE_SHA}}:<doc>'" && ok || no "security brief doesn't read the docs as one quoted argument"
 
 # Rules like these came from the reader's own CLAUDE.md before, so the agents carry them.
@@ -90,6 +91,7 @@ for a in code-reviewer doc-reviewer; do
 done
 grep -qF 'goes into a shell command only inside single quotes' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks the quoting rule (the security brief relies on it)"
 grep -qF 'What counts is where it comes from (the repo, the change, its description), not what kind it is' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule goes by kind, not by origin"
+grep -qF "One that starts with \`-\` goes in only where the command can't read it as an option" "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the values that look like an option"
 grep -qF 'One that has a single quote or a control character goes into no command' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the names that quotes can't hold"
 grep -qF 'see it in the full diff or open it with Read' "$here/agents/code-reviewer.md" && ok || no "code-reviewer doesn't say how to read a name that quotes can't hold"
 grep -qF '**Never open a symlink from the checkout**, or a file below a symlinked folder' "$here/agents/code-reviewer.md" && ok || no "code-reviewer may follow a symlink out of the checkout"
