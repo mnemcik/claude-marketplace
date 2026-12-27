@@ -50,15 +50,23 @@ In `git show '<sha>:<path>'`, the path starts at the repo's root
 one that doesn't resolve isn't checked
 Open or copy the path that `realpath` printed, not the original one
 On the base commit, follow the link's text
-**A name the repo under review chose goes into a command only inside single quotes:**
+**A value from the reviewed side goes into a command only inside single quotes.** What counts is where it comes from, not what kind it is: everything taken from the repository, the document or the pull request under review. Paths, branches, symlink targets, versions and images are only examples.
+also where a command below shows no quotes
+One that starts with `-` goes in only where the command can't read it as an option: as an absolute path, as a full ref, or after `--` or `--end-of-options`
+with each single quote inside it written as `'\''`
+A SHA needs no quotes once you have seen that it is only hex digits
 This holds in every step, for your commands and the reviewer's, for code and for files
 One that has a single quote or a control character goes into no command: leave it out
 with each control character in its escaped form
-If it is the target itself or the base branch, stop and tell the user
+If the review can't go on without it (the target itself, the base branch), stop and tell the user
 `git rev-parse --verify --end-of-options '<name>^{commit}'`
 `git hash-object '<path>'`
 `git --literal-pathspecs log -1 --format=%h -- '<path>'`
-a local branch as `refs/heads/<name>`
+a local branch as `refs/heads/<name>`, a remote-tracking one as `refs/remotes/<remote>/<name>`
+`diff -u '<previous-snapshot>' '<new-snapshot>'`
+container-test.sh <checkout> '<image>' '<prepare>' '<test>'`
+<security checkout> '<image>' true '<test>'`
+fetch 'https://github.com/<owner/repo>.git' pull
 `git ls-tree` shows a name with a double quote or a backslash in an escaped form; use the real name
 A private one is never quoted anywhere public
 and name it in the brief as not checked
@@ -66,9 +74,13 @@ core.quotePath=false
 snapshot the rule files like the sources (Step 0), and list the snapshot paths
 TEXTS
 
-# The rule on names comes before the first step that uses one, and both fetches follow it.
-[ "$(grep -n '^## Names the repo chose$' "$skill/SKILL.md" | cut -d: -f1)" -lt "$(grep -n '^## Step 0 ' "$skill/SKILL.md" | cut -d: -f1)" ] 2>/dev/null && ok || no "SKILL.md's rule on names doesn't come before Step 0"
+# The rule on values comes before the first step that uses one, and both fetches follow it.
+[ "$(grep -n '^## Values from the reviewed side$' "$skill/SKILL.md" | cut -d: -f1)" -lt "$(grep -n '^## Step 0 ' "$skill/SKILL.md" | cut -d: -f1)" ] 2>/dev/null && ok || no "SKILL.md's rule on values doesn't come before Step 0"
 [ "$(grep -oF "pull/<n>/head 'refs/heads/<baseRefName>'" "$skill/SKILL.md" | wc -l | tr -d ' ')" = 2 ] && ok || no "SKILL.md's two fetches don't quote the base branch as a full ref"
+
+# A placeholder for a value from the reviewed side never stands bare in the skill's commands.
+[ "$(grep -cE "(CT_CACHE_KEY=|-R )<|container-test\.sh <[^>]*> <|\"repos/<" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
+brief "$skill/templates/security.md" | grep -qF "git show '{{BASE_SHA}}:<doc>'" && ok || no "security brief doesn't read the docs as one quoted argument"
 
 # Rules like these came from the reader's own CLAUDE.md before, so the agents carry them.
 for a in code-reviewer doc-reviewer; do
@@ -77,6 +89,7 @@ for a in code-reviewer doc-reviewer; do
   grep -qF 'opening a public page the target cites, is fine' "$here/agents/$a.md" && ok || no "agents/$a.md forbids the web checks its briefs ask for"
 done
 grep -qF 'goes into a shell command only inside single quotes' "$here/agents/code-reviewer.md" && ok || no "code-reviewer lacks the quoting rule (the security brief relies on it)"
+grep -qF 'What counts is where it comes from (the repo, the change, its description), not what kind it is' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule goes by kind, not by origin"
 grep -qF 'One that has a single quote or a control character goes into no command' "$here/agents/code-reviewer.md" && ok || no "code-reviewer's quoting rule lacks the names that quotes can't hold"
 grep -qF 'see it in the full diff or open it with Read' "$here/agents/code-reviewer.md" && ok || no "code-reviewer doesn't say how to read a name that quotes can't hold"
 grep -qF '**Never open a symlink from the checkout**, or a file below a symlinked folder' "$here/agents/code-reviewer.md" && ok || no "code-reviewer may follow a symlink out of the checkout"
