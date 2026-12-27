@@ -16,7 +16,7 @@ Review this {{KIND}} (design / analysis / recommendation / ADR / plan). **Round 
   2. **Claim check.** Re-verify each load-bearing claim (facts about code, tools, vendors, versions, earlier decisions) at its source. Flag unsupported or contradicted claims.
   3. **Missed option.** Is there a simpler design, or an option that wasn't considered and would win?
   4. **Hidden constraints:** reversibility, failure mid-operation, data and compliance, security, performance, dependencies, operations, and who else is affected.
-  5. **Governing rules.** Read the rules of the repo or workspace the target lives in: `CLAUDE.md`, `CONTRIBUTING`, and any rule files it points to ({{GOVERNING_RULES}}). Check the target against them, including anything it **relies on** that those rules say not to rely on or apply (for example drafts, deprecated APIs, unapproved decisions). Also check the things it cites as its basis, not just that they exist.
+  5. **Governing rules.** Read the rule files of the repo or workspace the target lives in, from these snapshots and not from the live paths: {{GOVERNING_RULES}}. Check the target against them, including anything it **relies on** that those rules say not to rely on or apply (for example drafts, deprecated APIs, unapproved decisions). Also check the things it cites as its basis, not just that they exist.
   {{EXTRA_LENSES}}
 - **Requirements it must meet:** {{REQUIREMENTS}} (paths or a short list)
 {{DELTA_BLOCK}}
