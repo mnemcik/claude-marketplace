@@ -45,15 +45,29 @@ or an untracked `CLAUDE.local.md` that isn't a symlink
 Name it in the brief as not checked, unless the user names that file
 resolve the whole path without reading the file
 check that it is below the `realpath` of the repo's root plus `/`
-Pass a file as an absolute path
-**A name the repo chose goes into a command only inside single quotes:** every command, yours and the reviewer's, for code and for files
+Pass a file on disk as an absolute path
+In `git show '<sha>:<path>'`, the path starts at the repo's root
+one that doesn't resolve isn't checked
+Open or copy the path that `realpath` printed, not the original one
+On the base commit, follow the link's text
+**A name the repo under review chose goes into a command only inside single quotes:**
+This holds in every step, for your commands and the reviewer's, for code and for files
 One that has a single quote or a control character goes into no command: leave it out
+with each control character in its escaped form
+If it is the target itself or the base branch, stop and tell the user
+`git rev-parse --verify --end-of-options '<name>^{commit}'`
+`git hash-object '<path>'`
+`git log -1 --format=%h -- '<path>'`
 `git ls-tree` shows a name with a double quote or a backslash in an escaped form; use the real name
 A private one is never quoted anywhere public
 and name it in the brief as not checked
 core.quotePath=false
 snapshot the rule files like the sources (Step 0), and list the snapshot paths
 TEXTS
+
+# The rule on names comes before the first step that uses one, and both fetches follow it.
+[ "$(grep -n '^## Names the repo chose$' "$skill/SKILL.md" | cut -d: -f1)" -lt "$(grep -n '^## Step 0 ' "$skill/SKILL.md" | cut -d: -f1)" ] 2>/dev/null && ok || no "SKILL.md's rule on names doesn't come before Step 0"
+[ "$(grep -oF "pull/<n>/head 'refs/heads/<baseRefName>'" "$skill/SKILL.md" | wc -l | tr -d ' ')" = 2 ] && ok || no "SKILL.md's two fetches don't quote the base branch as a full ref"
 
 # Rules like these came from the reader's own CLAUDE.md before, so the agents carry them.
 for a in code-reviewer doc-reviewer; do
