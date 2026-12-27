@@ -81,7 +81,7 @@ is "a cited root that can be searched" "$(m --named "$o" --cited "$o")" "root $o
 is "a folder as target that the user named" "$(m --target "$r/docs/" --named "$r/docs")" "root $r/docs"
 is "a file as --root that the user named" "$(m --root "$h/secret" --named "$h/secret")" "file $h/secret"
 is "a folder as target" "$(m --target "$r/docs")" "refused $r/docs: not a regular file"
-is "a file as --root" "$(m --root "$h/secret")" "refused $h/secret: not a folder"
+is "a file as --root" "$(m --root "$h//secret")" "refused $h/secret: not a folder"
 for p in "$o/" "$o//" "$o/." "$o/./" "$h//other" "$h/./other" "$h/.//./other/."; do is "slashes and dots are no link: $p" "$(m --named "$p")" "root $o"; done
 is "two dots are asked about" "$(m --named "$r/../other")" "link $r/../other -> $o"
 mkfifo "$r/pipe"; is "a special file" "$(m --target "$r/plan.md" --cited "$r/pipe" | tail -1)" "refused $r/pipe: not a regular file or a folder"; rm "$r/pipe"
@@ -91,7 +91,20 @@ if [ ! -r "$r/docs/priv" ]; then
   is "a cited folder with one that can't be read" "$(m --named "$r" --cited "$r/docs" | grep docs/priv)" "refused $r/docs/priv: a folder that can't be read"
   is "a named folder that is saved too" "$(m --named "$r/docs" --saved "$r/docs" | grep -c "^refused $r/docs:")" 0
 fi
+chmod 700 "$r/docs/priv"
+# Readable but not searchable: the entries have names, and nothing else can be said about them.
+ln -s "$h/secret" "$r/docs/priv/l"; chmod 400 "$r/docs/priv"
+if [ ! -x "$r/docs/priv" ]; then
+  is "a folder that can't be searched" "$(m --saved "$r/docs" | grep docs/priv | grep -vc '^refused ') $(m --saved "$r/docs" | grep -c "^refused $r/docs/priv: ")" "0 1"
+fi
+chmod 100 "$r/docs/priv"
+if [ ! -r "$r/docs/priv" ]; then is "a folder that can't be listed" "$(m --saved "$r/docs" | grep -c "^refused $r/docs/priv: ")" 1; fi
 chmod 700 "$r/docs/priv"; rm -rf "$r/docs/priv"
+mkdir "$t/bin"; printf '#!/bin/sh\n%s "$@"; exit 1\n' "$(command -v find)" > "$t/bin/find"; chmod +x "$t/bin/find"
+is "a listing that fails" "$(PATH="$t/bin:$PATH" m --saved "$t/scratch/visible")" "file $t/scratch/visible/1.md
+refused $t/scratch/visible/*: can't be listed in full"
+is "a file given twice" "$(m --named "$h/secret" --target "$h/secret")" "file $h/secret"
+is "a path left out twice" "$(m --saved "$r/docs" --cited "$r/docs/out" | grep -c "$r/docs/out")" 1
 mkdir "$h/x:12:y"; is "a root's own name counts" "$(m --named "$h/x:12:y")" "files-only $h/x:12:y"
 mkdir "$h/x:12:y/in"; is "and so does a name above it" "$(m --named "$h/x:12:y/in")" "files-only $h/x:12:y/in"; rm -rf "$h/x:12:y"
 echo x > "$o/a\`b.md"

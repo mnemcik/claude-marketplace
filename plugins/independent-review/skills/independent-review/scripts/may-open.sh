@@ -120,18 +120,20 @@ below_root() { below "$1" ${roots[@]+"${roots[@]}"}; }
 
 # A folder is taken file by file, without .git. Its links aren't followed.
 files() {
-  local f
+  local f closed=''
   if [ -f "$1" ]; then allow "$1"; return; fi
   [ -d "$1" ] || { refuse "$1" "not a regular file or a folder"; return; }
   among "$1" ${folders[@]+"${folders[@]}"} && return
   folders+=("$1")
   while IFS= read -r -d '' f; do
     if [ -d "$f" ] && [ ! -L "$f" ]; then
-      [ -r "$f" ] && [ -x "$f" ] || refuse "$f" "a folder that can't be read"
+      [ -r "$f" ] && [ -x "$f" ] || { closed=1; refuse "$f" "a folder that can't be read"; }
     elif ! plain "$f"; then refuse "$f" "control character or backtick in the name"
     elif [ -L "$f" ]; then links+=("$f")
-    else allow "$f"; fi
+    elif [ -f "$f" ]; then allow "$f"
+    else refuse "$f" "can't be read"; fi
   done < <(find "$1" -iname .git -prune -o \( -type f -o -type l -o -type d \) -print0 2>/dev/null)
+  [ -n "$closed" ] || find "$1" -iname .git -prune -o -type d -print >/dev/null 2>&1 || refuse "$1/*" "can't be listed in full"
 }
 
 # A link in such a folder needs no line when its target is allowed, or can be searched, by its own path.
@@ -217,5 +219,5 @@ for ((i = 0; i < ${#left[@]}; i++)); do
   if [ "${why[i]}" = outside ]; then printf 'outside %s\n' "$p"
   elif plain "$p"; then printf 'refused %s: %s\n' "$p" "${why[i]}"
   else printf 'refused %q: %s\n' "$p" "${why[i]}"; fi
-done
+done | awk '{ p = $0; if (sub(/^refused /, "", p)) sub(/: [^:]*$/, "", p); else sub(/^outside /, "", p) } !seen[p]++'
 exit 0
