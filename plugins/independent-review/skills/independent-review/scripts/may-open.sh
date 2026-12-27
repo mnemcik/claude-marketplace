@@ -8,7 +8,8 @@
 #
 #   --target  the file under review; its repo becomes a root: the nearest folder
 #             above it with a .git entry, or without one with a .cg.json. An entry or
-#             a folder of another user gives no root
+#             a folder of another user gives no root, and a .git in the home folder
+#             or above it doesn't count
 #   --named   a file, folder or repo the user named; a folder becomes a root
 #   --root    the session's own repo or workspace, for a target it wrote itself
 #   --cited   a path that comes from the target or from a file it points to
@@ -23,9 +24,12 @@
 #                       pass the real path
 #   outside <path>      not below a root and not named
 #   refused <path>: <why>
-# A name with a control character or a backtick is refused, and printed in the shell's
-# escaped form. What may be opened comes first, then the links to ask about, then what
+# A name with a control character, a Unicode line separator or direction mark, or a
+# backtick is refused, and printed in the shell's escaped form. What may be opened comes first, then the links to ask about, then what
 # is left out. A path that may be opened is never also left out.
+#
+# Limit: the script checks names, and the caller opens them later. It doesn't protect
+# against someone who can change these folders in between.
 #
 # Exit: 0 results printed, 2 usage, 3 no realpath or no home folder.
 set -uo pipefail
@@ -34,7 +38,16 @@ export LC_ALL=C
 usage() { echo "usage: $0 [--target <file>] [--named <path>]... [--root <dir>]... [--cited <path>]... [--saved <path>]..." >&2; exit 2; }
 command -v realpath >/dev/null 2>&1 || { echo "may-open: realpath not found" >&2; exit 3; }
 
-plain() { case $1 in *[[:cntrl:]\`]*) return 1 ;; esac; }
+# Names that would break a line, hide their order or end a quote. By bytes, because of LC_ALL=C:
+# U+0080-9F, U+061C, U+200E-F, U+2028-2E, U+2066-69.
+unsafe=('*[[:cntrl:]`]*' $'*\302[\200-\237]*' $'*\330\234*' $'*\342\200[\216\217\250-\256]*' $'*\342\201[\246-\251]*')
+plain() {
+  local u
+  for u in "${unsafe[@]}"; do
+    # shellcheck disable=SC2254 # a pattern
+    case $1 in $u) return 1 ;; esac
+  done
+}
 
 # Nothing is printed before the end: a path may be left out by one argument and allowed
 # by another, and then it is allowed.
@@ -80,11 +93,11 @@ given() {
 }
 
 # The home folder or one above it, also by the second path that macOS gives its data volume.
-holds_home() {
+above_home() {
   local up
   for up in "$home" "/System/Volumes/Data$home"; do
     while :; do
-      if [ "$1" -ef "$up" ]; then refuse "$1" "the home folder, or a folder above it"; return 0; fi
+      [ "$1" -ef "$up" ] && return 0
       [ "$up" = / ] && break
       up=$(dirname "$up")
     done
@@ -92,13 +105,17 @@ holds_home() {
   return 1
 }
 
+holds_home() { above_home "$1" && refuse "$1" "the home folder, or a folder above it"; }
+
 add_root() {
-  local dir=$1 bad kind=root
+  local dir=$1 bad u kind=root names=(-name '*:[0-9]*')
   is_root "$dir" && return
   holds_home "$dir" && return
-  # A search prints one path per line, or <path>:<line>:<text>.
-  case $dir in *:[0-9]*:*) kind=files-only ;; esac
-  bad=$(find "$dir" -iname .git -prune -o \( -name '*[[:cntrl:]`]*' -o -name '*:[0-9]*:*' \) -print 2>/dev/null) && [ -z "$bad" ] || kind=files-only
+  # A search prints one path per line, or <path>:<line>:<text>. This scan skips only what
+  # the search skips too: the exact name .git, in no other spelling.
+  case $dir in *:[0-9]*) kind=files-only ;; esac
+  for u in "${unsafe[@]}"; do names+=(-o -name "$u"); done
+  bad=$(find "$dir" -name .git -prune -o \( "${names[@]}" \) -print 2>/dev/null) && [ -z "$bad" ] || kind=files-only
   roots+=("$dir"); shown+=("$kind $dir")
   [ "$kind" = root ] && searched+=("$dir")
 }
@@ -139,8 +156,7 @@ files() {
 # A link in such a folder needs no line when its target is allowed, or can be searched, by its own path.
 judge_link() {
   if resolve "$1" && ! in_git "$real"; then
-    if [ -f "$real" ] && below "$real" ${searched[@]+"${searched[@]}"}; then return; fi
-    if [ -d "$real" ] && below "$real/" ${searched[@]+"${searched[@]}"} ${folders[@]+"${folders[@]}"}; then return; fi
+    if [ -f "$real" ] || [ -d "$real" ] && below "$real/" ${searched[@]+"${searched[@]}"} ${folders[@]+"${folders[@]}"}; then return; fi
     is_allowed "$real" && return
   fi
   refuse "$1" "a link, and its target isn't listed"
@@ -148,11 +164,12 @@ judge_link() {
 
 # The target's repo in $repo. Only a marker of the user's own counts, in a folder of their own.
 repo_of() {
-  local d marker
+  local d marker hidden=''
   for marker in .git .cg.json; do
     d=$(dirname "$1")
     while :; do
       if [ -e "$d/$marker" ] || [ -L "$d/$marker" ]; then
+        if [ "$marker" = .git ] && above_home "$d"; then hidden=$d; break; fi
         if [ -O "$d/$marker" ] && [ -O "$d" ]; then repo=$d; return 0; fi
         # What the user named doesn't need the marker.
         is_root "$d" || below_root "$d" || refuse "$d" "its $marker can't be used, or it belongs to another user"
@@ -162,6 +179,7 @@ repo_of() {
       d=$(dirname "$d")
     done
   done
+  [ -n "$hidden" ] && holds_home "$hidden"
   return 1
 }
 
@@ -199,9 +217,9 @@ save() {
 }
 cited() {
   usable "$1" || return
-  is_allowed "$real" || is_root "$real" && return
+  is_root "$real" && return
   if below_root "$real" || below "$real/" ${folders[@]+"${folders[@]}"}; then files "$real"
-  else refuse "$1" outside; fi
+  elif ! is_allowed "$real"; then refuse "$1" outside; fi
 }
 each --named named
 each --root root

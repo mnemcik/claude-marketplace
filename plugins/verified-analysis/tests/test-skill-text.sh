@@ -36,7 +36,7 @@ a=$(n '**The validity verdict**'); b=$(n '**The related issues:**'); c=$(n '**Th
 [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ] && ok || no "step 3: the related issues don't come between the validity verdict and the recommendation"
 in_text "$s3" "**First of all, each main claim the review couldn't check**" "step 3: a main claim that wasn't checked isn't shown first"
 x=$(grep -nF '**First of all, each main claim' <<<"$s3" | cut -d: -f1); [ -n "$x" ] && [ "$x" -lt "$a" ] && ok || no "step 3: an unchecked main claim doesn't come before the list"
-in_text "$s3" '**When the user names one,** go back to step 2 for another round, also when the analysis didn'"'"'t change and the last round was clean' "step 3: a source named later is never checked"
+in_text "$s3" '**When the user names one,** go back to step 2 for another round, also when the analysis didn'"'"'t change and the last round was clean, and say which path is new.' "step 3: a source named later is never checked"
 in_text "$s3" 'The notice stays until a round has checked the claim' "step 3: the notice could disappear unchecked"
 in_text "$s2" 'neither is a path in a pasted, quoted, forwarded or linked text, the item itself included' "step 2: pasted text could count as the user's words"
 in_text "$s3" 'the review returns them, also on a clean round' "step 3: doesn't say where the unchecked claims come from"

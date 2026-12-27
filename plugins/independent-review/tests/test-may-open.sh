@@ -60,7 +60,10 @@ is "a home folder that is a repo is no root" "$(m --target "$h/secret" --cited "
 refused $h: the home folder, or a folder above it
 outside $o/x.md"
 is "the nearest .git decides" "$(m --target "$r/plan.md" | head -1)" "root $r"
-rm -rf "$h/.git"
+mkdir -p "$h/near/p"; echo x > "$h/near/p/d.md"; echo '{}' > "$h/near/.cg.json"
+is "a .git in the home folder doesn't hide a nearer workspace" "$(m --target "$h/near/p/d.md")" "root $h/near
+file $h/near/p/d.md"
+rm -rf "$h/near" "$h/.git"
 mkdir "$r/docs/broken"; echo x > "$r/docs/broken/d.md"; ln -s "$t/none" "$r/docs/broken/.git"
 is "a .git that leads nowhere gives no root" "$(m --target "$r/docs/broken/d.md" --cited "$r/plan.md")" "file $r/docs/broken/d.md
 refused $r/docs/broken: its .git can't be used, or it belongs to another user
@@ -163,6 +166,19 @@ rm -rf "$o/a${nl}b"; echo x > "$o/x.md:12:y"
 is "a name that looks like a search result" "$(m --named "$o")" "files-only $o"
 rm "$o/x.md:12:y"; mkdir "$o/.git/a${nl}b"
 is "names in .git don't matter" "$(m --named "$o")" "root $o"
+rm -rf "$o/.git/a${nl}b"
+# The scan skips only what the reviewer's search skips. (A disk that ignores case has no second spelling.)
+mkdir "$o/docs"; mkdir "$o/docs/.GIT"; is "a folder .GIT with good names" "$(m --named "$o")" "root $o"
+echo x > "$o/docs/.GIT/a${nl}b"; is "a folder .GIT with a line break in a name" "$(m --named "$o")" "files-only $o"
+is "its files stay closed" "$(m --named "$o" --cited "$o/docs" | grep -c '^file ')" 0; rm -rf "$o/docs"
+for u in '\302\205' '\330\234' '\342\200\216' '\342\200\250' '\342\200\251' '\342\200\256' '\342\201\246' '\342\201\251'; do
+  c=$(printf "$u"); echo x > "$o/a${c}b"
+  is "U+… $u in a name" "$(m --named "$o" --cited "$o/a${c}b" | cut -d' ' -f1 | tr '\n' ' ')" "files-only refused "
+  rm "$o/a${c}b"
+done
+for c in 'ľščťžýáíé' '—' '中文' '€' '🙂' 'à'; do echo x > "$o/$c"; is "an ordinary name: $c" "$(m --named "$o" --cited "$o/$c")" "root $o
+file $o/$c"; rm "$o/$c"; done
+echo x > "$o/x.md:12"; is "a name that ends like a line number" "$(m --named "$o")" "files-only $o"; rm "$o/x.md:12"
 # A target whose name ends in a line break must not become the entry without it.
 echo x > "$r/plan.md$nl"
 is "a line break at the end of the target" "$(m --target "$r/plan.md$nl" | grep -c '^refused ')" 1
