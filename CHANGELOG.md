@@ -130,9 +130,9 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## independent-review
 
-### 0.5.0 — 2026-12-27 — reviewers start without the workspace's rules file
+### 0.5.0 — 2026-12-27 — (breaking) reviewers start without the workspace's rules file
 
-- **Changed:** both reviewer agents have `omitClaudeMd: true`, so they no longer load the `CLAUDE.md` files of the workspace, the project and the user. Those say how to work in the workspace, not how to review. In the workspace measured, a reviewer starts with 13,300 fewer tokens. **A personal rule in your own `CLAUDE.md` no longer reaches a reviewer unless the brief names it.** Needs Claude Code 2.1.271; an older version ignores the field. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
+- **Changed:** both reviewer agents have `omitClaudeMd: true`, so they no longer start with the rule files of the workspace, the project and the user (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/`). Managed policy files still load, and so does a `CLAUDE.md` in a subfolder a reviewer works in. Those left out say how to work in the workspace, not how to review. In the workspace measured, a reviewer starts with 13,300 fewer tokens. **Breaking: a personal rule in your own `CLAUDE.md` no longer reaches a reviewer unless the brief names it.** Needs Claude Code 2.1.271; an older version ignores the field. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
 - **Changed in `templates/code.md`:** a "Governing rules" field names the rule files of the repo under review, read from the base commit, so a change can't weaken the rules it is checked against. It replaces the probe that named `CLAUDE.md` and `CONTRIBUTING` without a version. Whatever fills the template has to fill `{{GOVERNING_RULES}}` too.
 - **Tests:** new `tests/test-governing-rules.sh`.
 

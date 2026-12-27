@@ -18,7 +18,7 @@ Independent, fresh-context review as one repeatable step.
 - **Re-reviews only what changed** until a round is clean, with no round limit (a calling skill can set one).
 - **Keeps the record out of PR descriptions:** for a PR it stays in the conversation (or the caller's own record).
 
-**What a reviewer knows:** its brief and the target. It starts without the `CLAUDE.md` files of the workspace, the project and the user (`omitClaudeMd`, needs Claude Code 2.1.271; an older version ignores it and loads them). The brief names the rule files of the repo under review. A personal rule in your own `CLAUDE.md` reaches a reviewer only when the brief names it.
+**What a reviewer knows:** its brief and the target. It starts without the rule files of the workspace, the project and the user: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/` (`omitClaudeMd`, needs Claude Code 2.1.271; an older version ignores it and loads them). The brief names the rule files of the repo under review. A personal rule in your own `CLAUDE.md` reaches a reviewer only when the brief names it.
 
 **Read-only:**
 - `doc-reviewer` is read-only by its tool list.
