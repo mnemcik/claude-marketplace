@@ -125,7 +125,7 @@ An issue carrying `triaged` is never triaged again until the label is removed (t
 | Newest result | A round is due when the head is handed over ("Handed over", below) and |
 |---|---|
 | none | always |
-| `clean` | the PR's own diff has changed since that result's head: the command below doesn't print `same`. An update from the default branch alone mostly needs no round. If the two can't be compared, a round is due |
+| `clean` | the PR's own diff has changed since that result's head: the command below doesn't print `same`. An update from the default branch alone mostly needs none. If the two can't be compared, a round is due |
 | `not clean` | the author handed back after it: a newer "head ready" line, also for the same head; for an outside contributor an answer in every thread and a push (step 2); for a bot a head other than the result's |
 
 Fetch the default branch and `refs/pull/<n>/head` first. It prints `same` for the result's own head, or for exactly what a clean merge of the default branch into it gives, with the PR's own diff unchanged:
@@ -138,7 +138,7 @@ if [ "$old" = "$new" ]; then echo same
 elif [ "$(wc -l < "$t/ids")" -eq 2 ] && [ "$(sort -u "$t/ids" | wc -l)" -eq 1 ] && m=$(git -C "$clone" merge-tree --write-tree "$old" "$b") && [ "$m" = "$(git -C "$clone" rev-parse "$new^{tree}")" ]; then echo same; fi; rm -r "$t"
 ```
 
-**No round is due** while a question of yours about the agreement, a deviation, the security lens or a review that didn't finish is open on the PR, or while a worker of this session is on it. Answers the author gives after a `clean` result, with nothing changed, you judge yourself. Check every open PR at the session's start; on a wake, those it names and those whose question was answered; whenever a worker ends, those still waiting. So a round that was cut off or left comes up again by itself: **a due round isn't a change left** ("Watching"), needs no `Intake hand-over`.
+**No round is due** while a question of yours about the agreement, a deviation, the security lens or a review that didn't finish is open on the PR, or while a worker of this session is on it. Answers the author gives after a `clean` result, with nothing changed, you judge yourself. Check every open PR at the session's start; on a wake, those it names and those whose question was answered; whenever a worker ends, those still waiting. So a round that was cut off or left comes up again by itself: **a due round isn't a change left** ("Watching") and needs no `Intake hand-over`.
 
 **Starting a worker**, below the drain level only, **at most two at once and one for each PR**:
 
