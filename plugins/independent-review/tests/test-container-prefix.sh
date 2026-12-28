@@ -11,7 +11,7 @@ no() { fail=$((fail+1)); echo "FAIL: $1"; }
 t=$(mktemp -d "${TMPDIR:-/tmp}/ir-prefix-test.XXXXXX")
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/src" "$t/tmp"
-printf 'x\n' > "$t/src/file"
+printf 'x\n' > "$t/src/file"; mkdir "$t/src/.git"
 # Stub runtime: logs every call, succeeds.
 cat > "$t/bin/podman" <<'STUB'
 #!/bin/bash
@@ -73,7 +73,7 @@ x" 'dir:x' 'dir:12/x' 'dir:/x' 'oci:x' 'oci-archive:x' 'docker-archive:x' 'docke
   : > "$t/log6"
   err=$(env PATH="$t/bin:$PATH" STUB_LOG="$t/log6" TMPDIR="$t/tmp" bash "$script" "$t/src" "$bad" true true 2>&1 >/dev/null); rc=$?
   [ "$rc" = 2 ] && ok || no "image '$bad' exited $rc, want 2"
-  case $err in *'not a plain image name'*) ok ;; *) no "image '$bad' isn't named as the reason: $err" ;; esac
+  case $err in *'not a plain image name'*|*'starts with a dash: -'*) ok ;; *) no "image '$bad' isn't named as the reason: $err" ;; esac
   [ ! -s "$t/log6" ] && ok || no "image '$bad' still called the runtime"
   [ -z "$(ls -A "$t/tmp")" ] && ok || no "image '$bad' left files in TMPDIR"
 done
@@ -103,6 +103,85 @@ env PATH="$t/bin:$PATH" STUB_LOG="$t/log5" TMPDIR="$t/a,b" bash "$script" "$t/sr
 [ "$rc" = 2 ] && ok || no "comma in TMPDIR: exit $rc, want 2"
 grep -q '^run ' "$t/log5" && no "comma in TMPDIR still ran a container" || ok
 [ -z "$(ls -A "$t/a,b")" ] && ok || no "comma in TMPDIR left files"
+
+# Options do what the variables do, and win over them.
+opt() { # opt <log> <args…>: the script with these arguments, its output in $out
+  local log=$1; shift
+  : > "$log"
+  out=$(env PATH="$t/bin:$PATH" STUB_LOG="$log" TMPDIR="$t/tmp" ${OPT_ENV:+"$OPT_ENV"} bash "$script" "$@" 2>&1); rc=$?
+}
+mkdir -p "$t/scratch"; run_id=202612281200007a3f
+opt "$t/log7" --name-prefix "ir-ct-$run_id-sec" --scratch "$t/scratch" --cache-key o/r --timeout 60 "$t/src" img true 'a && b'
+[ "$rc" = 0 ] && ok || no "options: exit $rc: $out"
+[ "$(grep -Ec -- "^run .*--name ir-ct-$run_id-sec-[0-9]+-[0-9]+ " "$t/log7")" = 2 ] && ok || no "--name-prefix didn't reach both phases"
+[ "$(grep -c -- "source=$t/scratch/ir-container-test" "$t/log7")" = 2 ] && ok || no "--scratch isn't where the snapshot goes"
+[ -z "$(ls -A "$t/scratch")" ] && ok || no "options: files left in the scratch folder"
+grep -qF -- 'sh -c a && b' "$t/log7" && ok || no "the test command changed on its way"
+vol() { sed -n 's/^volume inspect //p' "$1"; }
+v_opt=$(vol "$t/log7"); OPT_ENV="CT_CACHE_KEY=o/r" opt "$t/log7" "$t/src" img true true; v_env=$(vol "$t/log7")
+[ -n "$v_opt" ] && [ "$v_opt" = "$v_env" ] && ok || no "--cache-key and CT_CACHE_KEY give different volumes: $v_opt, $v_env"
+opt "$t/log7" "$t/src" img true true; [ "$(vol "$t/log7")" != "$v_opt" ] && ok || no "the cache key changes nothing"
+OPT_ENV="CT_NAME_PREFIX=from-env" opt "$t/log7" --name-prefix from-opt "$t/src" img true true
+grep -q -- '--name from-opt-' "$t/log7" && ! grep -q 'from-env' "$t/log7" && ok || no "the option doesn't win over the variable"
+# --timeout: a client that hangs is stopped.
+mkdir -p "$t/bin3"; printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG"\n[ "$1" != run ] || exec sleep 30\n' > "$t/bin3/podman"; chmod +x "$t/bin3/podman"; : > "$t/log8"
+env PATH="$t/bin3:$PATH" STUB_LOG="$t/log8" TMPDIR="$t/tmp" CT_TIMEOUT=300 bash "$script" --timeout 1 "$t/src" img true true >/dev/null 2>&1; rc=$?
+[ "$rc" = 124 ] && ok || no "--timeout 1: exit $rc, want 124"
+
+# Refused before anything runs: a dash in front of any value, a folder that is no checkout, a wrong option or count.
+mkdir -p "$t/plain" "$t/linked" "$t/-dash/.git"; ln -s "$t/plain" "$t/linked/.git"; ln -s "$t/nowhere" "$t/plain/.git"
+printf 'gitdir: x\n' > "$t/gitfile"; mkdir "$t/wt"; cp "$t/gitfile" "$t/wt/.git"; echo x > "$t/wt/file"
+refused() { # refused <name> <part of the message> <args…>
+  local n=$1 m=$2; shift 2
+  opt "$t/log9" "$@"
+  [ "$rc" = 2 ] && ok || no "$n: exit $rc, want 2: $out"
+  case $out in *"$m"*) ok ;; *) no "$n: message is: $out" ;; esac
+  [ ! -s "$t/log9" ] && ok || no "$n: the runtime was called: $(cat "$t/log9")"
+}
+for o in --name-prefix --scratch --cache-key --timeout --clean-up; do
+  refused "$o with a dash" "starts with a dash" "$o" --privileged "$t/src" img true true
+  refused "$o with an empty value" "empty" "$o" '' "$t/src" img true true
+done
+refused "a folder with a dash" "starts with a dash" -v/:/h img true true
+refused "an image with a dash" "starts with a dash" "$t/src" --privileged true true
+refused "a prepare command with a dash" "starts with a dash" "$t/src" img -x true
+refused "a test command with a dash" "starts with a dash" "$t/src" img true -x
+refused "a folder without .git" "not a checkout" "$t/scratch" img true true
+refused "a folder whose .git leads nowhere" "not a checkout" "$t/plain" img true true
+refused "a missing scratch folder" "no such folder" --scratch "$t/none" "$t/src" img true true
+refused "a time limit that is no number" "number of seconds" --timeout 5m "$t/src" img true true
+refused "an unknown option" "unknown option" --env X=1 "$t/src" img true true
+refused "too few arguments" "usage" "$t/src" img true
+refused "an option without a value" "usage" --timeout
+opt "$t/log9" "$t/wt" img true true; [ "$rc" = 0 ] && ok || no "a worktree, whose .git is a file: exit $rc: $out"
+
+# --clean-up: the containers of one run, both reviewers', and nobody else's.
+mkdir -p "$t/bin4"; cat > "$t/bin4/podman" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB_LOG"
+case $1 in
+  ps) [ -z "${PS_FAILS:-}" ] || exit 1; cat "$STUB_LOG.names" ;;
+  rm) case $3 in *-stuck) exit 1 ;; esac ;;
+esac
+STUB
+chmod +x "$t/bin4/podman"
+clean() { : > "$t/log10"; out=$(env PATH="$t/bin4:$PATH" STUB_LOG="$t/log10" bash "$script" --clean-up "$@" 2>&1); rc=$?; }
+printf '%s\n' "ir-ct-$run_id-1-2" "ir-ct-$run_id-sec-3-4" "ir-ct-202612281200007a3e-1-2" "x-ir-ct-$run_id-1-2" ir-ct-1-2 other > "$t/log10.names"
+clean "ir-ct-$run_id-"
+[ "$rc" = 0 ] && ok || no "clean-up: exit $rc"
+[ "$(grep '^rm' "$t/log10")" = "rm -f ir-ct-$run_id-1-2
+rm -f ir-ct-$run_id-sec-3-4" ] && ok || no "clean-up removed: $(grep '^rm' "$t/log10")"
+[ "$out" = "removed ir-ct-$run_id-1-2
+removed ir-ct-$run_id-sec-3-4" ] && ok || no "clean-up printed: $out"
+echo "ir-ct-$run_id-9-stuck" >> "$t/log10.names"; clean "ir-ct-$run_id-"
+[ "$rc" = 1 ] && ok || no "a container that stays: exit $rc, want 1"
+: > "$t/log10.names"; clean "ir-ct-$run_id-"; [ "$rc" = 0 ] && [ -z "$out" ] && ok || no "nothing to clean up: exit $rc: $out"
+PS_FAILS=1; export PS_FAILS; clean "ir-ct-$run_id-"; unset PS_FAILS; [ "$rc" = 1 ] && ok || no "a list that fails: exit $rc, want 1"
+for bad in ir-ct ir-ct- "ir-ct-$run_id" "ir-ct-$run_id-sec-" "ir-ct-${run_id%?}-" "ir-ct-${run_id}0-" ir-ct-20261228120000XXXX- "xir-ct-$run_id-" "ir-ct-$run_id-*" "ir-ct-$run_id-
+ir-ct-"; do
+  clean "$bad"; [ "$rc" = 2 ] && [ ! -s "$t/log10" ] && ok || no "clean-up with '$bad': exit $rc, want 2, and no call"
+done
+clean "ir-ct-$run_id-" more; [ "$rc" = 2 ] && [ ! -s "$t/log10" ] && ok || no "clean-up with a second argument: exit $rc, want 2"
 
 echo "container-prefix tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

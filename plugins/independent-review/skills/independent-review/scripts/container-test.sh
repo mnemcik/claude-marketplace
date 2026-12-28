@@ -2,8 +2,11 @@
 # Run a checkout's tests in a throwaway container, so the code under review never
 # runs on the host. Used by the independent-review skill with `--tests container`.
 #
-# Usage: container-test.sh <checkout-dir> <image> <prepare-cmd> <test-cmd>
+# Usage: container-test.sh [options] <checkout-dir> <image> <prepare-cmd> <test-cmd>
+#        container-test.sh --clean-up ir-ct-<runid>-
 #
+#   checkout-dir  has a .git (folder or file) at its top. Its whole content is copied, so
+#                a folder that isn't a checkout is refused.
 #   prepare-cmd  runs WITH network and a writable dependency cache, to fetch
 #                dependencies. It must not execute the project's code (Go:
 #                `go mod download`; npm: `npm ci --ignore-scripts`). Use "true" if
@@ -15,19 +18,72 @@
 # from the source) and a dependency cache volume: no home directory, credentials, SSH
 # agent or host paths. It is removed afterwards, also on timeout or interrupt.
 #
-# Env: CT_TIMEOUT  seconds per phase (default 300; the skill's budget is 10 min total)
-#      CT_CACHE_KEY  extra cache key, e.g. owner/repo (default: none; cache per image)
+# Options, before the four arguments. Each wins over its variable, which still works. With
+# options the whole call is one plain command, which a sandbox's exclusion list can match;
+# with a variable in front it can't.
+#      --name-prefix <prefix>  (CT_NAME_PREFIX)  container name prefix (default ir-ct): the
+#                container is named <prefix>-<pid>-<random>, so --clean-up finds every
+#                container of one run
+#      --scratch <dir>  (TMPDIR)  existing folder for the snapshot copy and the empty home
+#      --cache-key <key>  (CT_CACHE_KEY)  extra cache key, e.g. owner/repo (default: none;
+#                cache per image)
+#      --timeout <seconds>  (CT_TIMEOUT)  per phase (default 300; the skill's budget is 10
+#                min total)
+# Variables only:
 #      CT_CACHE_DIR  cache path inside the container (default /cache)
 #      CT_ENV  extra `-e` pairs, space-separated, no globbing
-#      CT_NAME_PREFIX  container name prefix (default ir-ct): the container is named
-#                <prefix>-<pid>-<random>, so a caller can find and remove every
-#                container of one run by the prefix <prefix>-
+#
+# --clean-up removes every container of one review run and prints each name. It takes only
+# the complete prefix as the skill makes it: ir-ct-, the run id (14 digits and 4 hex
+# digits) and a dash, so a short one can't reach another run's containers.
+#
+# No argument and no option's value may start with a dash: the runtime could take it for
+# an option of its own.
 set -euo pipefail
 
-if [ $# -ne 4 ]; then
-  echo "usage: $0 <checkout-dir> <image> <prepare-cmd> <test-cmd>" >&2
+die() { echo "container-test: $*" >&2; exit 2; }
+usage() {
+  echo "usage: $0 [--name-prefix <prefix>] [--scratch <dir>] [--cache-key <key>] [--timeout <seconds>] <checkout-dir> <image> <prepare-cmd> <test-cmd>" >&2
+  echo "       $0 --clean-up ir-ct-<runid>-" >&2
   exit 2
+}
+if command -v podman >/dev/null 2>&1; then rt=podman
+elif command -v docker >/dev/null 2>&1; then rt=docker
+else rt=""
 fi
+need_rt() { [ -n "$rt" ] || { echo "container-test: neither podman nor docker found" >&2; exit 3; }; }
+
+clean_up() {
+  local LC_ALL=C names n rc=0 re='^ir-ct-[0-9]{14}[0-9a-f]{4}-$'
+  [[ $1 =~ $re ]] || die "--clean-up needs the complete prefix of one run: ir-ct-<14 digits and 4 hex digits>-"
+  need_rt
+  names=$("$rt" ps -a --format '{{.Names}}') || { echo "container-test: can't list the containers" >&2; exit 1; }
+  while IFS= read -r n; do
+    case $n in "$1"*) ;; *) continue ;; esac
+    if "$rt" rm -f "$n" >/dev/null; then echo "removed $n"; else echo "container-test: can't remove $n" >&2; rc=1; fi
+  done <<< "$names"
+  exit $rc
+}
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --name-prefix|--scratch|--cache-key|--timeout|--clean-up)
+      [ $# -ge 2 ] || usage
+      case $2 in ''|-*) die "$1: the value is empty or starts with a dash" ;; esac ;;
+  esac
+  case $1 in
+    --name-prefix) CT_NAME_PREFIX=$2 ;;
+    --scratch) [ -d "$2" ] || die "--scratch: no such folder: $2"; TMPDIR=$2 ;;
+    --cache-key) CT_CACHE_KEY=$2 ;;
+    --timeout) case $2 in *[!0-9]*) die "--timeout needs a number of seconds" ;; esac; CT_TIMEOUT=$2 ;;
+    --clean-up) [ $# -eq 2 ] || usage; clean_up "$2" ;;
+    -*) die "unknown option, or an argument that starts with a dash: $1" ;;
+    *) break ;;
+  esac
+  shift 2
+done
+[ $# -eq 4 ] || usage
+for a in "$@"; do case $a in -*) die "an argument starts with a dash: $a" ;; esac; done
 src=$1 image=$2 prepare=$3 test=$4
 # The image argument is checked before anything is created: [registry[:port]/]name[:tag][@digest],
 # and not one of the runtime's names for another kind of source.
@@ -44,11 +100,9 @@ valid_image "$image" || { echo "container-test: not a plain image name: [registr
 timeout=${CT_TIMEOUT:-300}
 cache=${CT_CACHE_DIR:-/cache}
 
-if command -v podman >/dev/null 2>&1; then rt=podman
-elif command -v docker >/dev/null 2>&1; then rt=docker
-else echo "container-test: neither podman nor docker found" >&2; exit 3
-fi
-[ -d "$src" ] || { echo "container-test: no such checkout: $src" >&2; exit 2; }
+need_rt
+[ -d "$src" ] || die "no such checkout: $src"
+[ -d "$src/.git" ] || [ -f "$src/.git" ] || die "not a checkout (no .git at its top): $src"
 
 hash() {
   if command -v shasum >/dev/null 2>&1; then shasum | cut -c1-12

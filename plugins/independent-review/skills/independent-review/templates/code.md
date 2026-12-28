@@ -23,7 +23,7 @@ Review this code change. **Round {{ROUND}}{{DELTA_NOTE}}.**
   - missing, empty or unexpected values in optional fields, and how grouping, sorting and counting treat them
   - **when you find a validation gap on one input, check every other input that takes the same kind of value** (other flags, other commands, files edited by hand)
   {{PORTABILITY_PROBE}}
-- **Tests and linters** (run by the skill before you started; mode: {{TEST_MODE}}; in `container` mode, the only way to re-run them is this command line: {{CONTAINER_COMMAND}}): {{TEST_RESULTS}}
+- **Tests and linters** (run by the skill before you started; mode: {{TEST_MODE}}; in `container` mode, the only way to re-run them is this command line, alone in its Bash call: {{CONTAINER_COMMAND}}): {{TEST_RESULTS}}
 {{DELTA_BLOCK}}
 - **Word cap:** {{WORD_CAP}} words.
 
