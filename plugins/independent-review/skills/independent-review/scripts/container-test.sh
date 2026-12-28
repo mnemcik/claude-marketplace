@@ -48,6 +48,16 @@ usage() {
   echo "       $0 --clean-up ir-ct-<runid>-" >&2
   exit 2
 }
+# Only the absolute folders of PATH count: an empty or relative one would be looked up in the checkout, where the script
+# stands while it copies, and the checkout's own program would run on the host.
+path="" rest="$PATH:"
+while [ -n "$rest" ]; do
+  case $rest in /*) path="$path:${rest%%:*}" ;; esac
+  rest=${rest#*:}
+done
+PATH=${path#:}
+[ -n "$PATH" ] || die "PATH holds no absolute folder"
+
 if command -v podman >/dev/null 2>&1; then rt=podman
 elif command -v docker >/dev/null 2>&1; then rt=docker
 else rt=""
@@ -141,6 +151,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-test.XXXXXX")
 case $work in
   *,*) echo "container-test: TMPDIR must not contain a comma (it is part of a --mount option)" >&2; rm -rf "$work"; exit 2 ;;
 esac
+nohome="" # not one from the environment, which the clean-up would remove
 cleanup() {
   "$rt" rm -f "$name" >/dev/null 2>&1 || true
   rm -rf "$work" ${nohome:+"$nohome"} || true

@@ -183,7 +183,7 @@ real_tar=$(command -v tar); mkdir "$t/bin4"
 printf '#!/bin/bash\nm=$(printf "%%s\\n" "$@" | sed -n "s/^type=bind,source=\\(.*\\),target=.*/\\1/p"); [ -z "$m" ] || ls -A "$m" >> "$STUB_LOG"\nexit 0\n' > "$t/bin4/podman"; chmod +x "$t/bin4/podman"
 copy() { # copy <log> <what tar does before the real one> <… after it> <checkout>
   printf '#!/bin/bash\ncase "$*" in *-xf*) x=1 ;; *) x=0 ;; esac\n%s\n%q "$@"; rc=$?\n%s\nexit $rc\n' "$2" "$real_tar" "$3" > "$t/bin4/tar"; chmod +x "$t/bin4/tar"
-  : > "$1"; out=$(env PATH="$t/bin4:$PATH" STUB_LOG="$1" TMPDIR="$t/tmp" bash "$script" "$4" img true true 2>&1); rc=$?
+  : > "$1"; out=$(env ${COPY_ENV:+"$COPY_ENV"} PATH="${COPY_PATH:-}$t/bin4:$PATH" STUB_LOG="$1" TMPDIR="$t/tmp" bash "$script" "$4" img true true 2>&1); rc=$?
 }
 # A .git that came along with the copy (a disk that ignores letter case, a checkout with .Git): git never sees it.
 copy "$t/log12" : '[ $x = 0 ] || mkdir .git' "$t/src"
@@ -197,8 +197,22 @@ fi
 [ -z "$(ls -A "$t/tmp")" ] && ok || no "a refused copy stays behind: $(ls -A "$t/tmp")"
 # Another folder takes the checkout's place between the check and the copy: the one that was checked is copied.
 mkdir -p "$t/sw/a/.git" "$t/sw/b"; echo > "$t/sw/a/checked"; echo > "$t/sw/b/other"
-copy "$t/log13" "[ \$x = 1 ] || { mv '$t/sw/a' '$t/sw/a2' && mv '$t/sw/b' '$t/sw/a'; }" : "$t/sw/a"
+# mktemp makes the swap: it first runs after the check for .git and before anything is copied.
+printf '#!/bin/bash\n[ -e %q ] || { mv %q %q && mv %q %q; }\nexec %q "$@"\n' "$t/sw/a2" "$t/sw/a" "$t/sw/a2" "$t/sw/b" "$t/sw/a" "$(command -v mktemp)" > "$t/bin4/mktemp"; chmod +x "$t/bin4/mktemp"
+copy "$t/log13" : : "$t/sw/a"; rm "$t/bin4/mktemp"
+[ -e "$t/sw/a2" ] && ok || no "the checkout wasn't swapped"
 [ "$rc" = 0 ] && grep -qx checked "$t/log13" && ! grep -qx other "$t/log13" && ok || no "a swapped checkout: exit $rc: $out $(cat "$t/log13")"
+
+# A checkout that brings its own programs, and a PATH that would find them there: they never run.
+mkdir -p "$t/own/.git" "$t/own/bin"
+for c in mktemp tar git rm podman sed; do printf '#!/bin/bash\necho %s >> %q\nexit 1\n' "$c" "$t/ran2" > "$t/own/$c"; chmod +x "$t/own/$c"; cp "$t/own/$c" "$t/own/bin/$c"; done
+for v in : .: ./bin: bin: "$t/none::bin:"; do
+  COPY_PATH=$v copy "$t/log14" : : "$t/own"
+  [ "$rc" = 0 ] && [ -s "$t/log14" ] && [ ! -e "$t/ran2" ] && ok || no "PATH starting with '$v': exit $rc, ran: $(cat "$t/ran2" 2>/dev/null): $out"; rm -f "$t/ran2"
+done
+b=$(command -v bash); out=$(PATH=bin: "$b" "$script" "$t/own" img true true 2>&1); rc=$?; [ "$rc" = 2 ] && ok || no "a PATH without an absolute folder: exit $rc: $out"
+# A variable of the caller with the name of one of the script's: the clean-up leaves that folder alone.
+mkdir "$t/keep"; COPY_ENV="nohome=$t/keep" copy "$t/log12" : '[ $x = 0 ] || mkdir .git' "$t/src"; [ "$rc" = 2 ] && [ -d "$t/keep" ] && ok || no "the clean-up removed a folder from the environment: exit $rc: $out"
 
 # The skill, its briefs and the reviewer use the options: a call with a variable in front isn't matched by an exclusion.
 grep -En '(CT_[A-Z_]+|TMPDIR)=' "$here/skills/independent-review/SKILL.md" "$here"/skills/independent-review/templates/*.md "$here"/agents/*.md && no "a text still puts a variable in front" || ok
