@@ -582,12 +582,17 @@ launcher="$run_dir/launcher.sh"
   printf '%s' "$envl"
   # The caller's plugin folders go (#132); Claude Code adds those of the versions it loads. Other entries stay as they are.
   cat <<'EOS'
-re='/plugins/cache/[^/]+/[^/]+/[^/]+/bin/?$' rest="$PATH:" kept=""
-while [ -n "$rest" ]; do
-  entry=${rest%%:*} rest=${rest#*:}
-  [[ $entry =~ $re ]] || kept="$kept:$entry"
-done
-PATH=${kept#:}
+clean_path() {
+  local re='/plugins/cache/[^/]+/[^/]+/[^/]+/bin/?$' rest="$PATH:" kept="" entry
+  while [ -n "$rest" ]; do
+    entry=${rest%%:*} rest=${rest#*:}
+    [[ $entry =~ $re ]] || kept="$kept:$entry"
+  done
+  # An empty PATH would mean the current folder.
+  [ -n "$kept" ] || { echo "pr-session: PATH holds nothing but plugin folders" >&2; exit 1; }
+  PATH=${kept#:}
+}
+clean_path
 EOS
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"

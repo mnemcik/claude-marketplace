@@ -772,6 +772,15 @@ like="$base:$c/x/bin:$c/m/p/1/bin/more:$c/m/p/1/x/bin:$c/m/p/1:/a folder/bin:/my
 ok "[132] similar entries stay" [ "$(through intake "$like")" = "$like" ]
 ok "[132] a plugin folder below a path with a space goes" [ "$(through intake "$base:/a b/plugins/cache/m/p/1/bin:/last")" = "$base:/last" ]
 ok "[132] nothing to remove: unchanged, empty entries too" [ "$(through intake ":$base::/last:")" = ":$base::/last:" ]
+cat > "$tmp/bin/env-stub" <<'EOF2'
+#!/bin/bash
+printf '%s,%s,%s,%s' "$re" "$rest" "$kept" "$entry" > "$PATH_OUT"
+EOF2
+chmod +x "$tmp/bin/env-stub"
+out=$(PR_SESSION_CLAUDE="$tmp/bin/env-stub" run --role intake --window s-env --dir "$tmp/ws" --orchestrator o); check "[132] start for the variables" 0 $? "$out"
+re=1 rest=2 kept=3 entry=4 PATH_OUT="$tmp/vars" PATH="$base:$c/m/p/1/bin" bash "$(pl)" </dev/null >/dev/null 2>&1
+ok "[132] the session's own variables stay as they were" [ "$(cat "$tmp/vars" 2>/dev/null)" = "1,2,3,4" ]
+b=$(command -v bash); out=$(PATH="$c/m/p/1/bin" "$b" "$(pl)" 2>&1 </dev/null); check "[132] nothing but plugin folders: no start with an empty PATH" 1 $? "$out" "nothing but plugin folders"
 # Manual mode prints the same command whatever PATH holds (only the start's own folder differs).
 m1=$(unset TMUX; run --role intake --window s-pm --dir "$tmp/ws" --orchestrator o)
 m2=$(unset TMUX; PATH="$PATH:$c/m/pr-workflow/0.21.0/bin" run --role intake --window s-pm --dir "$tmp/ws" --orchestrator o)
