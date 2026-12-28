@@ -84,7 +84,7 @@ printf '%s' "$pref" | grep -qF 'printenv PR_WORKFLOW_PROFILE' && ok || no "Profi
 [ "$(jq -r '.userConfig.profile.default' "$pj")" = "" ] && ok || no "profile default is not empty"
 [ "$(jq -r '.userConfig | keys_unsorted | last' "$pj")" = profile ] && ok || no "profile is not the last option"
 section "$po" "## 8. Starting sessions" | grep -qF 'add `--profile <p>` to every `pr-session` call' && ok || no "pr-orchestrator section 8 lacks --profile"
-grep -qF 'A window named `intake` (with a profile: `<p>-intake`)' "$po" && ok || no "pr-orchestrator intake detection lacks <p>-intake"
+grep -qF 'a window named `intake` (with a profile: `<p>-intake`)' "$po" && ok || no "pr-orchestrator intake detection lacks <p>-intake"
 grep -qF "whose \`orchestrator:\` line equals its \`window:\` line" "$po" && ok || no "pr-orchestrator lacks the self-naming first start"
 for f in "$pa" "$pi" "$po"; do grep -qF 'pr-workflow/profiles/' "$f" && ok || no "$(basename "$(dirname "$f")") settings rule lacks the profiles folder"; done
 for t in "waits for that session's \`DONE orchestrator\`" "signal \`DONE orchestrator\` (a message" "predecessor's \`DONE orchestrator\`" "signalled \`DONE intake\`," "sends \`DONE orchestrator\` (its window name)"; do
@@ -128,7 +128,7 @@ grep -qx 'bash plugins/pr-workflow/tests/test-pr-head-ready.sh' "$here/README.md
 [ -x "$here/bin/pr-head-ready" ] && ok || no "bin/pr-head-ready is not executable"
 
 # #65: the DONE gate and the pane watches.
-for t in '`pr-pane-close wait <id>` as a background task' 'run `pr-pane-close ack <id>` before cold-start step 2' 'You don'"'"'t close author windows.' 'also when the owner resumed it after a restart: the gate then makes its lost watch again' '**The `DONE` gate**' 'Nothing re-arms a wait on its own.'; do
+for t in '`pr-pane-close wait <id>` as a background task' 'run `pr-pane-close ack <id>` before cold-start step 2' 'You don'"'"'t close author windows; the one exception is a session that runs without its settings (section 3, step 5).' 'also when the owner resumed it after a restart: the gate then makes its lost watch again' '**The `DONE` gate**' 'Nothing re-arms a wait on its own.'; do
   grep -qF "$t" "$po" && ok || no "pr-orchestrator lacks: $t"
 done
 grep -qF "If the predecessor's window is gone without the signal" "$po" && no "pr-orchestrator still has the old window-gone rule" || ok
@@ -457,10 +457,29 @@ while read -r s limit; do
   [ "$size" -le "$limit" ] && ok || no "$s has $size bytes, over its limit of $limit: shorten it, or raise the limit here and say so in the pull request"
 done <<'LIMITS'
 skills/pr-intake/SKILL.md 99500
-skills/pr-orchestrator/SKILL.md 49000
+skills/pr-orchestrator/SKILL.md 51000
 skills/pr-author/SKILL.md 44000
 agents/pr-review-worker.md 21000
 LIMITS
+# After a restart (#117): what the orchestrator lists, brings back, asks and leaves alone.
+while IFS= read -r t; do
+  grep -qF -- "$t" "$here/skills/pr-orchestrator/SKILL.md" && ok || no "pr-orchestrator lacks: $t"
+done <<'RESUME'
+When it fails, tell the owner, and resume or replace nothing.
+`pr-session --resume intake --check` (with a profile, `<p>-intake`) exits 0: a restart cut it off
+cold-start steps 2–6
+Only comments by the owner's account (`gh api user`) count here, with an author identity only once `pr-owner-post trusted` passes on them
+and a window name only when it matches `[A-Za-z0-9._-]+`
+author resumed: window; stop point reached;
+its "item started", "author resumed" and hand-over comments (which ones count: section 3, step 5)
+that comment is older than this tmux server** (`tmux display -p '#{start_time}'`)
+Run `pr-session --resume <window> --orchestrator <this session's name>` without asking, and tell the owner which ones
+**It refuses:** exit 3, 6 or 7: "Fallback continuation".
+Exit 1: show the owner the message, and start no other author on that item.
+ask the owner once, for all of them together
+If `--check` refuses, whatever its exit code, close nothing and start nothing for that item
+first section 8's check of who allowed it, then add `--full-start` to `--resume` and to `--check`
+RESUME
 # The review worker (#88): what a worker is, the rules that moved into its file, and those the intake keeps.
 fm=$(awk '/^---$/{n++; next} n==1{print}' "$pw")
 grep -qx 'name: pr-review-worker' <<<"$fm" && grep -qx 'tools: Read, Grep, Glob, Bash, Write, Skill, Agent' <<<"$fm" && grep -qx 'omitClaudeMd: true' <<<"$fm" && ok || no "the review worker's name, tools or omitClaudeMd"

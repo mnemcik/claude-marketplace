@@ -165,7 +165,18 @@ part_paths() {
   mkdir "$tmp/sd"; out=$(PATH="$tmp/tb:$PATH" TMUX=x TMUX_PANE=%1 PR_SESSION_CLAUDE_PID=none "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/sd" --orchestrator orch "${A[@]}" 2>&1 </dev/null)
   has "a window that closed at once" "$out" "start folder no longer the one that was checked"
   rm -f "$STUB/ran"; (cd "$tmp/sd" && bash "$STUB/launcher") >/dev/null 2>&1; is "the launcher in the checked folder" "$(cat "$STUB/ran" 2>/dev/null)" ran
-  rm -f "$STUB/ran"; x=$(cd "$tmp/sd2" && bash "$STUB/launcher" 2>&1); is "the launcher in another" "$?" 1; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
+  rm -f "$STUB/ran"; rmdir "$tmp/sd"; ln -s "$tmp/sd2" "$tmp/sd"; x=$(bash "$STUB/launcher" 2>&1); is "the launcher when the folder is another" "$?" 1; rm "$tmp/sd"; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
+  # A resumed author (#117) has the sandbox too: the launcher is the start's but for the ID's option and the message.
+  mkdir "$tmp/tr" "$tmp/sr"; printf '#!/bin/bash\ncase "$1 $*" in new-window*|list-windows*window_id*) echo @9 ;; display*pane_id*) echo "%%7 4242" ;; display*) echo sess ;; esac\n' > "$tmp/tr/tmux"
+  printf '#!/bin/bash\n[ "$1" = agents ] && { echo "[]"; exit; }\nexec "%s" "$@"\n' "$tmp/bin/claude" > "$tmp/tr/claude"; chmod +x "$tmp/tr/tmux" "$tmp/tr/claude"
+  tr_() { out=$(PATH="$tmp/tr:$PATH" TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/sr" "$@" 2>&1 </dev/null); rc=$?; }
+  tr_ --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}"; is "a start to resume: $out" "$rc" 0; x=$(ls -d "$tmp/sr/prompts"/w.*); cp "$x/launcher.sh" "$tmp/first"; cp "$x/protected" "$tmp/first.p"
+  tr_ --resume w; is "resumed in the sandbox: $out" "$rc" 0; has "it has the sandbox" "$(cat "$x/launcher.sh")" failIfUnavailable
+  is "the same launcher" "$(cat "$x/launcher.sh")" "$(sed 's/ --session-id / --resume /; s/prompt\.md/resume.md/' "$tmp/first")"; is "the same protected places" "$(cat "$x/protected")" "$(cat "$tmp/first.p")"
+  echo '{"sandbox":{"enabled":false}}' > "$tmp/ws/.claude/settings.json"; tr_ --resume w; is "a loosened sandbox: no resume: $out" "$rc" 1; has "it says why" "$out" "would loosen it"; reset
+  # A start folder that goes away between two looks at it never means a start without the sandbox.
+  mkdir "$tmp/sg"; printf '#!/bin/bash\nrmdir "%s" 2>/dev/null\nexec "%s" "$@"\n' "$tmp/sg" "$(command -v jq)" > "$tmp/tr/jq"; chmod +x "$tmp/tr/jq"
+  tr_ --window w2 --dir "$tmp/sg" --orchestrator orch "${A[@]}"; is "a start folder that goes away: $out" "$rc" 1; hasnt "it is the sandbox's check that refuses" "$out" "can't open --dir"; rm "$tmp/tr/jq"; reset
   mkdir "$tmp/wide"; mkdir "$tmp/wide/start"; echo "{\"write\":[\"$tmp/wide\"]}" > "$sbf"; s "${A[@]}" --dir "$tmp/wide/start"; is "a start folder in a write folder" "$rc" 1; has "it says why" "$out" "lies in the sandbox file's write entry"; reset
   # The folders of PATH: the container script and the hooks look up their tools there.
   mkdir -p "$tmp/tl/bin" "$tmp/tl/other" "$tmp/tl2"; ln -s "$tmp/tl/bin" "$tmp/tl2/link"
@@ -200,7 +211,7 @@ part_paths() {
     bad "{\"write\":[\"$tmp/one\"]}" "through the link $tmp/one, and"; bad "{\"write\":[\"$tmp/one\"]}" "write the real path instead: $tmp/else"
     bad "{\"write\":[\"$tmp/one/sub\"]}" "instead: $tmp/else/sub"; bad "{\"write\":[\"$tmp/one/later\"]}" "instead: $tmp/else/later"
     via() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "through the link $tmp/one, and"; hasnt "$*: no command" "$out" "--settings"; reset; }
-    via --checkout "$tmp/one"; via --add-dir "$tmp/one/sub"; via --dir "$tmp/one"
+    via --checkout "$tmp/one"; via --add-dir "$tmp/one/sub"; via --dir "$tmp/one"; via --dir "$tmp/one/sub/.."
     user "$(with 'del(.author_sandbox)')"; s "${A[@]}" --checkout "$tmp/one"; is "without the sandbox a linked folder is as before: $out" "$rc" 2; reset; rm "$tmp/one"
   fi
   # `..` after a folder that isn't there, on the way of a link.

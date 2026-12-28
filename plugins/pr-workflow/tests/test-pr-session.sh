@@ -29,7 +29,7 @@ export PATH="$tmp/bin:$PATH" LOG="$tmp/log" PR_SESSION_WAIT=0
 # Never the real profiles or user settings (#74).
 export XDG_CONFIG_HOME="$tmp/xdg" CLAUDE_CONFIG_DIR="$tmp/claude-config"; unset PR_WORKFLOW_PROFILE
 # Never the real pane watches (#65).
-export XDG_STATE_HOME="$tmp/xdg-state"; unset TMUX_PANE
+export XDG_STATE_HOME="$tmp/xdg-state"; unset TMUX_PANE PR_SESSION_CLAUDE PR_SESSION_CLAUDE_PID FAKE_GONE FAKE_PANE FAKE_PANE_PID FAKE_SESSION FAKE_WINDOWS
 watches="$tmp/xdg-state/pr-workflow/panes"
 echo "Workspace preamble line." > "$tmp/ws/.claude/pr-workflow/preamble.md"
 st="$tmp/state"
@@ -181,7 +181,7 @@ check "existing window refused" 1 $rc "$out" "already exists"
 : > "$LOG"
 out=$(run --role author --window a-2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --take-over https://github.com/o/r/pull/2); rc=$?
 check "full mode starts" 0 $rc "$out" "started @9 a-2"
-check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window -d -P -F #{window_id} -t sess: -n a-2 -c $tmp/ws"
+check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window -d -P -F #{window_id} -t sess: -n a-2 -c /"
 check "never new-session" 0 0 "$(grep -c new-session "$LOG")" "0"
 check "launcher runs the agent" 0 0 "$(cat "$(pl)")" "--agent pr-workflow:pr-author"
 out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you trust?' run --role author --window a-3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
@@ -246,7 +246,7 @@ if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
 fi
 chmod 700 "$tmp/noenter"
 out=$(HOME="$tmp/missinghome" run --role intake --window intake-h --dir "$tmp/ws" --orchestrator o --print); check "no folders: an unresolvable home doesn't matter" 2 $? "$out" "pr-workflow:pr-intake"
-mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir mktemp tr; do ln -sf "$(command -v $c)" "$tmp/norp/$c"; done
+mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir mktemp tr env pwd; do ln -sf "$(type -P $c)" "$tmp/norp/$c"; done
 out=$(PATH="$tmp/norp" au --add-dir "$tmp/A"); check "folders without realpath refused" 1 $? "$out" "realpath not found"
 out=$(PATH="$tmp/norp" run --role intake --window intake-r --dir "$tmp/ws" --orchestrator o --print); check "no folders: realpath not needed" 2 $? "$out" "pr-workflow:pr-intake"
 # A realpath that keeps a leading // (as busybox does for some paths): still folded.
@@ -739,7 +739,7 @@ export XDG_CONFIG_HOME=$xdg0
 # The file can't be written: the start still counts.
 mkdir -p "$tmp/nomv"; printf '#!/bin/bash\ncase "$*" in */session) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$tmp/nomv/mv"; chmod +x "$tmp/nomv/mv"
 out=$(PATH="$tmp/nomv:$PATH" au117 s-nomv); check "[117] the ID can't be recorded" 0 $? "$out" "can't record the session ID of s-nomv; if its pane watch is lost, the owner closes its window"
-ok "[117] and nothing is left behind" [ "$(ls -A "$(dirname "$(pl)")" | tr '\n' ' ')" = "launcher.sh prompt.md " ]
+ok "[117] and nothing is left behind" [ "$(ls -A "$(dirname "$(pl)")" | tr '\n' ' ')" = "launcher.sh opened prompt.md start " ]
 # No random bytes: no start.
 mkdir -p "$tmp/nood"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nood/od"; chmod +x "$tmp/nood/od"
 out=$(PATH="$tmp/nood:$PATH" au117 s-nood); check "[117] no ID can be made" 1 $? "$out" "can't make a session ID"
@@ -781,6 +781,39 @@ out=$(PR_SESSION_CLAUDE="$tmp/bin/env-stub" run --role intake --window s-env --d
 re=1 rest=2 kept=3 entry=4 PATH_OUT="$tmp/vars" PATH="$base:$c/m/p/1/bin" bash "$(pl)" </dev/null >/dev/null 2>&1
 ok "[132] the session's own variables stay as they were" [ "$(cat "$tmp/vars" 2>/dev/null)" = "1,2,3,4" ]
 b=$(command -v bash); out=$(PATH="$c/m/p/1/bin" "$b" "$(pl)" 2>&1 </dev/null); check "[132] nothing but plugin folders: no start with an empty PATH" 1 $? "$out" "nothing but plugin folders"
+out=$(PATH=":$c/m/p/1/bin::" "$b" "$(pl)" 2>&1 </dev/null); check "[145] plugin folders and empty entries: no start with an empty PATH" 1 $? "$out" "nothing but plugin folders"
+u=$(locale -a 2>/dev/null | grep -Ei -m1 '^(en_US|C)\.utf-?8$')
+if [ -n "$u" ]; then
+  export LC_ALL=$u; got=$(through intake "$base:$c/m/p"$'\xff'"/1/bin:/last"); unset LC_ALL
+  ok "[145] a plugin folder with invalid UTF-8 goes ($u)" [ "$got" = "$base:/last" ]
+fi
+# The start folder is passed on exactly as it is, also with odd characters in its name (#117).
+odd="$tmp/odd #{q:x} #S \$(x) 'y"; mkdir "$odd"; : > "$LOG"
+out=$(PR_SESSION_CLAUDE="$tmp/bin/pwd-stub" run --role intake --window s-odd --dir "$odd" --orchestrator o); check "[117] an odd start folder" 0 $? "$out"
+printf '#!/bin/bash\npwd > "$PATH_OUT"\n' > "$tmp/bin/pwd-stub"; chmod +x "$tmp/bin/pwd-stub"
+no "[117] the folder is only in the launcher" grep -qF "odd #" <(grep new-window "$LOG"); ok "[117] the window opens in /" grep -q -- ' -c / bash ' "$LOG"
+(cd / && PATH_OUT="$tmp/pwd" bash "$(pl)" </dev/null >/dev/null 2>&1); ok "[117] the session runs in it" [ "$(cat "$tmp/pwd")" = "$odd" ]
+rmdir "$odd"; rm "$tmp/pwd"; (cd / && PATH_OUT="$tmp/pwd" bash "$(pl)" </dev/null >/dev/null 2>&1); no "[117] gone: nothing starts elsewhere" [ -e "$tmp/pwd" ]
+for v in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; do
+  out=$(export "$v=$tmp/x"$'\n'"role=intake"; run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break in $v" 1 $? "$out" "holds a control character"
+done
+out=$(CLAUDE_CONFIG_DIR="$tmp/x"$'\n' run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break at the end" 1 $? "$out" "holds a control character"
+mkdir "$tmp/n"$'\n'"l"; out=$(cd "$tmp/n"$'\n'"l" && run --role intake --window s-nl --dir . --orchestrator o); check "[117] a line break in the folder that --dir . means" 1 $? "$out" "control character"
+# The launcher writes down the folders that decide which settings are read, for every role (#117).
+cat > "$tmp/bin/dirs-stub" <<'EOF2'
+#!/bin/bash
+printf '%s,%s,%s' "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "${XDG_CONFIG_HOME-unset}" > "$PATH_OUT"
+EOF2
+chmod +x "$tmp/bin/dirs-stub"
+for r in author intake orchestrator; do
+  more=(); [ $r = author ] && more=(--item "$I" --stop spec)
+  out=$(cd "$tmp" && unset XDG_CONFIG_HOME; CLAUDE_CONFIG_DIR=cc-rel PR_SESSION_CLAUDE="$tmp/bin/dirs-stub" run --role $r --window "s-dirs-$r" --dir "$tmp/ws" --orchestrator o ${more[@]+"${more[@]}"})
+  check "[117] $r: start with a relative config folder" 0 $? "$out"
+  HOME=/other CLAUDE_CONFIG_DIR=/other XDG_CONFIG_HOME=/other PATH_OUT="$tmp/dirs" bash "$(pl)" </dev/null >/dev/null 2>&1
+  is_="$HOME,$tmp/cc-rel,unset"; ok "[117] $r: the caller's folders, not tmux's" [ "$(cat "$tmp/dirs")" = "$is_" ]
+  ok "[117] $r: recorded as absolute" grep -qx "config-dir=$tmp/cc-rel" "$(dirname "$(pl)")/start"
+done
+out=$(FAKE_PANE=' Trust this folder?' au117 s-newtrust); check "[117] the newer trust prompt" 5 $? "$out" "TRUST PROMPT"
 # Manual mode prints the same command whatever PATH holds (only the start's own folder differs).
 m1=$(unset TMUX; run --role intake --window s-pm --dir "$tmp/ws" --orchestrator o)
 m2=$(unset TMUX; PATH="$PATH:$c/m/pr-workflow/0.21.0/bin" run --role intake --window s-pm --dir "$tmp/ws" --orchestrator o)
