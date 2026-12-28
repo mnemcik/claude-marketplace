@@ -480,12 +480,13 @@ sandbox_check() {
     ! sb_in "$home" "$w" || no "$2 $1 is too wide"
     for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
     for p in ${hops[@]+"${hops[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which commands must not change: a link in it leads to a protected place"; done
-    ! sb_swapped || no "$2 $1 is reached through the link $SB_LINK, which a command in the sandbox could have put there: write the real path instead, $w"
+    ! sb_swapped || no "$2 $1 is reached through the link $SB_LINK, and a command in the sandbox could have put it there. If you didn't make that link, remove it and put the folder back; if you did, write the real path instead: $w"
     checked+=("$w")
   }
   checked=(); for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
   SB_WRITE=(${checked[@]+"${checked[@]}"})
   checked=(); apart "$dir" "the start folder"; dir=${checked[0]}
+  for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do ! sb_in "$dir" "$p" || no "the start folder $dir lies in the sandbox file's write entry $p, where another author could put a link in its place"; done
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
   # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
@@ -642,8 +643,12 @@ elif [ -n "$profile" ]; then
   envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
 fi
 
+# The start folder is looked up by its name again when the session starts. In the sandbox it has to be the one that was
+# checked, or its commands could write wherever a link leads that came there since.
+here_ok=""
+[ "$sandbox" = 0 ] || printf -v here_ok '{ [ "$(pwd -P)" = %q ] || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; false; }; }' "$dir"
 if [ "$manual" = 1 ]; then
-  printf 'cd %q && %s%s -- "$(cat %q)"%s\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
+  printf 'cd %q && %s%s%s -- "$(cat %q)"%s\n' "$dir" "${here_ok:+$here_ok && }" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
   exit 2
 fi
 
@@ -666,6 +671,7 @@ clean_path() {
 }
 clean_path
 EOS
+  [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \

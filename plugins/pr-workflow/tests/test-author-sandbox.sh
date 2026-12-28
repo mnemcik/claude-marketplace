@@ -22,7 +22,7 @@ hasnt() { case "$2" in *"$3"*) no "$1: '$3' in: $2" ;; *) ok ;; esac; }
 
 # A copy of the plugin whose `pr-identity check` passes: GitHub isn't here.
 cp -R "$here" "$tmp/plugin"
-printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; [ ! -e "$STUB/swap" ] || . "$STUB/swap"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
+printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; [ ! -e "$STUB/swap" ] || . "$STUB/swap"; exit 0; }\n[ "$1" = run ] && { echo ran >> "$STUB/ran"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
 ps="$tmp/plugin/bin/pr-session"
 # claude: only the plugin list.
 rv="$tmp/cache/m/independent-review/0.7.0"; mkdir -p "$rv/skills/independent-review/scripts"
@@ -142,14 +142,20 @@ part_paths() {
   mkdir "$tmp/one"; echo "{\"write\":[\"$tmp/one\"]}" > "$sbf"
   printf 'rmdir %q; ln -s %q %q\n' "$tmp/one" "$tmp/keys" "$tmp/one" > "$STUB/swap"
   s "${A[@]}"; is "a folder that is swapped during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\"]"
+  # The start folder has to be the checked one when the session starts too: the launcher in tmux has the same line.
+  reset; mkdir "$tmp/sd" "$tmp/sd2"; s "${A[@]}" --dir "$tmp/sd"; c=$(printf '%s\n' "$out" | tail -n 1)
+  (eval "$c") >/dev/null 2>&1; is "the checked folder starts" "$(cat "$STUB/ran" 2>/dev/null)" ran; rm -f "$STUB/ran"
+  rmdir "$tmp/sd"; ln -s "$tmp/sd2" "$tmp/sd"; x=$(eval "$c" 2>&1); has "a swapped one doesn't" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "it started all the same"
+  rm "$tmp/sd"; reset
+  mkdir "$tmp/wide"; mkdir "$tmp/wide/start"; echo "{\"write\":[\"$tmp/wide\"]}" > "$sbf"; s "${A[@]}" --dir "$tmp/wide/start"; is "a start folder in a write folder" "$rc" 1; has "it says why" "$out" "lies in the sandbox file's write entry"; reset
   # A command in the sandbox can swap a folder it may write to for a link; the next start must not follow it.
   reset
   bad "{\"write\":[\"$tmp/one\"]}" "must not change"; rm "$tmp/one"
   if [ "$(id -u)" != 0 ]; then
     mkdir "$tmp/else" "$tmp/else/sub"; ln -s "$tmp/else" "$tmp/one"
-    bad "{\"write\":[\"$tmp/one\"]}" "through the link $tmp/one,"; bad "{\"write\":[\"$tmp/one\"]}" "write the real path instead, $tmp/else"
-    bad "{\"write\":[\"$tmp/one/sub\"]}" "instead, $tmp/else/sub"; bad "{\"write\":[\"$tmp/one/later\"]}" "instead, $tmp/else/later"
-    via() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "through the link $tmp/one,"; hasnt "$*: no command" "$out" "--settings"; reset; }
+    bad "{\"write\":[\"$tmp/one\"]}" "through the link $tmp/one, and"; bad "{\"write\":[\"$tmp/one\"]}" "write the real path instead: $tmp/else"
+    bad "{\"write\":[\"$tmp/one/sub\"]}" "instead: $tmp/else/sub"; bad "{\"write\":[\"$tmp/one/later\"]}" "instead: $tmp/else/later"
+    via() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "through the link $tmp/one, and"; hasnt "$*: no command" "$out" "--settings"; reset; }
     via --checkout "$tmp/one"; via --add-dir "$tmp/one/sub"; via --dir "$tmp/one"
     user "$(with 'del(.author_sandbox)')"; s "${A[@]}" --checkout "$tmp/one"; is "without the sandbox a linked folder is as before: $out" "$rc" 2; reset; rm "$tmp/one"
   fi

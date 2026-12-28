@@ -87,7 +87,8 @@ sb_real() {
   return $rc
 }
 # sb_swapped: after sb_walk, the first link on the way that isn't root's, into SB_LINK. A command in the sandbox can put a
-# link in the place of a folder it may write to, and the next start would follow it; root's (a Mac's /tmp) it can't make.
+# link in the place of a folder it may write to, and the next start would follow it. Root's (a Mac's /tmp) it can't make
+# lead where it wants.
 sb_swapped() { for SB_LINK in ${SB_LINKS[@]+"${SB_LINKS[@]}"}; do [ -n "$(find "$SB_LINK" -prune -user 0 -print 2>/dev/null)" ] || return 0; done; return 1; }
 # sb_dots PATH: true when a part of PATH is `..`.
 sb_dots() { case "/$1/" in */../*) return 0 ;; esac; return 1; }
