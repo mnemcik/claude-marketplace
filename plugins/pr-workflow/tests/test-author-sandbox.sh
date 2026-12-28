@@ -22,7 +22,7 @@ hasnt() { case "$2" in *"$3"*) no "$1: '$3' in: $2" ;; *) ok ;; esac; }
 
 # A copy of the plugin whose `pr-identity check` passes: GitHub isn't here.
 cp -R "$here" "$tmp/plugin"
-printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
+printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; [ ! -e "$STUB/swap" ] || . "$STUB/swap"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
 ps="$tmp/plugin/bin/pr-session"
 # claude: only the plugin list.
 rv="$tmp/cache/m/independent-review/0.7.0"; mkdir -p "$rv/skills/independent-review/scripts"
@@ -128,8 +128,17 @@ part_paths() {
   ln -s "$tmp/keys" "$tmp/hop/l"; user "$(with ".gate_app_key_file = \"$tmp/hop/l/gate.pem\"")"; hop "a key"
   ln -s "$tmp/xdg/pr-workflow" "$tmp/hop/l"; user "$(with ".author_sandbox = \"$tmp/hop/l/sandbox.json\"")"; hop "the sandbox file"
   ln -s "$rv" "$tmp/hop/l"; plugins ".[1].installPath = \"$tmp/hop/l\""; hop "the review plugin"
+  mkdir "$HOME/.ssh"; echo c > "$tmp/config"; ln -s "$tmp/config" "$tmp/hop/l"; ln -s "$tmp/hop/l" "$HOME/.ssh/config"; hop "what a link in a protected folder goes through"
+  # The path that was checked is the one that is used, also when a link changes during GitHub's check.
+  mkdir "$tmp/one"; ln -s "$tmp/one" "$tmp/lw"; ln -s "$tmp/ws" "$tmp/ld"; echo "{\"write\":[\"$tmp/lw\"]}" > "$sbf"
+  printf 'rm %q %q; ln -s %q %q; ln -s %q %q\n' "$tmp/lw" "$tmp/ld" "$tmp/keys" "$tmp/lw" "$tmp/keys" "$tmp/ld" > "$STUB/swap"
+  s "${A[@]}" --dir "$tmp/ld"; is "links that change during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\"]"
+  has "the checked start folder" "$out" "cd $tmp/ws "; reset
+  # `..` after a folder that isn't there, on the way of a link.
+  ln -s "$tmp/nosuch/../later2" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "a link through a missing folder and back" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later2\") != null")" true; reset
   mkdir "$HOME/.ssh"; echo k > "$tmp/nl"; ln -s "$tmp/nl" "$HOME/.ssh/a"$'\n'"b"; s "${A[@]}"; is "a line break in a link's name" "$rc" 2; c=$(conf); is "what it leads to is closed" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/nl\") != null")" true; reset
-  if [ -d /System/Volumes/Data/private ]; then bad "{\"write\":[\"/System/Volumes/Data$tmp/keys\"]}" "must not change"; bad '{"write":["/System/Volumes/Data"]}' "too wide"; fi
+  if [ -d /System/Volumes/Data/private ]; then bad "{\"write\":[\"/System/Volumes/Data$tmp/keys\"]}" "must not change"; for p in /System/Volumes/Data /System/Volumes /System; do bad "{\"write\":[\"$p\"]}" "too wide"; done
+    bad "{\"write\":[\"/.nofollow$tmp/keys\"]}" "pattern"; fi
   # Links that go round, and many of them.
   mkdir "$HOME/.ssh"; ln -s . "$HOME/.ssh/a"; ln -s .. "$HOME/.ssh/b"; s "${A[@]}"; is "a link to the folder above" "$rc" 1; has "it is too wide" "$out" "is too wide"; rm "$HOME/.ssh/b"
   ln -s . "$HOME/.ssh/b"; mkdir "$HOME/.ssh/k"; for x in 1 2 3; do ln -s ../k "$HOME/.ssh/k/$x"; done; s "${A[@]}"; is "links that go round: $out" "$rc" 2
@@ -199,6 +208,7 @@ part_whoami() {
   for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
   for x in .netrc .git-credentials .config/gh .config/git/credentials; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
   echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
+  mkdir "$HOME/notes"; : > "$HOME/notes/"$'\n'"q"; w; has "a folder whose first name starts with a line break" "$out" "$HOME/notes"; rm -r "${HOME:?}/notes"
   mkdir "$HOME/notes"; (cd "$HOME/notes" && seq 1 5000 | xargs touch); w; has "a folder with many files" "$out" "$HOME/notes"; rm -r "${HOME:?}/notes"
   mkfifo "$HOME/notes"; w; has "a pipe is reached, not opened" "$out" "$HOME/notes"; rm "$HOME/notes"
   echo x > "$HOME/linked"; echo "$HOME/linked" > "$tmp/list"; export PR_WORKFLOW_SANDBOX_PLACES="$tmp/list"; w; has "a place only the launcher saw" "$out" "$HOME/linked"; PR_WORKFLOW_SANDBOX_PLACES="$tmp/none"; w; has "its list is gone" "$out" "can't read the launcher's list"; unset PR_WORKFLOW_SANDBOX_PLACES

@@ -449,7 +449,7 @@ fi
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p home rests tops
+  local f w p home rests tops checked
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -465,9 +465,10 @@ sandbox_check() {
   # that runs outside (this plugin's and the container script's) also gets a deny rule (sb_settings).
   sb_real "$here/.."; SB_CODE=("$SB_REAL"); sb_real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
-  rests=()
+  rests=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
   for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do sb_trail "$p"; rests+=("${SB_TRAIL[@]}"); done
-  # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them.
+  # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them. Its real path goes into
+  # `checked`, and only that one is used from here on.
   apart() {
     local w
     ! id_hidden "$1" || no "$2 $1 can't be told apart from a missing folder (a link that leads nowhere, or a folder above it that can't be opened)"
@@ -475,10 +476,13 @@ sandbox_check() {
     sb_plain "$w" || no "$2 $1 leads to a path with a character that a rule would read as a pattern, or a line break"
     ! sb_in "$home" "$w" || no "$2 $1 is too wide"
     for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
+    checked+=("$w")
   }
-  for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
-  apart "$dir" "the start folder"
-  for f in ${folders[@]+"${folders[@]}"}; do apart "$f" "the working folder"; done
+  checked=(); for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
+  SB_WRITE=(${checked[@]+"${checked[@]}"})
+  checked=(); apart "$dir" "the start folder"; dir=${checked[0]}
+  checked=(); for f in ${folders[@]+"${folders[@]}"}; do apart "$f" "the working folder"; done
+  folders=(${checked[@]+"${checked[@]}"})
   # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
   # those of the main checkout, where Claude Code reads and saves the local ones.
   ! sb_loosens "$user_settings" "your user settings" || no "$SB_ERROR, which would loosen it"

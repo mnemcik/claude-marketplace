@@ -24,12 +24,21 @@ sb_real() {
   case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
   while [ ! -e "$p" ] && [ "$p" != / ] && [ -n "$p" ]; do
     if [ -L "$p" ] && [ $n -lt 40 ] && sb_link "$p"; then p=$SB_LINK; n=$((n + 1)); continue; fi
+    # `..` after a folder that isn't there: a link above it is followed first, otherwise both parts go.
+    case "$p" in */..) if [ $n -lt 40 ]; then
+      n=$((n + 1)); p=${p%/..}
+      if [ -L "$p" ] && [ ! -e "$p" ] && sb_link "$p"; then p="$SB_LINK/..$rest"; else p="${p%/*}$rest"; fi
+      rest=""; continue
+    fi ;; esac
     rest="/${p##*/}$rest"; p=${p%/*}
   done
   r=$(realpath "${p:-/}" 2>/dev/null && echo .) && r=${r%.} && r=${r%$'\n'} && [ -n "$r" ] || r=${p:-/}
+  # A Mac's data volume is a second name for most folders of the disk; what holds the volume counts as the whole disk.
+  case "$r" in
+    /System|/System/Volumes|/System/Volumes/Data) r=/ ;;
+    /System/Volumes/Data/*) [ ! "${r#/System/Volumes/Data}" -ef "$r" ] || r=${r#/System/Volumes/Data} ;;
+  esac
   SB_REAL="${r%/}$rest"
-  # The same folders under a Mac's second name for its data volume.
-  case "$SB_REAL/" in /System/Volumes/Data/*) SB_REAL=${SB_REAL#/System/Volumes/Data} ;; esac
   [ -n "$SB_REAL" ] || SB_REAL=/
 }
 # sb_trail PATH: into SB_TRAIL, everything that decides where PATH leads: its real path, and the place of each link on
@@ -47,8 +56,9 @@ sb_trail() {
     else cur="$cur/$c"; fi
   done
 }
-# sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern.
-sb_plain() { case "$1" in *[[:cntrl:]]*|*[]*?{}\(\)!\\[]*) return 1 ;; esac; }
+# sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern. Nor a hidden
+# folder at the top of the disk: on a Mac, /.nofollow, /.resolve and /.vol are second names for every folder.
+sb_plain() { case "$1" in /.*|*[[:cntrl:]]*|*[]*?{}\(\)!\\[]*) return 1 ;; esac; }
 
 # sb_add PATH: a protected place, as written and by its real path.
 sb_add() {
@@ -77,10 +87,11 @@ sb_keys() {
 }
 # sb_places [strict]: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and
 # SB_PROTECT. "strict", from outside: a place that holds the home folder is an error, because the session works in there,
-# and so is a protected folder that can't be searched for links; from inside, none can be. Returns 1 with the reason in SB_ERROR.
+# and so is a protected folder that can't be searched for links; from inside, none can be. SB_HOPS gets
+# every link that is passed on the way out of a protected folder. Returns 1 with the reason in SB_ERROR.
 sb_places() {
   local p l i x home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
-  SB_PLACES=()
+  SB_PLACES=() SB_HOPS=()
   sb_keys || return 1
   [ "$(uname -s)" != Darwin ] || sb_add "$HOME/Library/Keychains"
   for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"} "$HOME/.config/gh" "$c/gh" "$HOME/.ssh" "$HOME/.netrc" "$HOME/.git-credentials" \
@@ -100,7 +111,7 @@ sb_places() {
         0) break ;; # find's exit code, the last entry
         *) [ "${1:-}" = strict ] || break; SB_ERROR="can't search the protected folder $p for links"; return 1 ;;
       esac
-      sb_real "$l"
+      sb_trail "$l"; SB_HOPS+=("${SB_TRAIL[@]}"); sb_real "$l"
       for x in "${SB_PLACES[@]}"; do ! sb_in "$SB_REAL" "$x" || continue 2; done
       [ ${#SB_PLACES[@]} -lt 300 ] || { SB_ERROR="more than 300 protected places: too many links lead out of the protected folders, the last one is $l"; return 1; }
       SB_PLACES+=("$SB_REAL")
@@ -185,16 +196,14 @@ sb_review() {
 # sb_settings BASE: the session's settings with the sandbox, from BASE and the values above, on the standard output.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
-# A folder to write in goes in by its real path, the one that was checked: on a Mac, /tmp is a link, and the sandbox looks
-# at real paths.
+# SB_WRITE holds the real paths by now, the ones the launcher checked: on a Mac, /tmp is a link, and the sandbox looks at
+# real paths. They aren't looked up again, because a link could have changed since.
 sb_settings() {
-  local p write=()
-  for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do sb_real "$p"; write+=("$SB_REAL"); done
   jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
     --argjson code "$(printf '%s\n' "${SB_CODE[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
     --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
-    --argjson write "$(printf '%s\n' ${write[@]+"${write[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
+    --argjson write "$(printf '%s\n' ${SB_WRITE[@]+"${SB_WRITE[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
     $base
     | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given] | unique | map("Edit(/\(.))")) + ($code | unique | map("Edit(/\(.)/**)")))
     | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)"])
@@ -223,7 +232,7 @@ sb_try() {
   # Only what gives something counts: on Linux a denied folder shows as an empty one, and a denied file as /dev/null.
   for p in "${SB_PLACES[@]}"; do
     SB_TRIED=$((SB_TRIED + 1))
-    if [ -d "$p" ]; then [ -n "$(ls -A "$p/" 2>/dev/null | head -c 1)" ] && hit "$p"
+    if [ -d "$p" ]; then [ -n "$(ls -A "$p/" 2>/dev/null | head -c 1 | wc -c | tr -d ' 0')" ] && hit "$p"
     elif [ -p "$p" ]; then hit "$p" # a pipe isn't opened, which could wait for ever; a denied one can't be seen as one
     elif [ "$(head -c 1 "$p" 2>/dev/null | wc -c | tr -d ' ')" = 1 ]; then hit "$p"; fi
   done
