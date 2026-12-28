@@ -325,6 +325,7 @@ load_record() {
   contract=$(got contract) checkout=$(got checkout) branch=$(got branch) tracker=$(got tracker)
   takeover=$(got take-over) cont=$(got continue)
   [ "$window" = "$name" ] || die "the record of $name names another window"
+  case "$dir" in /*) ;; *) die "the record of $name isn't valid: its start folder is no absolute path" ;; esac
   case "$cont" in 0|1) ;; *) die "the record of $name isn't valid" ;; esac
   [ -n "$orch" ] || orch=$(got orchestrator)
   [ -n "$plugin_id" ] || plugin_id=$(got plugin-id)
@@ -412,9 +413,9 @@ fi
 resolved=()
 for f in ${folders[@]+"${folders[@]}"}; do
   resolve "$f" || die "can't resolve folder: $f"
+  has_ctl "$RESOLVED" && die "a folder resolves to a path with a control character: $f"
   # The record holds resolved paths: one that leads elsewhere now isn't the folder that was granted.
   [ "$mode" = start ] || [ "$RESOLVED" = "$f" ] || die "$f leads to another folder now: $RESOLVED"
-  has_ctl "$RESOLVED" && die "a folder resolves to a path with a control character: $f"
   too_wide "$RESOLVED" && die "folder too wide to grant: $f ($RESOLVED)"
   resolved+=("$RESOLVED")
 done
@@ -760,9 +761,10 @@ fi
 
 # The start folder as an absolute path, and the values that the launcher and the record get beside the checked ones.
 if [ "$manual" = 0 ] && [ "$gone" = 0 ]; then
-  dir_a=$(unset CDPATH; cd "$dir" && pwd && echo .) || die "can't open --dir $dir"
+  f=$dir; case "$f" in /*) ;; *) f="./$f" ;; esac # never an option of cd
+  dir_a=$(unset CDPATH; cd "$f" && pwd && echo .) || die "can't open --dir $dir"
   dir_a=${dir_a%.}; dir_a=${dir_a%$'\n'}
-  dir_p=$(unset CDPATH; cd "$dir" && pwd -P && echo .) || die "can't open --dir $dir"
+  dir_p=$(unset CDPATH; cd "$f" && pwd -P && echo .) || die "can't open --dir $dir"
   dir_p=${dir_p%.}; dir_p=${dir_p%$'\n'}
   for v in "$dir_a" "$dir_p" "$PWD" "${HOME:-}" "${CLAUDE_CONFIG_DIR:-}" "${XDG_CONFIG_HOME:-}"; do
     has_ctl "$v" && die "the start folder, HOME, CLAUDE_CONFIG_DIR or XDG_CONFIG_HOME holds a control character"
@@ -940,7 +942,9 @@ if [ "$mode" = start ]; then
   } > "$run_dir/start" || die "can't write $run_dir/start"
 fi
 
-launcher="$run_dir/launcher.sh"
+# Absolute, because the window opens in / and the session in its own folder: --state-dir may be relative.
+f=$(unset CDPATH; cd -- "$run_dir" && pwd) || die "can't open $run_dir"
+launcher="$f/launcher.sh" prompt="$f/${prompt##*/}"
 {
   echo '#!/bin/bash'
   # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
@@ -962,6 +966,7 @@ clean_path
 EOS
   # The session's folder is set here, quoted, so that it is passed on exactly as it was checked; the window opens in /.
   printf 'cd -- %q || exit 1\n' "$dir_a"
+  printf '[ "$(env pwd -P)" = %q ] || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; exit 1; }\n' "$dir_p"
   [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
@@ -1008,7 +1013,7 @@ while :; do
       rs_look "${PR_SESSION_CLAUDE:-claude}" || die "window $window is gone, and nobody can tell whether its session runs: $RS_ERROR"
       rs_runs "$sid" && die "window $window is gone, but its session runs (process $RS_PID)"
     elif [ "$asked" = 1 ]; then rm -f "$run_dir/opened"; fi # else it may be there: tmux didn't answer
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")$([ "$sandbox" = 0 ] || printf 'is the start folder no longer the one that was checked, a link for example? ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then

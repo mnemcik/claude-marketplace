@@ -23,10 +23,11 @@ case "$1" in
   capture-pane) printf '%s\n' "${FAKE_PANE:-}" ;;
 esac
 E
-# claude: `agents --json` prints $AGENTS (a file); anything else notes its arguments and the variables that count.
+# claude: `agents --json` prints $AGENTS (a file), and the start in $FINISH gets done meanwhile; anything else notes its arguments and the variables that count.
 cat > "$tmp/bin/claude-stub" <<'E'
 #!/bin/bash
-if [ "$1" = agents ]; then [ -z "${AGENTS_FAIL:-}" ] || exit 1; cat "$AGENTS"; exit 0; fi
+if [ "$1" = agents ]; then [ -z "${AGENTS_FAIL:-}" ] || exit 1; cat "$AGENTS"
+  [ -z "${FINISH:-}" ] || { mv "$FINISH/later" "$FINISH/session"; rm "$FINISH/opened"; }; exit 0; fi
 printf '%s\0' "$@" > "$ARGS"
 echo "${HOME-unset}|${CLAUDE_CONFIG_DIR-unset}|${XDG_CONFIG_HOME-unset}|${PR_WORKFLOW_PROFILE-unset}|$PWD" > "$ARGS.env"
 E
@@ -53,6 +54,9 @@ start() { local r=$1 w=$2 o; shift 2; o=$(P --role "$r" --window "$w" --dir "$tm
 au() { local w=$1 n=$2; shift 2; start author "$w" --item "$I$n" --stop spec "$@"; }
 # live [words before] -- ID WINDOW [--settings {}]: a process with a session's command line; sets PID.
 live() { local id=$1 w=$2; shift 2; "$tmp/bin/claude" -c 'while :; do sleep 1; done' ${PRE:-claude} --agent pr-workflow:pr-author --name "$w" "$@" --session-id "$id" -- text & PID=$!; pids+=("$PID"); }
+# helper ID WINDOW [more]: the same as `pr-identity run` has it, beside a session.
+printf '%s\n' '#!/bin/bash' 'while :; do sleep 1; done' > "$tmp/bin/pr-identity"
+helper() { local id=$1 w=$2; shift 2; bash "$tmp/bin/pr-identity" run -- claude --agent pr-workflow:pr-author --name "$w" "$@" --session-id "$id" -- text & PID=$!; pids+=("$PID"); }
 # ref NAME WANT-EXIT WANT-TEXT ARGS…: a refusal: the exit, the text, no window, and the folder as it was.
 state() { (cd "$st/prompts" && find . -exec ls -ld {} + | awk '{print $1, $NF}' | sort; ls -l ./*/prompt.md ./*/launcher.sh; find . -type f -exec cksum {} + | sort) | cksum; }
 ref() { local n=$1 want=$2 text=$3 b o rc; shift 3; b=$(state); : > "$LOG"
@@ -159,8 +163,10 @@ done <<'FORMS'
 --agent pr-workflow:pr-author --settings '{"end_check":"x --session-id y -- z"}' --resume "$S" -- text
 FORMS
 is "all forms were tried" 7 "$n"
-PRE="pr-identity run -- claude" live "$S" a-old; sleep 0.3
+helper "$S" a-old; sleep 0.3
 is "the identity's helper alone isn't the session" 0 "$(P --resume a-old >/dev/null; echo $?)"; kill "$PID"; wait "$PID" 2>/dev/null
+for x in "x/pr-identity run -- claude" "claude x/pr-identity run y"; do PRE="$x" live "$S" a-old; sleep 0.3
+  ref "the helper's words elsewhere: $x" 4 "runs already" a-old; kill "$PID"; wait "$PID" 2>/dev/null; done
 # Not now.
 grounds() { # OPTION…: the refusals that --check gives too
   touch -t 203001010000 "$D/prompt.md"; ref "a newer start for the item $*" 1 "newer start replaced a-3: a-4" a-3 "$@"; touch -t 200001010000 "$D/prompt.md"
@@ -175,6 +181,7 @@ grounds() { # OPTION…: the refusals that --check gives too
   echo "stop=spec" >> "$A/start"; ref "a key twice $*" 1 "stop is there twice" a-3 "$@"; sed -i.b '$d' "$A/start"; echo "x" >> "$A/start"; ref "a line of its own $*" 1 "a line that a start doesn't write" a-3 "$@"; sed -i.b '$d' "$A/start"
   sed -i.b '/^tracker=/d' "$A/start"; ref "a key is missing $*" 1 "a value is missing" a-3 "$@"; echo "tracker=" >> "$A/start"; rm "$A/start.b"
   mkdir "${A%/prompts/*}/real"; ln -s "${A%/prompts/*}/real" "${A%/prompts/*}/link"; rec "checkout=${A%/prompts/*}/link" "checkout="; ref "a folder that leads elsewhere now $*" 1 "leads to another folder now" a-3 "$@"; rec "checkout=" "checkout=${A%/prompts/*}/link"; rm -r "${A%/prompts/*}/link" "${A%/prompts/*}/real"
+  rec "dir=ws" "dir=$tmp/ws"; (cd "$tmp" && ref "a relative start folder $*" 1 "no absolute path" a-3 "$@"; echo "$pass $fail" > "$A/../../n"); read -r pass fail < "$A/../../n"; rm "$A/../../n"; rec "dir=$tmp/ws" "dir=ws"
   rec "window=a-9" "window=a-3"; ref "a record of another window $*" 1 "names another window" a-3 "$@"; rec "window=a-3" "window=a-9"
   rec "orchestrator=--x" "orchestrator=o"; ref "a value that starts with -- $*" 1 "starts with --" a-3 "$@"; rec "orchestrator=o" "orchestrator=--x"
   rec "checkout=/no"$'\033'"x" "checkout="; ref "a control character $*" 1 "control character" a-3 "$@"; rec "checkout=" "checkout=/no"$'\033'"x"
@@ -210,11 +217,29 @@ P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --s
 rm "$D/session"; : > "$D/opened"; is "a newer start that was killed" 1 "$(P --resume a-3 >/dev/null; echo $?)"; rm -r "$D"
 o=$(FAKE_GONE=1 P --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start whose window closed" 6 $?; no "it doesn't count" ls "$st"/prompts/a-7.*/opened 2>/dev/null
 o=$(NO_WINDOW=1 P --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start without a window" 1 $?; no "it doesn't count either" ls "$st"/prompts/a-8.*/opened 2>/dev/null
-o=$(NO_LIST=1 P --role author --window a-9 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start while tmux doesn't answer" 6 $?; ok "it still counts" ls "$st"/prompts/a-9.*/opened >/dev/null; rm -r "$st"/prompts/a-9.*
+o=$(NO_LIST=1 P --role author --window a-9 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start while tmux doesn't answer" 6 $?; ok "tmux didn't answer: it still counts" [ -f "$(ls -d "$st"/prompts/a-9.*)/opened" ]; rm -r "$st"/prompts/a-9.*
+# A newer start that gets done while the call looks what runs.
+au a-10 6; touch -t 203001010000 "$D/prompt.md"; mv "$D/session" "$D/later"; : > "$D/opened"
+o=$(FINISH="$D" P --resume a-3); is "a newer start gets done meanwhile" 1 $?; ok "a newer start gets done meanwhile: says which" grep -q "replaced a-3: a-10" <<< "$o"
+ok "it did get done meanwhile" [ -f "$D/session" ]
+# What a message prints of a folder that a session made or linked holds no control character.
+e=$'\033'; mv "$D" "$st/prompts/a-1${e}0.zzzzzz"; D="$st/prompts/a-1${e}0.zzzzzz"; : > "$D/opened"; rm "$D/session"
+o=$(P --resume a-3); is "a newer start with a control character in its name" 1 $?; ok "it is replaced in the message" grep -qF "replaced a-3: a-1?0" <<< "$o"; rm -r "$D"
+mkdir "$tmp/e${e}x"; ln -s "$tmp/e${e}x" "$tmp/el"; rec "checkout=$tmp/el" "checkout="; o=$(P --resume a-3); is "a folder that leads to a name with a control character" 1 $?
+no "it isn't printed" grep -qF "$e" <<< "$o"; rec "checkout=" "checkout=$tmp/el"; rm "$tmp/el"; rmdir "$tmp/e${e}x"
+# A relative state folder: the window opens in /, so the launcher and the message are named by their full paths.
+for x in "--role author --window r-1 --dir ws --orchestrator o --item ${I}51 --stop spec" "--resume r-1"; do
+  : > "$LOG"; rm -f "$ARGS"; o=$(cd "$tmp" && "$BASH" "$ps" --state-dir relstate $x 2>&1); is "a relative state folder: ${x%% *} ($o)" 0 $?
+  L=$(sed -n 's/.* bash \(.*launcher\.sh\)$/\1/p' "$LOG"); (cd / && bash "$L" </dev/null >/dev/null 2>&1); ok "a relative state folder: ${x%% *}: it starts from /, with its message" grep -q 'pr-session opened it again\|item: ' "$ARGS"
+done
+# A start folder whose name looks like an option of cd.
+mkdir "$tmp/-P"; : > "$LOG"; o=$(cd "$tmp" && P --role author --window o-1 --dir -P --orchestrator o --item "${I}52" --stop spec); is "a start folder named -P ($o)" 0 $?
+is "it is the one that is used" "dir=$tmp/-P" "$(grep '^dir=' "$st"/prompts/o-1.*/start)"
 # A start folder that is a link: it has to lead where it led at the start.
 mkdir "$tmp/r1" "$tmp/r2"; ln -s "$tmp/r1" "$tmp/rl"; o=$(P --role author --window a-l --dir "$tmp/rl" --orchestrator o --item "${I}41" --stop spec)
 is "a start folder that is a link" 0 "$(P --resume a-l >/dev/null; echo $?)"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; for x in "" --check; do ref "it leads elsewhere now $x" 1 "leads to another folder now" a-l $x; done
-D=$(ls -d "$st"/prompts/a-l.*); touch "$D/done"; ref "it leads elsewhere now, and its DONE passed" 1 "leads to another folder now" a-l; rm "$D/done"
+D=$(ls -d "$st"/prompts/a-l.*); rm -f "$ARGS"; o=$(bash "$D/launcher.sh" 2>&1 </dev/null); is "it leads elsewhere when the launcher runs" 1 $?; ok "the launcher says why" grep -q "no longer the one that was checked" <<< "$o"; no "nothing starts there" [ -e "$ARGS" ]
+touch "$D/done"; ref "it leads elsewhere now, and its DONE passed" 1 "leads to another folder now" a-l; rm "$D/done"
 # Folders and files that aren't the session's own are passed over.
 mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
 mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"
@@ -242,7 +267,7 @@ done
 # A killed call: its file is taken over.
 mv "$A/session" "$A/session.resuming.999999"; is "after a killed call" 0 "$(P --resume a-3 >/dev/null; echo $?)"; ok "after a killed call: the file is back" [ -f "$A/session" ]
 mv "$A/session" "$A/session.resuming.999999"; live "$S3" a-3 --settings '{}'; sleep 0.3
-o=$(P --resume a-3); is "killed after it opened the window" 4 $?; ok "and the ID is still recorded" ls "$A"/session* >/dev/null
+o=$(P --resume a-3); is "killed after it opened the window" 4 $?; ok "and the ID is still recorded" [ -n "$(ls "$A"/session* 2>/dev/null)" ]
 kill "$PID"; wait "$PID" 2>/dev/null
 o=$(NO_WINDOW=1 P --resume a-3); is "no window" 1 $?; is "no window: a later call works" 0 "$(P --resume a-3 >/dev/null; echo $?)"
 
@@ -269,7 +294,7 @@ if [ "$(id -u)" != 0 ]; then chmod 500 "$A"; o=$(P --resume a-3); is "its folder
 # --- The list.
 rm -rf "$st"; is "nothing recorded" "" "$(P --list)"
 au l-1 1; S1=$S D1=$D; au l-2 2; S2=$S; au l-3 3; S3=$S; au l-4 4; S4=$S; start intake l-in; S5=$S
-live "$S1" l-1 --settings '{}'; P1=$PID; live "$S2" l-2; P2=$PID; live "$S3" l-3 --settings '{}'; P3=$PID; live $U l-4 --settings '{}'; PRE="pr-identity run -- claude" live "$S4" l-4 --settings '{}'
+live "$S1" l-1 --settings '{}'; P1=$PID; live "$S2" l-2; P2=$PID; live "$S3" l-3 --settings '{}'; P3=$PID; live $U l-4 --settings '{}'; helper "$S4" l-4 --settings '{}'
 echo "[{\"sessionId\":\"$S1\",\"pid\":$P1,\"name\":\"l-1\",\"status\":\"busy\"},{\"sessionId\":\"$S2\",\"pid\":$P2,\"name\":\"l-2\",\"status\":\"idle now\"},{\"sessionId\":\"$U\",\"pid\":$P3,\"name\":\"other\",\"status\":\"idle\"},{\"sessionId\":\"$S5\",\"pid\":null}]" > "$AGENTS"
 sleep 0.3; o=$(FAKE_PANES="%1 $P1"$'\n'"%2 $$" "$BASH" "$ps" --state-dir "$st" --list 2>"$tmp/err"); is "list: exit" 0 $?
 is "list" "$(printf '%s\n' "window=l-1 role=author session=$S1 pid=$P1 pane=%1 status=busy settings=yes item=${I}1" "window=l-2 role=author session=$S2 pid=$P2 pane=%2 status=idlenow settings=no item=${I}2" "window=l-3 role=author session=$S3 pid=$P3 pane=%2 status=idle settings=yes item=${I}3")" "$o"

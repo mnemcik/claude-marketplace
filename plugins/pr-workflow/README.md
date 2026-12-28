@@ -98,6 +98,8 @@ Opens window `NAME` in the current tmux session running `claude --agent pr-workf
   - 7: its `DONE` passed, or its start folder, checkout or an added folder is gone.
 
   Only after 3, 6 and 7 is it certain that it doesn't run, so only then may another session take over its work.
+
+  A newer start counts from the moment its window opens, also when it was ended right then. Its folder in `<state>/prompts/` then has the file `opened` and no `session`. When that session doesn't run and you want the older one back, delete that file.
 - **`--check`** with `--resume` only checks whether a resume would work once the session has ended, and changes nothing. It doesn't look whether the session runs, so its 3 and 7 say nothing about that.
 - **For restore tools** (a script that reopens your tmux windows): call `pr-session --resume <ID> --tmux-session <name>` for every session, with the `CLAUDE_CONFIG_DIR` it was started with. Exit 0 or 5: done. 4: it runs already. 3: not one of the run's, or too old, so resume it plainly. Anything else: leave it closed and show the message. A call takes up to 20 seconds (`PR_SESSION_WAIT`); calls for different sessions can run side by side.
 

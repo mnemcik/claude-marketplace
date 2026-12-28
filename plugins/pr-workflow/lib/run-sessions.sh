@@ -48,13 +48,14 @@ rs_look() {
       | "\(.sessionId | ascii_downcase) \(.pid) \(.status // "unknown" | tostring | gsub("[^A-Za-z0-9_-]"; "") | if . == "" then "unknown" else . end) \(.name // "" | tostring | gsub("[[:cntrl:]]"; " "))"' 2>/dev/null) \
     || { RS_ERROR="Claude Code doesn't say which sessions run (claude agents --json)"; return 1; }
   RS_PS=$(ps -U "$(id -u)" -ww -o pid=,ppid=,args= 2>/dev/null) && [ -n "$RS_PS" ] || { RS_ERROR="ps doesn't list the processes"; return 1; }
-  # `pr-identity run` has the session's words too: as the helper beside it, or before it turns into the session.
+  # `pr-identity run` has the session's words too: as the helper beside it, or before it turns into the session. It is
+  # known by its place, `bash <path>/pr-identity run` before any option, never by words that stand elsewhere.
   # An option can stand in any order, and the settings and the first message are free text that can hold such words too.
   # So every ID that follows an ID option anywhere counts: a wrong hit refuses a resume, a missed one opens a second session.
   RS_ARGS=$(printf '%s\n' "$RS_PS" | awk '
     $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ {next}
     { t = $0 " "; if (t !~ / --agent[ =]pr-workflow:pr-/) next
-      match(t, / (--agent|--session-id|--resume|-r|--settings|--name)[ =]/); if (index(substr(t, 1, RSTART), "pr-identity run ")) next
+      i = index(t, "/pr-identity run "); if (i && i < index(t, " -") && $3 ~ /(^|\/)bash$/) next
       o = t; e = index(o, " -- "); if (e) o = substr(o, 1, e)
       name = "-"; if (match(o, / --name[ =][^ ]+/)) name = substr(o, RSTART + 8, RLENGTH - 8)
       split("", had)
@@ -102,20 +103,22 @@ rs_pane() {
 }
 # rs_newer PROMPTS FOLDER PROFILE ROLE ITEM: true when a later start replaced the one in FOLDER: for an author one for the
 # same item, for the other roles one of that role. By the time of prompt.md, which a resume leaves alone. A start counts
-# from the moment it opens its window (`opened`), also when it was killed before it wrote its ID.
+# from the moment it opens its window (`opened`), also when it was killed before it wrote its ID. A start writes its ID
+# before it removes `opened`, so `opened` is looked for first and the IDs are read again after it: none falls in between.
 rs_newer() {
-  local i d
-  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
-    [ "${RS_PROFILE[$i]}" = "$3" ] && rs_later "${RS_DIR[$i]}" "$2" "$4" "$5" && return 0
-  done
+  local i d RS_DIR RS_ID RS_PROFILE RS_FILE
   for d in "$1"/*.??????; do
     [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rs_mine "$d/opened" && rs_mine "$d/prompt.md" && rs_mine "$d/start" || continue
     [ "$(sed -n 's/^profile=//p' "$d/start" | head -1)" = "$3" ] && rs_later "$d" "$2" "$4" "$5" && return 0
+  done
+  rs_records "$1"
+  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
+    [ "${RS_PROFILE[$i]}" = "$3" ] && rs_later "${RS_DIR[$i]}" "$2" "$4" "$5" && return 0
   done
   return 1
 }
 rs_later() { # NEW OLD ROLE ITEM
   [ "$1" != "$2" ] && [ "$1/prompt.md" -nt "$2/prompt.md" ] && [ "$(start_field "$1/prompt.md" role)" = "$3" ] || return 1
   [ "$3" != author ] || [ "$(start_field "$1/prompt.md" item)" = "$4" ] || return 1
-  RS_BY=$(rs_window "$1")
+  RS_BY=$(rs_window "$1"); RS_BY=${RS_BY//[!A-Za-z0-9._-]/?} # printed: a session can make such a folder
 }

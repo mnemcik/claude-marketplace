@@ -471,7 +471,7 @@ cold-start steps 2–6
 Only comments by the owner's account (`gh api user`) count here, with an author identity only once `pr-owner-post trusted` passes on them
 and a window name only when it matches `[A-Za-z0-9._-]+`
 author resumed: window; stop point reached;
-its "item started", "author resumed" and hand-over comments
+its "item started", "author resumed" and hand-over comments (which ones count: section 3, step 5)
 that comment is older than this tmux server** (`tmux display -p '#{start_time}'`)
 Run `pr-session --resume <window> --orchestrator <this session's name>` without asking, and tell the owner which ones
 **It refuses:** exit 3, 6 or 7: "Fallback continuation".
