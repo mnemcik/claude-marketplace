@@ -136,6 +136,16 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## independent-review
 
+### 0.7.0 — 2026-12-28 — (breaking) the container script takes options, and cleans up a run
+
+For sessions that run in Claude Code's sandbox, where this script is the only command that may run outside it. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456))
+
+- **Added:** `container-test.sh` takes the name prefix, the scratch folder, the cache key and the time limit as options (`--name-prefix`, `--scratch`, `--cache-key`, `--timeout`). A sandbox's exclusion list doesn't match a call with variables in front. The variables still work.
+- **Added:** `container-test.sh --clean-up ir-ct-<runid>-` removes the containers of one review run. It takes only a complete run prefix. The skill no longer calls Podman or Docker itself.
+- **Breaking:** the script refuses a folder without a `.git` at its top, because it copies all of the folder it is given, any argument or option value that starts with a dash, a path with a control character, and a time limit that isn't a number of at most 5 digits: such a value switched the limit off.
+- **Security:** the script stops when the copy of the checkout holds a `.git` of its own, which can happen on a disk that ignores letter case (macOS): git on the host would read that folder's settings. The checkout is also entered once, checked and copied from inside, so another folder can't take its place in between. Empty and relative folders in `PATH` are left out, so a tool is never looked up in the checkout.
+- **Changed:** the skill and the reviewers call the script by its full path, as the only command of a call.
+
 ### 0.6.0 — 2026-12-27 — (breaking) one rule for the local files a review opens
 
 - **Changed (breaking):** a review opens only local files inside the target's own repository or workspace, for code and for files, and what you name in your own words: a file, a folder or a repo (never the home folder or one above it). Before, the rule covered rule files only. The skill tells you which paths it leaves out before the review starts. If a main claim rests on one, the result says so at the top, and naming the path later starts a round that checks it.
