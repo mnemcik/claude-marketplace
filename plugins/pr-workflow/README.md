@@ -247,7 +247,7 @@ The setting is the absolute path of your **sandbox file**, for example `~/.confi
 | Key | Adds |
 |---|---|
 | `hosts` | hosts that commands may reach, besides `github.com`, `api.github.com` and the hosts GitHub serves CI logs from |
-| `write` | folders that commands may write, besides the session's working folders and Claude Code's own temporary folder. Not one that is on your `PATH`, or holds or lies in one that is (refused), and not one that holds a shell's start-up file such as `~/.zshrc` (not checked): both decide what runs outside the sandbox |
+| `write` | folders that commands may write, besides the session's working folders and Claude Code's own temporary folder. Not one that is on your `PATH`, or holds or lies in one that is, or that a tool there is linked to (refused), and not one that holds a shell's start-up file such as `~/.zshrc` (not checked): both decide what runs outside the sandbox. What such a tool itself loads, such as a script's libraries, isn't followed |
 | `local_ports` | `true` lets tests start a local web server. On a Mac it also lets every command connect to all services that listen on this machine: leave it off while one runs there that asks for no sign-in |
 | `protect` | more places that nobody in the session may read |
 
@@ -259,6 +259,7 @@ Any other key refuses the start. The file must be yours, no link, and writable b
 - the sandbox isn't available (Claude Code itself then ends), or the identity isn't configured;
 - `pr-session` can't read a key file: nobody could then tell whether it is protected;
 - your user settings or the start folder's (`.claude/settings.json`, `.claude/settings.local.json`, also those of its repository and, for a worktree, of the main checkout) hold a `sandbox` block, an allow rule for `Edit` or `WebFetch`, or `additionalDirectories`. Claude Code adds up the lists of all settings files, so these would widen an author's sandbox. "Don't ask again" on an edit or a web prompt can add one;
+- `PATH` holds an entry that is empty, relative or can't be followed or listed, or one that meets a folder the session may write: a `write` entry, the start folder, the checkout or an added folder (a checkout whose `node_modules/.bin` is on `PATH`, for example). Tools there that are links count by where they lead;
 - the `independent-review` plugin is missing, off, listed twice or older than 0.7.0. Its container script is the only command that runs outside the sandbox, by the exact path of the installed version. After an update of that plugin, authors that already run keep the old path.
 
 **The author checks the result.** `pr-identity whoami`, which it runs at its start and after a compaction, tries to open each protected place, to get at the saved sign-ins, to reach the SSH agent and to write into the plugin's state folder. If one attempt works, it fails and names it, and the author stops. `whoami` prints how many places it tried.

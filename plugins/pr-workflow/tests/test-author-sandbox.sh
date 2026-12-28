@@ -33,7 +33,9 @@ printf '#!/bin/bash\ngrep -Fxq -- "$SSH_AUTH_SOCK" "$STUB/agents" 2>/dev/null &&
 printf '#!/bin/bash\n[ -e "$STUB/keychain" ]\n' > "$tmp/bin/security"
 printf '#!/bin/bash\n[ -e "$STUB/helper" ] && printf "username=x\\npassword=s3cret\\n"\n' > "$tmp/bin/git-credential-osxkeychain"
 printf '#!/bin/bash\ncase "$*" in *"auth token"*) [ -e "$STUB/ghtoken" ] && echo s3cret ;; *) echo "no GitHub here" >&2; exit 1 ;; esac\n' > "$tmp/bin/gh"
-chmod +x "$tmp"/bin/*; export PATH="$tmp/bin:$PATH"
+# A PATH of the system's folders only, because a start follows every linked tool on it. What isn't there gets a wrapper.
+for t in jq git realpath perl openssl; do x=$(command -v "$t") || continue; [ -n "$(PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$t")" ] || printf '#!/bin/bash\nexec "%s" "$@"\n' "$x" > "$tmp/bin/$t"; done
+chmod +x "$tmp"/bin/*; export PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 sbf="$tmp/xdg/pr-workflow/sandbox.json"
 S=$(jq -nc --arg t "$tmp" '{author_repos:"o/r", intake_repos:"o/r", gate_app_client_id:"Iv1.g", gate_app_key_file:($t + "/keys/gate.pem"), author_login:"au-app[bot]", author_app_client_id:"Iv1.au", author_app_key_file:($t + "/keys/au.pem"),
@@ -169,7 +171,15 @@ part_paths() {
   mkdir -p "$tmp/tl/bin" "$tmp/tl/other" "$tmp/tl2"; ln -s "$tmp/tl/bin" "$tmp/tl2/link"
   onpath() { local PATH=$PATH; PATH="$1"; refuses "$2" "$3"; }
   for x in "$tmp/tl/bin" "$tmp/tl" "$tmp/tl/bin/sub"; do jq -nc --arg w "$x" '{write: [$w]}' > "$sbf"; onpath "$PATH:$tmp/tl/bin" "write $x with a folder on PATH" "meets $tmp/tl/bin, which is on PATH"; done
-  jq -nc --arg w "$tmp/tl2" '{write: [$w]}' > "$sbf"; onpath "$tmp/tl2/link:$PATH" "a link on the way to one" "which is on the way to a folder on PATH, through a link"
+  jq -nc --arg w "$tmp/tl2" '{write: [$w]}' > "$sbf"; onpath "$tmp/tl2/link:$PATH" "a link on the way to one" "where a tool on PATH is, or a link on the way to it"
+  # A tool on PATH that is a link: straight into a folder to write in, through one, and to a file that isn't there yet.
+  mkdir -p "$tmp/tl3" "$tmp/co/b" "$tmp/tl4"; : > "$tmp/co/b/tool"; : > "$tmp/tl4/tool"
+  for x in "$tmp/co/b/tool" "$tmp/co/hop" "$tmp/co/none"; do
+    ln -s "$tmp/tl4/tool" "$tmp/co/hop"; ln -s "$x" "$tmp/tl3/t"; jq -nc --arg w "$tmp/co" '{write: [$w]}' > "$sbf"; onpath "$PATH:$tmp/tl3" "a tool linked to $x" "where a tool on PATH is"; rm "$tmp/tl3/t" "$tmp/co/hop"
+  done
+  ln -s "$tmp/tl3/t" "$tmp/tl3/t"; ln -s "$tmp/tl4/tool" "$tmp/tl3/u"; jq -nc --arg w "$tmp/co" '{write: [$w]}' > "$sbf"; x=$PATH; PATH="$PATH:$tmp/tl3"; s "${A[@]}"; PATH=$x; is "tools linked elsewhere, one in a circle: $out" "$rc" 2
+  ln -s "$tmp/co/b/tool" "$tmp/tl3/v"$'\n'"w"; ln -s "$tmp/co/b/a"$'\n'"b" "$tmp/tl3/x"; rm "$STUB/check"; onpath "$PATH:$tmp/tl3" "links with a line break" "where a tool on PATH is"; rm -r "${tmp:?}/co/b" "${tmp:?}/tl3"
+  mkdir "$tmp/tl5"; ln -s "$tmp/tl5/o" "$tmp/tl5/o"; onpath "$PATH:$tmp/tl5/o" "an entry in a circle" "an entry of PATH: "
   jq -nc --arg w "$tmp/later" '{write: [$w]}' > "$sbf"; onpath "$PATH:$tmp/later/bin" "one that isn't there yet" "which is on PATH"
   for x in "$PATH:" ":$PATH" "$PATH::/usr/bin" "bin:$PATH" "$PATH:."; do onpath "$x" "PATH with an entry that isn't absolute" "PATH holds an entry"; done
   jq -nc --arg w "$tmp/tl/other" '{write: [$w]}' > "$sbf"; x=$PATH; PATH="$PATH:$tmp/tl/bin:$tmp/tl/bin"; s "${A[@]}"; PATH=$x; is "a folder next to one: $out" "$rc" 2; reset

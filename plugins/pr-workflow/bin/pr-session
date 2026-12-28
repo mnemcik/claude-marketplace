@@ -450,7 +450,7 @@ fi
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p home rests hops tops checked tools ways seen=:
+  local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -475,13 +475,28 @@ sandbox_check() {
     real "$p"; sb_plain "$SB_REAL" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $SB_REAL"; SB_KEEP+=("$SB_REAL")
   done
   # The folders of PATH: what runs outside the sandbox (the container script, hooks, this machine's own shell) looks up
-  # its tools there. `ways` are the folders that hold a link on the way to them. One that isn't absolute means the current folder.
+  # its tools there. A tool there can be a link to one
+  # elsewhere, so `ways` are the folders that these links lead to or pass, and those with a link on the way to PATH's own.
+  # A link that leads nowhere counts too: what it names could be made. One that can't be followed can't be run either. One that isn't absolute means the current folder.
   tools=() ways=() w="$PATH:"
+  way() { local h; for h; do case "$met" in *":$h:"*) ;; *) met="$met$h:"; ways+=("$h") ;; esac; done; }
   while [ -n "$w" ]; do
     p=${w%%:*} w=${w#*:}
     case "$p" in /*) ;; *) no "PATH holds an entry that is empty or isn't an absolute path ('$p'), so tools would be looked up in the folder a session works in" ;; esac
     case "$seen" in *":$p:"*) continue ;; esac
-    seen="$seen$p:"; real "$p"; tools+=("$SB_REAL"); ways+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
+    seen="$seen$p:"; sb_real "$p" || no "an entry of PATH: $SB_STOP"; tools+=("$SB_REAL"); way ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}
+    [ -d "$p" ] || continue
+    [ -r "$p" ] || no "the folder $p on PATH can't be listed, so nobody can tell where the tools in it are"
+    links=() texts=() i=0
+    while IFS= read -r -d '' l; do links+=("$l"); done < <(find "$p/" -maxdepth 1 -type l -print0 2>/dev/null)
+    [ ${#links[@]} -gt 0 ] || continue
+    way "$SB_REAL"
+    # There can be hundreds, so all are read at once. When that doesn't give one line for each, each is walked from itself.
+    while IFS= read -r l; do texts+=("$l"); done < <(readlink "${links[@]}" 2>/dev/null)
+    for l in "${links[@]}"; do
+      if [ ${#texts[@]} = ${#links[@]} ]; then case "${texts[$i]}" in /*) l=${texts[$i]} ;; *) l="$p/${texts[$i]}" ;; esac; fi
+      i=$((i + 1)); sb_walk "$l"; way ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}; case "$SB_END" in /*/*) way "${SB_END%/*}" ;; esac
+    done
   done
   # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them. Its real path goes into
   # `checked`, and only that one is used from here on.
@@ -494,7 +509,7 @@ sandbox_check() {
     for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
     for p in ${hops[@]+"${hops[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which commands must not change: a link in it leads to a protected place"; done
     for p in "${tools[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which is on PATH: what runs outside the sandbox looks up its tools there"; done
-    for p in ${ways[@]+"${ways[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which is on the way to a folder on PATH, through a link: what runs outside the sandbox looks up its tools there"; done
+    for p in ${ways[@]+"${ways[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, where a tool on PATH is, or a link on the way to it: what runs outside the sandbox looks up its tools there"; done
     ! sb_swapped || no "$2 $1 is reached through the link $SB_LINK, and a command in the sandbox could have put it there. If you didn't make that link, remove it and put the folder back; if you did, write the real path instead: $w"
     checked+=("$w")
   }
