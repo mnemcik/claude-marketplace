@@ -30,6 +30,8 @@ On macOS, with throwaway sessions, an empty config folder and a local stand-in f
   has to be ours.
 - `claude agents --json` lists running sessions by ID, name and process. It does **not** list one that waits at a dialog during
   its start, such as the trust prompt.
+- The command line of a running session keeps its `--agent` and its `--session-id` or `--resume <id>`, also under the author
+  identity (seen on all eight role sessions of a running batch).
 - With an ID that has no conversation, Claude Code ends at once.
 - The trust prompt now reads "Trust this folder?". `pr-session` and `pr-status` look for older texts and miss it (R6).
 
@@ -38,11 +40,9 @@ On macOS, with throwaway sessions, an empty config folder and a local stand-in f
 1. Every start in full mode writes the file `start` into its start folder before the window opens: one `key=value` line for each
    argument, with the folders as resolved (`dir` as an absolute path), plus the caller's `HOME`, `CLAUDE_CONFIG_DIR` and
    `XDG_CONFIG_HOME` (empty when unset). No value can hold a line break; the start refuses those already.
-2. The `session` file gets two more lines, `pid` and `began`: the process of the new window's pane, and when that process
-   started, as `ps` prints it. The two together name one process, also after a restart has given its number to another. When they
-   can't be read, the lines stay empty.
-3. The launcher sets `HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `PR_WORKFLOW_PROFILE` for every role, as it does for
-   authors today. Otherwise tmux's own environment could give an intake or an orchestrator another config folder than the
+2. The `session` file stays as in step 1.
+3. The launcher sets or unsets `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME` for every role, as it does for authors
+   today. Otherwise tmux's own environment could give an intake or an orchestrator another config folder than the
    recorded one. The command that manual mode prints stays as it is.
 4. The `DONE` gate writes the file `done` into the session's start folder when a `Stop` ends with `DONE <its own window name>`
    and the checklist passes. For an intake, which has no checklist, the line alone is enough. The gate blocks and allows as
@@ -52,76 +52,92 @@ On macOS, with throwaway sessions, an empty config folder and a local stand-in f
 
 One line for each running session of the run, and nothing else on standard output:
 
-`window=<name> role=<role> session=<id> pid=<n> pane=<%n or -> status=<status> settings=<yes|no> item=<URL or ->`
+`window=<name> role=<role> session=<id> pid=<n or -> pane=<%n or -> status=<status> settings=<yes|no> item=<URL or ->`
 
-- A session runs when `claude agents --json` lists its ID, or its recorded process (R1.2) is still that process. For the second
-  kind the status is `starting`.
-- `pane` is the pane of the current tmux server whose process is the session's or an ancestor of it, else `-`.
-- `settings=yes` when the process's command line names its role agent and has `--settings`.
+- **A session runs** when `claude agents --json` lists its ID with a process, or when a process of the user has a role agent
+  (`--agent pr-workflow:pr-…`) and its ID (`--session-id` or `--resume`) in its command line. The helper that `pr-identity run`
+  leaves beside a session has the same words and doesn't count.
+- `status` is what `claude agents` says of that process; `starting` when it doesn't list it (a dialog during the start); and
+  `resuming`, without a process, while a call of `--resume` works on the session.
+- `pane` is the pane of the tmux server at hand whose process is the session's or an ancestor of it, else `-`.
+- `settings=yes` when the process's command line has the role agent and `--settings`.
 - It covers the caller's Claude Code config folder. Sessions recorded with another one are counted on standard error, with that
   folder's path.
-- When Claude Code can't be asked, or its answer isn't readable, it exits 1 and lists nothing: that is never "not running".
+- When Claude Code can't be asked, its answer isn't readable, or `ps` fails, it exits 1 and lists nothing: that is never "not running".
 - Sessions started by hand, and those of another profile, are never shown.
 
 ## R3: `pr-session --resume ID|NAME`
 
 `[--orchestrator NAME] [--full-start] [--profile NAME] [--plugin-id ID] [--state-dir DIR] [--tmux-session NAME [--tmux-socket PATH]] [--check]`.
-Any other option is refused. A name means its newest start.
+Any other option is refused. A name means its newest start, by the time of `prompt.md`, which a resume doesn't change. The
+recorded profile is used; another one, given with `--profile` or inherited by the caller, refuses (exit 1). A given `--plugin-id` wins over the recorded one.
 
 1. **It goes through the code of a new start.** The recorded values take the place of the arguments, and every check of a start
    runs on them: folders, URLs, branch, profile, author identity and author sandbox. Settings, identity and sandbox are built
    anew from today's configuration. Nothing recorded is executed.
-2. **The command** is that of a start, with `--resume <id>` in place of `--session-id <id>`. Its message is written to `resume.md`
-   in the same start folder; `prompt.md` stays as it is, so `pr-status` reads the same facts as before.
+2. **The command** is that of a start, with `--resume <id>` in place of `--session-id <id>`. The message goes into `resume.md` in the
+   same start folder, and `launcher.sh` is written anew; `prompt.md` stays as it is, so `pr-status` reads the same facts as before.
 3. **The message** says that the session was cut off and runs again, and what comes first: for an author or an intake its rule
    for "after a compaction", for an orchestrator its cold start from step 2. An author or intake also gets an `orchestrator:`
    line, with `--orchestrator` or else the recorded name. No preamble: the conversation has it.
 4. **An author gets a new pane watch,** as at a start. An orchestrator gets no watch on the caller's pane: the caller isn't its
    predecessor.
-5. **It refuses, says why and opens nothing** (exit 1) when
-   - the session runs (as in R2), or that can't be told;
-   - a running session has its name, or a window of that name exists in the tmux session;
-   - its `DONE` passed (`done`, R1.4);
-   - a newer start exists: for an author one for the same item, for an intake or orchestrator one of that role. Only starts of
-     the same profile that opened a window count;
-   - two start folders hold its ID, or a check of a start fails, a folder that is gone for example;
-   - the recorded `HOME`, `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME` differ from the caller's. The message names the variable and
-     its recorded value. They are compared and never taken over, because a session can write the state folder;
-   - the start was a full one and `--full-start` isn't given, or the other way round. So the orchestrator's check of who allowed
-     the full start (its section 8) also comes before a resume.
-6. **Exit 3** when there is nothing to resume from: no start folder has the ID or name, or it was started by an older version and
-   has no `start` file. Nothing changed, and a restore tool can fall back to a plain resume. The other exit codes are those of a
-   start; for 6 the message also names the missing conversation as a possible reason.
+5. **It refuses, says why and opens nothing.** The exit code tells what can be done:
+
+   | Exit | Grounds |
+   |---|---|
+   | 3, **no record** | no start folder has the ID or name, or it was started by an older version and has no `start` file |
+   | 4, **runs** | the session runs (R2), is being resumed by another call, or that can't be told |
+   | 7, **over** | its `DONE` passed (`done`, R1.4), or its start folder's `dir`, checkout or an added folder is gone |
+   | 1, **anything else** | see below |
+
+   Exit 1 is: a running session has its name, or the tmux session has a window of that name; a newer start exists (for an author
+   one for the same item, for an intake or orchestrator one of that role; only starts of the same profile that opened a window
+   count); two start folders hold its ID; another check of a start fails; the recorded `HOME`, `CLAUDE_CONFIG_DIR` or
+   `XDG_CONFIG_HOME` differ from the caller's (the message names the variable and the recorded value; they are compared and never
+   taken over, because a session can write the state folder); or the start was a full one and `--full-start` isn't given, or the
+   other way round, so that the orchestrator's check of who allowed the full start (its section 8) also comes before a resume.
+6. **When it opened the window,** the exit codes are those of a start: 0, 5 at a trust prompt, 6 when the window closed at once. For
+   6 the message also names a missing conversation as a possible reason.
 7. **One at a time.** Before its running check, the call renames `session` to `session.resuming.<its process number>`. A rename
-   works for one caller only; the other finds no `session` and refuses. A call that fails renames it back, and a call that opened
-   the window writes `session` anew, as a start does. If a call was killed in between, the next one takes the file over once that
-   process is gone. While the file is away the gate makes no watch, as during a start.
+   works for one caller only. A call that fails renames it back, and one that opened the window writes `session` anew, as a start
+   does. Every search for an ID or a name reads both files, so a session that is being resumed is never "no record". If the call
+   was killed, no process with that number is a `pr-session` any more, and the next call renames the file to its own; a window that
+   the killed call had opened is found by the running check. While the file is away the gate makes no watch, as during a start.
 8. **`--check`** runs all checks except those that the running session itself fails (it runs, its name, its window), and changes
    nothing. Exit 0: a resume would go through once the session has ended.
 9. **Outside tmux** it refuses unless `--tmux-session` names the session to open the window in (`--tmux-socket`: the server's
-   socket, else the default server's). Both also work inside tmux.
+   socket, else the default server's). Both also work inside tmux. The call sets `TMUX` to that server for everything it
+   starts, so the new window's watch runs there too.
 
 ## R4: the orchestrator's rules (`skills/pr-orchestrator`)
 
-- **Section 3, cold start, a new step before the intake's:** run `pr-session --list`.
+- **Section 3, cold start.** Step 3 begins with `pr-session --list`; when that fails, the owner is told and nothing is resumed or
+  replaced.
   - **This session** is listed with `settings=no`: start a successor first (section 10).
-  - **Authors:** the tracker says which should run: the entries that aren't ticked, each with the window of its newest "item
-    started" comment. One that isn't listed, and was started before this tmux server (`tmux display -p '#{start_time}'`), was cut
-    off by a restart: `pr-session --resume <window> --orchestrator <this session>`, without asking, and tell the owner which ones.
-    Where that refuses or exits 3, the fallback continuation of section 8 applies.
-  - **Running with `settings=no`:** one question to the owner, for all of them together. On his yes, for each: `--resume <window>
-    --check`; only when it passes, close its window and resume it. An intake is closed and a fresh one started.
-  - **The intake:** listed with `settings=yes`, it goes on. Cut off, a fresh one starts: its state is on GitHub.
-  - `--list` fails: tell the owner, and resume nothing.
+  - **The intake** is listed with `settings=yes`: it goes on. It isn't listed, but `pr-session --resume intake --check` exits 0: it was
+    cut off, and a fresh one starts without the question whether one runs elsewhere, because its state is on GitHub. Otherwise as
+    today.
+- **Section 3, a new step between "State" and "Start": cut-off authors.** The tracker says which authors should run: the entries that
+  aren't ticked and have no later "author ended early", each with the window of its newest "item started" or "author resumed"
+  comment.
+  - **Not listed, and that comment is older than this tmux server** (`tmux display -p '#{start_time}'`): a restart cut it off.
+    `pr-session --resume <window> --orchestrator <this session>`, without asking; post "author resumed: <window>" on the tracker,
+    and tell the owner which ones. A window that is gone but whose comment is newer than the server is handled as today.
+  - **What a refusal means:** exit 3, 6 or 7: the fallback continuation of section 8. Exit 4: start nothing, and list again on
+    the next wake. Exit 1: the owner gets the message, and no other author starts on that item.
+  - **Listed with `settings=no`:** one question to the owner, for all of them together. On his yes, for each: `--resume <window>
+    --check`; only when it passes, close its window, wait until `--list` no longer shows it, and resume it. If that fails, tell him;
+    its conversation is kept. An intake is closed and a fresh one started.
 - **Section 8:** the one exception to "You don't close author windows" is the step above.
 - `pr-author` and `pr-intake` stay as they are: the message (R3.3) points to a rule they have.
 
 ## R5: README
 
 - `--list`, `--resume` and `--check` with the refusals and exit codes, what is recorded, and what happens after a restart.
-- **For restore tools:** call `--resume <id> --tmux-session <name>` for every session. Exit 0 or 5: done. 3: not one of the run's,
-  resume it plainly. Anything else: leave it closed and show the message. A call takes up to 20 seconds (`PR_SESSION_WAIT`), and
-  calls for different sessions can run side by side.
+- **For restore tools:** call `--resume <id> --tmux-session <name>` for every session. Exit 0, 4 or 5: nothing to do. 3: not one of the
+  run's, or too old: resume it plainly. Anything else: leave it closed and show the message. A call takes up to 20 seconds
+  (`PR_SESSION_WAIT`), and calls for different sessions can run side by side.
 - "Ending a session": a launcher written in Node that stays running keeps an author's window open too, like a compiled one
   (a point from [the last review of step 1](https://github.com/mnemcik/claude-marketplace/pull/133#pullrequestreview-6516179276)).
 
@@ -144,12 +160,14 @@ In brackets: the criteria of the [analysis](analysis.md#acceptance-criteria).
    ID, role, name, folders, settings, profile and config folder as a new start with the same arguments gives, and an author's
    window closes after its `DONE`.
 4. WHEN the author identity or the author sandbox is configured, THEN a resumed author runs under it, and a check of either that
-   fails refuses the resume.
-5. (11) Each ground in R3.5 refuses, names itself, opens no window and leaves the start folder as it was.
+   fails refuses the resume. The identity's helper alone never makes a session "running".
+5. (11) Each ground in R3.5 refuses with its exit code, names itself, opens no window and leaves the start folder as it was.
 6. (12) `--check` passes for a session that runs without its settings, refuses on every other ground of R3.5, and changes nothing.
-   Outside tmux, `--resume` without `--tmux-session` refuses; with it, the window opens there.
+   Outside tmux, `--resume` without `--tmux-session` refuses; with it, the window opens there, and an author's
+   watch works there.
 7. (13) WHEN two calls resume one session at the same time, THEN one window opens and the other call refuses. WHEN a call failed
-   or was killed, THEN a later one works.
+   or was killed before it opened the window, THEN a later one works; WHEN it was killed after that, THEN a later one exits 4 while the
+   session runs.
 8. (14) An unknown ID or name, and a start by an older version, exit 3 and change nothing.
 9. WHEN an author's or orchestrator's `DONE` passes, or an intake ends with its `DONE`, THEN its start folder has `done`. WHEN the
    `DONE` is refused, or carries another name, THEN it hasn't.
@@ -157,7 +175,7 @@ In brackets: the criteria of the [analysis](analysis.md#acceptance-criteria).
 11. (15) By hand, with throwaway sessions on their own tmux server and real Claude Code: a server is ended in the middle of a run,
     `--list` and `--resume` bring the author back, and its window closes after `DONE`.
 12. The three points of #145 and the trust prompt's text are fixed, each with a test.
-13. The existing tests pass. Only setup lines may change, and the pull request lists them.
+13. The existing tests pass. Besides setup lines, one assertion changes: the list of files in a start folder gets `start`.
 
 ## Different from the analysis
 
@@ -166,14 +184,15 @@ In brackets: the criteria of the [analysis](analysis.md#acceptance-criteria).
   there would touch the most intricate script of the plugin for little.
 - **Another config folder is refused,** not taken from the record (R3.5). A restore tool sets `CLAUDE_CONFIG_DIR` itself.
 - **`--check` names the first ground,** like a start, not all of them.
-- **The rename in R3.7 replaces a lock that is held as long as the session lives.** After the call, R1.2 tells whether the process
-  still runs.
+- **The rename in R3.7 replaces a lock that is held as long as the session lives.** After the call, the session's command line shows
+  that it runs.
 
 ## Known limits
 
 - Only sessions started after the update can be resumed. Older ones since 0.27.0 are listed.
-- `/clear`, `/branch` and `--fork-session` give a session a new ID: it isn't listed, and can't be resumed by its old one while a
-  session of its name runs.
+- After `/clear` or `/branch` a session has a new ID. While it runs it is listed under its old one, by its command line. Cut off, a
+  resume brings back the conversation from before.
+- The gate writes `done` only in the default state folder, not in one given with `--state-dir`.
 - An orchestrator whose `DONE` passed and that the owner then kept working can't be resumed; a fresh one starts.
 - A resumed session keeps the rule text that it loaded at its start; its scripts and settings are those of the version that
   resumes it.
