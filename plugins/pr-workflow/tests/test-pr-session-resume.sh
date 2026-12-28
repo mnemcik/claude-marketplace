@@ -261,6 +261,7 @@ mv "$D/session" "$D/later"; : > "$D/opened"; rm "$A2/start"; o=$(FINISH="$D" P -
 : > "$tmp/hold"; : > "$LOG"; HOLD="$tmp/hold" "$BASH" "$ps" --state-dir "$st" --role author --window u-5 --dir "$tmp/ws" --orchestrator o --item "${I}67" --stop spec > /dev/null 2>&1 & x=$!; pids+=("$x")
 for ((i = 0; i < 100; i++)); do grep -q new-window "$LOG" && break; sleep 0.1; done; D=$(ls -d "$st"/prompts/u-5.*); S=$(sed -n 's/^id=//p' "$D/opened"); kill "$x"; rm -f "$tmp/hold"; wait "$x" 2>/dev/null
 ok "opened holds the ID that the launcher has" grep -qF -- "--session-id $S" "$D/launcher.sh"; for x in "" --check; do ref "an ended start by its ID $x" 1 "a start of $S is under way" "$S" $x; ref "and by its name $x" 1 "right after its window opened: $D" u-5 $x; done
+mkdir "$st/prompts/zz.zzzzzz"; cp "$D/prompt.md" "$st/prompts/zz.zzzzzz/"; printf 'id=%s\nprofile=\n' "$S" > "$st/prompts/zz.zzzzzz/session"; ref "another folder that holds its ID doesn't hide it" 1 "right after its window opened: $D" "$S"; rm -r "$st/prompts/zz.zzzzzz"
 is "a tool's own error about a record isn't printed" "" "$(. "$here/lib/session-state.sh"; . "$here/lib/run-sessions.sh"; sed() { echo "sed: $2" >&2; }; rs_newer "$st/prompts" "$A" x author x 2>&1)"
 is "another ID is still no record" 3 "$(P --resume 12345678-8888-4111-a111-111111111111 >/dev/null; echo $?)"; printf 'id=%s\nprofile=\n' "$S" > "$D/later"; o=$(FINISH="$D" P --resume "$S"); is "one that records its ID meanwhile ($o)" 1 $?; rm -r "$D"
 # A resume under way is hidden by no folder that looks newer.

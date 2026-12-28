@@ -227,6 +227,7 @@ list() {
     if rs_runs "${RS_ID[$i]}"; then st="pid=$RS_PID pane=$(rs_pane "$RS_PID" "$panes") status=$RS_STATUS settings=$(rs_settings "$RS_PID")"
     elif rs_held "${RS_FILE[$i]}"; then st="pid=- pane=- status=resuming settings=-"
     else continue; fi
+    [ -r "$d/prompt.md" ] || msg "can't read $d/prompt.md, so its session isn't listed"
     role_=$(start_field "$d/prompt.md" role 2>/dev/null); case "$role_" in author|intake|orchestrator) ;; *) continue ;; esac
     item=$(start_field "$d/prompt.md" item 2>/dev/null); [[ $item =~ ^https://github\.com/[A-Za-z0-9._~:/?#@!$\&()*+,\;=%-]+$ ]] || item=-
     w=$(rs_window "$d")
