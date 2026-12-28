@@ -93,7 +93,7 @@ start_record() {
   [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
   for ((try = 0; try < 2; try++)); do # twice: the file can be renamed between the two names' turns
     hits=0
-    for d in "$p"/*; do
+    for d in "$p"/* "$p"/.*.??????; do
       # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
       [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue
       for f in "$d"/session "$d"/session.resuming.*; do

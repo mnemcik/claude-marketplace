@@ -246,7 +246,7 @@ if ! ( cd "$tmp/noenter" ) 2>/dev/null; then
 fi
 chmod 700 "$tmp/noenter"
 out=$(HOME="$tmp/missinghome" run --role intake --window intake-h --dir "$tmp/ws" --orchestrator o --print); check "no folders: an unresolvable home doesn't matter" 2 $? "$out" "pr-workflow:pr-intake"
-mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir mktemp tr env pwd; do ln -sf "$(command -v $c)" "$tmp/norp/$c"; done
+mkdir -p "$tmp/norp"; for c in bash jq grep sed cat mkdir mktemp tr env pwd; do ln -sf "$(type -P $c)" "$tmp/norp/$c"; done
 out=$(PATH="$tmp/norp" au --add-dir "$tmp/A"); check "folders without realpath refused" 1 $? "$out" "realpath not found"
 out=$(PATH="$tmp/norp" run --role intake --window intake-r --dir "$tmp/ws" --orchestrator o --print); check "no folders: realpath not needed" 2 $? "$out" "pr-workflow:pr-intake"
 # A realpath that keeps a leading // (as busybox does for some paths): still folded.
