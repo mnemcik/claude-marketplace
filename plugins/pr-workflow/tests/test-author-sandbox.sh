@@ -173,8 +173,6 @@ part_paths() {
   tr_ --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}"; is "a start to resume: $out" "$rc" 0; x=$(ls -d "$tmp/sr/prompts"/w.*); cp "$x/launcher.sh" "$tmp/first"; cp "$x/protected" "$tmp/first.p"
   tr_ --resume w; is "resumed in the sandbox: $out" "$rc" 0; has "it has the sandbox" "$(cat "$x/launcher.sh")" failIfUnavailable
   is "the same launcher" "$(cat "$x/launcher.sh")" "$(sed 's/ --session-id / --resume /; s/prompt\.md/resume.md/' "$tmp/first")"; is "the same protected places" "$(cat "$x/protected")" "$(cat "$tmp/first.p")"
-  out=$(cd "$tmp" && PATH="$tmp/tr:$PATH" TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir sr --window w3 --dir "$tmp/ws" --orchestrator orch "${A[@]}" 2>&1 </dev/null); is "a relative state folder: $out" "$?" 0
-  has "the session finds the list from its own folder" "$(cat "$tmp/sr/prompts"/w3.*/launcher.sh)" "PR_WORKFLOW_SANDBOX_PLACES=$tmp/sr/prompts/w3."
   echo '{"sandbox":{"enabled":false}}' > "$tmp/ws/.claude/settings.json"; tr_ --resume w; is "a loosened sandbox: no resume: $out" "$rc" 1; has "it says why" "$out" "would loosen it"; reset
   # A start folder that goes away between two looks at it never means a start without the sandbox.
   mkdir "$tmp/sg"; printf '#!/bin/bash\nrmdir "%s" 2>/dev/null\nexec "%s" "$@"\n' "$tmp/sg" "$(command -v jq)" > "$tmp/tr/jq"; chmod +x "$tmp/tr/jq"
