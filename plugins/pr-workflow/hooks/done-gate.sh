@@ -7,10 +7,12 @@
 #   Stop               when the final message's last line is `DONE <name>`: the checklist;
 #                      unticked items block the stop (once; with stop_hook_active the stop
 #                      goes through) and start the pane watch's clock (`done-unverified`);
-#                      all ticked writes `done` into the session's pane watch
+#                      all ticked writes `done` into the session's pane watch, and into its start
+#                      folder when the name is its own (#117: it can't be resumed then)
 #   PreToolUse         SendMessage whose first line is `DONE <name>`: denied while an item fails
 #
-# The checklist (orchestrator: all three; author: the end step only):
+# The checklist (orchestrator: all three; author: the end step only; an intake has none, its Stop only writes `done` into
+# its start folder):
 #   hand-over  a comment by the authenticated account whose first line is exactly
 #              `Orchestrator hand-over`, on the one open `PR flow batch:` tracker, made at or
 #              after this session's start
@@ -35,17 +37,21 @@ role=$(j 'if has("agent_id") then "" else (.agent_type // "") end') || exit 0
 case "$role" in
   pr-workflow:pr-orchestrator|pr-orchestrator) role=orchestrator ;;
   pr-workflow:pr-author|pr-author) role=author ;;
+  pr-workflow:pr-intake|pr-intake) role=intake ;;
   *) exit 0 ;;
 esac
 event=$(j '.hook_event_name // empty') || exit 0
 session=$(j '.session_id // empty') || exit 0
+[ "$role" != intake ] || [ "$event" = Stop ] || exit 0
 data=${CLAUDE_PLUGIN_DATA:-}
-[ -n "$session" ] && [ -n "$data" ] || exit 0
-safe_session=$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_')
-sdir="$data/sessions"
-mkdir -p "$sdir" 2>/dev/null || exit 0
-{ [ -d "$sdir" ] && [ ! -L "$sdir" ]; } || exit 0
-sfile="$sdir/$safe_session"
+if [ "$role" != intake ]; then
+  [ -n "$session" ] && [ -n "$data" ] || exit 0
+  safe_session=$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_')
+  sdir="$data/sessions"
+  mkdir -p "$sdir" 2>/dev/null || exit 0
+  { [ -d "$sdir" ] && [ ! -L "$sdir" ]; } || exit 0
+  sfile="$sdir/$safe_session"
+fi
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
 put() { # FILE LINE, through a temp file in the same folder
   local t; t=$(mktemp "$(dirname "$1")/.tmp.XXXXXX" 2>/dev/null) || return 0
@@ -77,6 +83,47 @@ case "$event" in
 esac
 printf '%s' "$line" | grep -Eq "$done_re" || exit 0
 done_name=${line#DONE }
+
+# start_record: the start folder that holds this session's ID, into sfolder, sname (its window), sprofile and srec (the
+# file with the ID: `session`, or `session.resuming.<pid>` while a call of pr-session --resume holds it). Exactly one
+# has to; a folder with a value that isn't valid doesn't count. Values are only compared and passed on.
+start_record() {
+  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d f n l i pr hits try
+  printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
+  [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
+  for ((try = 0; try < 2; try++)); do # twice: the file can be renamed between the two names' turns
+    hits=0
+    for d in "$p"/*; do
+      # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
+      [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue
+      for f in "$d"/session "$d"/session.resuming.*; do
+        regular "$f" && [ -O "$f" ] || continue
+        i="" pr="-"
+        # Two short lines; of a longer file only the beginning is read.
+        while IFS= read -r l; do
+          case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
+        done 2>/dev/null <<< "$(head -c 400 "$f" 2>/dev/null)"
+        [ "$i" = "$session" ] || continue
+        n=${d##*/}; n=${n%.??????}
+        [ "$n" != "${d##*/}" ] || continue
+        case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+        case "$pr" in *[!A-Za-z0-9_]*|_*) continue ;; esac
+        [ "${#pr}" -le 32 ] || continue
+        hits=$((hits + 1)); sfolder=$d sname=$n sprofile=$pr srec=${f##*/}
+        break
+      done
+    done
+    [ "$hits" = 0 ] || break
+  done
+  [ "$hits" = 1 ]
+}
+# over: `done` in the session's start folder, when the DONE line has the session's own window name.
+over() {
+  local sfolder="" sname="" sprofile="" srec=""
+  start_record && [ "$sname" = "$done_name" ] && put "$sfolder/done" "$(date +%s) $session"
+  return 0
+}
+if [ "$role" = intake ]; then over; exit 0; fi
 
 # tmo SECONDS CMD...: CMD with a time limit (a non-zero exit past it); without `timeout`, a background
 # kill does the same, so a hanging check can't outlast the hook's own timeout.
@@ -222,36 +269,12 @@ find_watches() {
 }
 find_watches
 
-# start_record: the start folder that holds this session's ID, into sname (its window) and sprofile. Exactly one
-# has to; a folder with a value that isn't valid doesn't count. Values are only compared and passed on.
-start_record() {
-  local p="${XDG_STATE_HOME:-${HOME:-}/.local/state}/pr-workflow/sessions/prompts" d n l i pr hits=0
-  printf '%s' "$session" | grep -Eq '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' || return 1
-  [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] || return 1
-  for d in "$p"/*; do
-    # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
-    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && regular "$d/session" && [ -O "$d/session" ] || continue
-    i="" pr="-"
-    # Two short lines; of a longer file only the beginning is read.
-    while IFS= read -r l; do
-      case "$l" in id=*) i=${l#id=} ;; profile=*) pr=${l#profile=} ;; esac
-    done 2>/dev/null <<< "$(head -c 400 "$d/session")"
-    [ "$i" = "$session" ] || continue
-    n=${d##*/}; n=${n%.??????}
-    [ "$n" != "${d##*/}" ] || continue
-    case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
-    case "$pr" in *[!A-Za-z0-9_]*|_*) continue ;; esac
-    [ "${#pr}" -le 32 ] || continue
-    hits=$((hits + 1)); sname=$n sprofile=$pr
-  done
-  [ "$hits" = 1 ]
-}
 # rearm: a new watch for an author whose own is lost. The record is looked up first: it is written after the
 # watcher's start, so "doesn't work" can't mean "not started yet". 10 s for all calls, and no output waited for.
 rearm() {
-  local pc end=$((SECONDS + 10)) d old=() sname="" sprofile=""
+  local pc end=$((SECONDS + 10)) d old=() sfolder="" sname="" sprofile="" srec=""
   pc="$(cd -P "$(dirname "$0")/../bin" 2>/dev/null && pwd)/pr-pane-close"
-  [ -f "$pc" ] && start_record || return 0
+  [ -f "$pc" ] && start_record && [ "$srec" = session ] || return 0
   for d in ${watches[@]+"${watches[@]}"}; do
     [ "$SECONDS" -lt "$end" ] || return 0
     tmo $((end - SECONDS)) bash "$pc" works "${d##*/}" </dev/null >/dev/null 2>&1
@@ -271,6 +294,7 @@ if [ ${#items[@]} -eq 0 ]; then
     for d in ${watches[@]+"${watches[@]}"}; do
       [ "$(sed -n 's/^name=//p' "$d/target" | head -1)" = "$done_name" ] && put "$d/done" "$(date +%s) $session"
     done
+    over
   fi
   exit 0
 fi

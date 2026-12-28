@@ -61,6 +61,26 @@ ok "session start not overwritten" '[ "$(cat "$tmp/data/sessions/s1")" = "$first
 printf '%s' "$(ev SessionStart s0 "")" | "$BASH" "$gate"
 ok "no record for a session that isn't a role" '[ ! -e "$tmp/data/sessions/s0" ]'
 
+# #117: a DONE that passes is written into the session's start folder, for every role, and only for its own name.
+prompts="$tmp/state/pr-workflow/sessions/prompts" G1=12345678-1111-4111-a111-111111111111; mkdir -p "$prompts/w-1.abcdef"
+printf 'id=%s\nprofile=\n' "$G1" > "$prompts/w-1.abcdef/session"; dn="$prompts/w-1.abcdef/done"
+gate_in "$(stop "$G1" pr-workflow:pr-intake "DONE other")" >/dev/null; ok "[117] another name: no done" '[ ! -e "$dn" ]'
+gate_in "$(stop "$G1" pr-workflow:pr-intake "not yet")" >/dev/null; ok "[117] no DONE line: no done" '[ ! -e "$dn" ]'
+gate_in "$(send "$G1" pr-workflow:pr-intake "DONE w-1")" >/dev/null; ok "[117] a sent DONE: no done" '[ ! -e "$dn" ]'
+ok "[117] intake: allowed silently" '[ -z "$(gate_in "$(stop "$G1" pr-workflow:pr-intake "DONE w-1")")" ]'
+ok "[117] intake: done in the start folder" 'grep -q "$G1" "$dn"'; rm -f "$dn"
+printf '%s' "$(ev SessionStart "$G1" "$A")" | "$BASH" "$gate"
+gate_in "$(stop "$G1" "$A" "DONE w-1")" >/dev/null; ok "[117] author, refused: no done" '[ ! -e "$dn" ]'
+touch "$tmp/ws/done-marker"
+gate_in "$(stop "$G1" "$A" "DONE other")" >/dev/null; ok "[117] author, another name: no done" '[ ! -e "$dn" ]'
+gate_in "$(stop "$G1" "$A" "DONE w-1")" >/dev/null; ok "[117] author, passed: done" 'grep -q "$G1" "$dn"'; rm -f "$dn"
+mv "$prompts/w-1.abcdef/session" "$prompts/w-1.abcdef/session.resuming.1"
+gate_in "$(stop "$G1" "$A" "DONE w-1")" >/dev/null; ok "[117] while a resume works on it: done all the same" 'grep -q "$G1" "$dn"'; rm -f "$dn"
+G2=12345678-2222-4111-a111-111111111111; printf 'id=%s\nprofile=\n' "$G2" > "$prompts/w-1.abcdef/session"; rm "$prompts/w-1.abcdef/session.resuming.1"
+printf '%s' "$(ev SessionStart "$G2" "$O")" | "$BASH" "$gate"
+GH_COMMENTS=$(handover "$((now + 5))") gate_in "$(stop "$G2" "$O" "DONE w-1")" >/dev/null; ok "[117] orchestrator, passed: done" 'grep -q "$G2" "$dn"'
+rm -rf "$prompts" "$tmp/ws/done-marker"
+
 # Not a DONE line: nothing.
 ok "no DONE line: allowed silently" '[ -z "$(gate_in "$(stop s1 "$O" "all done for now")")" ]'
 ok "DONE not on the last line: silent" '[ -z "$(gate_in "$(stop s1 "$O" "DONE orchestrator

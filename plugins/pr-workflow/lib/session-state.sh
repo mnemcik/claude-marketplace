@@ -6,7 +6,7 @@
 PAT_WORKING='esc to interrupt'
 PAT_CHOICE='^[[:space:]│]*❯ [0-9]+[.] '
 PAT_CANCEL='esc to cancel'
-PAT_TRUST='Quick safety check|Adding a new directory|Is this a directory you created or one you trust'
+PAT_TRUST='Quick safety check|Trust this folder\?|Adding a new directory|Is this a directory you created or one you trust'
 PAT_INPUT='^[[:space:]│]*❯'
 PAT_IDLE='⏵⏵|⏸ |\? for shortcuts'
 PAT_PUSH='Permission denied \(publickey\)|agent refused operation'

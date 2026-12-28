@@ -1,0 +1,107 @@
+# run-sessions.sh — which sessions pr-session started, and which of them run (README, "After a restart").
+# Sourced by bin/pr-session, for --list and --resume. Needs lib/session-state.sh. Not a command.
+# Everything read from a start folder is only compared or checked again: a session can write there.
+# shellcheck shell=bash disable=SC2034
+
+RS_UUID='^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$'
+
+rs_mine() { [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
+
+# rs_records PROMPTS: the start folders of sessions that got a window, into RS_DIR, RS_ID, RS_PROFILE and RS_FILE (the
+# name of the file with the ID: `session`, or `session.resuming.<pid>` while a call of --resume holds it).
+rs_records() {
+  local d f l i p n
+  RS_DIR=() RS_ID=() RS_PROFILE=() RS_FILE=()
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 0
+  for d in "$1"/*.??????; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rs_mine "$d/prompt.md" || continue
+    n=${d##*/}; n=${n%.??????}
+    case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+    for f in "$d"/session "$d"/session.resuming.*; do
+      rs_mine "$f" || continue
+      i="" p="-"
+      while IFS= read -r -n 200 l; do case "$l" in id=*) i=${l#id=} ;; profile=*) p=${l#profile=} ;; esac; done < "$f"
+      [[ $i =~ $RS_UUID ]] || continue
+      case "$p" in *[!A-Za-z0-9_]*|_*) continue ;; esac
+      RS_DIR+=("$d") RS_ID+=("$i") RS_PROFILE+=("$p") RS_FILE+=("${f##*/}")
+      break
+    done
+  done
+}
+rs_window() { local n=${1##*/}; printf '%s' "${n%.??????}"; } # the window name in a start folder's name
+
+# rs_look CLAUDE: what runs now. RS_AGENTS: "<id> <pid> <status> <name>" of each session Claude Code lists with a process.
+# RS_ARGS: "<id> <pid> <yes|no> <name>" of each process that has a role agent and a session ID in its command line; yes:
+# with --settings. RS_PS: every process of the user. Returns 1, with the reason in RS_ERROR, when one can't be read.
+rs_look() {
+  local out
+  RS_AGENTS="" RS_ARGS="" RS_PS="" RS_ERROR=""
+  command -v jq >/dev/null 2>&1 || { RS_ERROR="jq not found"; return 1; }
+  out=$(sb_limit 20 "$1" agents --json 2>/dev/null </dev/null) && [ -n "$out" ] && RS_AGENTS=$(printf '%s' "$out" | jq -r -s '
+      if length != 1 or (.[0] | type) != "array" then error("shape") else .[0][] end
+      | if type != "object" then error("shape") else select(.pid != null) end
+      | if (.pid | type) == "number" and (.sessionId | type) == "string" then . else error("shape") end
+      | "\(.sessionId) \(.pid) \(.status // "unknown" | tostring | gsub("[^A-Za-z0-9_-]"; "") | if . == "" then "unknown" else . end) \(.name // "" | tostring | gsub("[[:cntrl:]]"; " "))"' 2>/dev/null) \
+    || { RS_ERROR="Claude Code doesn't say which sessions run (claude agents --json)"; return 1; }
+  RS_PS=$(ps -U "$(id -u)" -ww -o pid=,ppid=,args= 2>/dev/null) && [ -n "$RS_PS" ] || { RS_ERROR="ps doesn't list the processes"; return 1; }
+  # `pr-identity run` has the session's words too: as the helper beside it, or before it turns into the session.
+  RS_ARGS=$(printf '%s\n' "$RS_PS" | awk '
+    $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ {next}
+    { i = index($0, " --agent pr-workflow:pr-"); if (!i || index(substr($0, 1, i), "pr-identity run ")) next
+      t = substr($0, i) " "; id = ""
+      if (j = index(t, " --session-id ")) id = substr(t, j + 14, 37); else if (j = index(t, " --resume ")) id = substr(t, j + 10, 37)
+      if (id !~ /^[0-9A-Fa-f-]+ $/ || length(id) != 37) next
+      e = index(t, " -- "); if (e) t = substr(t, 1, e)
+      name = ""; if (j = index(t, " --name ")) { name = substr(t, j + 8); sub(/ .*/, "", name) }
+      print id $1 " " (index(t, " --settings ") ? "yes" : "no") " " name }')
+}
+# rs_line LIST FIELD VALUE: the first line of LIST whose field 1 or 2 is VALUE.
+rs_line() { printf '%s\n' "$1" | awk -v f="$2" -v v="$3" '$f == v {print; exit}'; }
+
+# rs_runs ID: true when a session with that ID runs; sets RS_PID and RS_STATUS. One that Claude Code lists under another
+# ID (after /clear) is found by its command line, and one it doesn't list yet (a dialog at its start) is "starting".
+rs_runs() {
+  local l
+  RS_PID="" RS_STATUS=""
+  l=$(rs_line "$RS_AGENTS" 1 "$1")
+  if [ -z "$l" ]; then
+    l=$(rs_line "$RS_ARGS" 1 "$1"); [ -n "$l" ] || return 1
+    l=${l#* }; RS_PID=${l%% *}
+    l=$(rs_line "$RS_AGENTS" 2 "$RS_PID"); [ -n "$l" ] || { RS_STATUS=starting; return 0; }
+  fi
+  l=${l#* }; RS_PID=${l%% *}; l=${l#* }; RS_STATUS=${l%% *}
+}
+rs_settings() { local l; l=$(rs_line "$RS_ARGS" 2 "$1"); case "$l" in *' yes '*) echo yes ;; *) echo no ;; esac; }
+# rs_named NAME: true when a running session has that name.
+rs_named() {
+  { printf '%s\n' "$RS_AGENTS"; printf '%s\n' "$RS_ARGS"; } \
+    | awk -v n="$1" '{sub(/^[^ ]+ [^ ]+ [^ ]+ /, "")} $0 == n {hit = 1} END {exit !hit}'
+}
+# rs_held FILE: true when that file name says that a call of --resume holds the session now.
+rs_held() {
+  local p=${1#session.resuming.}
+  [ "$p" != "$1" ] || return 1
+  case "$p" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$p" != $$ ] || return 1   # not this call's: it asks before it takes the file
+  case "$(ps -ww -o args= -p "$p" 2>/dev/null)" in *pr-session*) return 0 ;; esac
+  return 1
+}
+# rs_pane PID PANES: the pane ("<pane> <pid>" lines) whose process is PID or an ancestor of it, or "-".
+rs_pane() {
+  { printf '%s\n' "$2"; echo '='; printf '%s\n' "$RS_PS"; } | awk -v p="$1" '
+    $0 == "=" {on = 1; next} !on {pane[$2] = $1; next} $1 ~ /^[0-9]+$/ {up[$1] = $2}
+    END {for (i = 0; i < 30 && p > 1; i++) {if (p in pane) {print pane[p]; exit} p = up[p]} print "-"}'
+}
+# rs_newer INDEX ROLE ITEM: true when a later start replaced that session: for an author one for the same item, for the
+# other roles one of that role. By the time of prompt.md, which a resume leaves alone.
+rs_newer() {
+  local i f
+  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
+    f="${RS_DIR[$i]}/prompt.md"
+    [ "$i" != "$1" ] && [ "${RS_PROFILE[$i]}" = "${RS_PROFILE[$1]}" ] && [ "$f" -nt "${RS_DIR[$1]}/prompt.md" ] || continue
+    [ "$(start_field "$f" role)" = "$2" ] || continue
+    if [ "$2" = author ] && [ "$(start_field "$f" item)" != "$3" ]; then continue; fi
+    RS_BY=$(rs_window "${RS_DIR[$i]}"); return 0
+  done
+  return 1
+}

@@ -1,0 +1,219 @@
+#!/bin/bash
+# Offline tests for pr-session --list and --resume (#117), with stand-ins for tmux and claude; the running sessions are
+# real processes with a session's command line. Run: bash plugins/pr-workflow/tests/test-pr-session-resume.sh
+set -u
+umask 022
+here=$(cd "$(dirname "$0")/.." && pwd)
+ps="$here/bin/pr-session"
+tmp=$(mktemp -d); tmp=$(cd -P "$tmp" && pwd -P)
+pids=()
+trap '[ ${#pids[@]} = 0 ] || kill "${pids[@]}" 2>/dev/null; { wait; } 2>/dev/null; rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/ws/.claude/pr-workflow" "$tmp/co" "$tmp/extra" "$tmp/cc" "$tmp/xdg"
+echo "Workspace preamble line." > "$tmp/ws/.claude/pr-workflow/preamble.md"
+# tmux: logs its calls with the $TMUX they had; the window @9 is there unless FAKE_GONE; new-window waits for $HOLD to go.
+cat > "$tmp/bin/tmux" <<'E'
+#!/bin/bash
+echo "[${TMUX:-}] $*" >> "$LOG"
+[ "$1" = -S ] && shift 2
+case "$1" in
+  display) case "$*" in *socket_path*) [ -z "${NO_SESSION:-}" ] || exit 1; echo '/sock/x,77,$3' ;; *pane_id*) echo "%7 4242" ;; *) echo sess ;; esac ;;
+  list-windows) case "$*" in *window_name*) printf '%s\n' ${FAKE_WINDOWS:-} ;; *) [ -n "${FAKE_GONE:-}" ] || echo '@9' ;; esac ;;
+  list-panes) printf '%s\n' "${FAKE_PANES:-}" ;;
+  new-window) [ -z "${NO_WINDOW:-}" ] || exit 1; while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done; echo '@9' ;;
+  capture-pane) printf '%s\n' "${FAKE_PANE:-}" ;;
+esac
+E
+# claude: `agents --json` prints $AGENTS (a file); anything else notes its arguments and the variables that count.
+cat > "$tmp/bin/claude-stub" <<'E'
+#!/bin/bash
+if [ "$1" = agents ]; then [ -z "${AGENTS_FAIL:-}" ] || exit 1; cat "$AGENTS"; exit 0; fi
+printf '%s\0' "$@" > "$ARGS"
+echo "${HOME-unset}|${CLAUDE_CONFIG_DIR-unset}|${XDG_CONFIG_HOME-unset}|${PR_WORKFLOW_PROFILE-unset}|$PWD" > "$ARGS.env"
+E
+# ps: of all processes only this test's own, so that the machine's real sessions, or another run of this test, don't count.
+cat > "$tmp/bin/ps" <<E
+#!/bin/bash
+case "\$*" in *-U*) set -o pipefail; "$(command -v ps)" "\$@" | awk -v t="$tmp" 'index(\$0, t)' ;; *) exec "$(command -v ps)" "\$@" ;; esac
+E
+ln -s "$(command -v bash)" "$tmp/bin/claude"
+chmod +x "$tmp/bin/tmux" "$tmp/bin/claude-stub" "$tmp/bin/ps"
+export PATH="$tmp/bin:$PATH" LOG="$tmp/log" AGENTS="$tmp/agents" ARGS="$tmp/args" PR_SESSION_WAIT=0 PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
+export XDG_CONFIG_HOME="$tmp/xdg" CLAUDE_CONFIG_DIR="$tmp/cc" XDG_STATE_HOME="$tmp/xs" TMUX=fake
+unset PR_WORKFLOW_PROFILE TMUX_PANE
+echo '[]' > "$AGENTS"; : > "$LOG"
+st="$tmp/state"; I=https://github.com/o/r/issues/
+pass=0 fail=0
+ok() { local n=$1; shift; if "$@"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $n"; fi; }
+no() { local n=$1; shift; if "$@"; then fail=$((fail+1)); echo "FAIL: $n"; else pass=$((pass+1)); fi; }
+is() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1: got '$3', want '$2'"; fi; }
+P() { "$BASH" "$ps" --state-dir "$st" "$@" 2>&1; }
+# start ROLE WINDOW [more]: a start; sets D (its folder) and S (its ID).
+start() { local r=$1 w=$2 o; shift 2; o=$(P --role "$r" --window "$w" --dir "$tmp/ws" --orchestrator "${O:-o}" "$@") || { fail=$((fail+1)); echo "FAIL: start $w: $o"; }
+  D=$(ls -td "$st/prompts/$w".?????? | head -1); S=$(sed -n 's/^id=//p' "$D/session"); }
+au() { local w=$1 n=$2; shift 2; start author "$w" --item "$I$n" --stop spec "$@"; }
+# live [words before] -- ID WINDOW [--settings {}]: a process with a session's command line; sets PID.
+live() { local id=$1 w=$2; shift 2; "$tmp/bin/claude" -c 'while :; do sleep 1; done' ${PRE:-claude} --agent pr-workflow:pr-author --name "$w" "$@" --session-id "$id" -- text & PID=$!; pids+=("$PID"); }
+# ref NAME WANT-EXIT WANT-TEXT ARGS…: a refusal: the exit, the text, no window, and the folder as it was.
+state() { (cd "$st/prompts" && find . -exec ls -ld {} + | awk '{print $1, $NF}' | sort; ls -l ./*/prompt.md ./*/launcher.sh; find . -type f -exec cksum {} + | sort) | cksum; }
+ref() { local n=$1 want=$2 text=$3 b o rc; shift 3; b=$(state); : > "$LOG"
+  o=$(P --resume "$@"); rc=$?; is "$n: exit" "$want" $rc; ok "$n: says why ($o)" grep -qF -- "$text" <<< "$o"
+  no "$n: no window" grep -q new-window "$LOG"; is "$n: nothing changed" "$b" "$(state)"; }
+
+# --- What a start records, and a resume of each role: the same command as the start's but for the ID option and the message.
+same() { # NAME PROFILE-ARGS…: runs both launchers and compares; D, S and W are set
+  local n=$1 o rc; shift
+  cp "$D/launcher.sh" "$tmp/first.sh"; cp "$D/prompt.md" "$tmp/first.md"
+  bash "$tmp/first.sh" </dev/null >/dev/null 2>&1; mv "$ARGS" "$tmp/a1"; mv "$ARGS.env" "$tmp/e1"
+  : > "$LOG"; o=$(P --resume "$W" "$@"); rc=$?; is "$n: resumed ($o)" 0 $rc
+  is "$n: one window of that name" 1 "$(grep -c "new-window.* -n $W " "$LOG")"
+  bash "$D/launcher.sh" </dev/null >/dev/null 2>&1
+  ok "$n: the same environment and folder" cmp -s "$tmp/e1" "$ARGS.env"
+  is "$n: the same arguments" "$(tr '\0' '\n' < "$tmp/a1" | sed '/^--$/,$d; s/^--session-id$/--resume/')" "$(tr '\0' '\n' < "$ARGS" | sed '/^--$/,$d')"
+  ok "$n: goes on with its ID" grep -qx -- "$S" <(tr '\0' '\n' < "$ARGS")
+  ok "$n: the message says that it was cut off" grep -q 'was cut off' "$ARGS"
+  ok "$n: prompt.md is the start's" cmp -s "$tmp/first.md" "$D/prompt.md"
+  is "$n: the ID file is back" "id=$S" "$(head -1 "$D/session")"
+  is "$n: no other file is left" "launcher.sh prompt.md resume.md session start " "$(ls -A "$D" | tr '\n' ' ')"
+}
+au a-1 1 --checkout "$tmp/co" --add-dir "$tmp/extra" --branch b/x --stop implementation --contract "${I}1#issuecomment-1"; W=a-1
+is "the record: folder" "dir=$tmp/ws" "$(grep '^dir=' "$D/start")"
+is "the record: config folder" "config-dir=$tmp/cc" "$(grep '^config-dir=' "$D/start")"
+is "the record: added folder" "add-dir=$tmp/extra" "$(grep '^add-dir=' "$D/start")"
+same "author" --orchestrator o-9
+ok "author: the new orchestrator's name" grep -qx 'orchestrator: o-9' "$D/resume.md"
+ok "author: after a compaction" grep -q 'After a compaction' "$D/resume.md"
+ok "author: a watch on its new pane" grep -q '^name=a-1$' "$tmp"/xs/pr-workflow/panes/w.*/target
+rm -rf "$tmp/xs"
+start intake t-in; W=t-in; same "intake"
+start orchestrator t-orch; W=t-orch; same "orchestrator"
+ok "orchestrator: its cold start" grep -q 'cold start again, from step 2' "$D/resume.md"
+no "orchestrator: no watch" ls "$tmp"/xs/pr-workflow/panes/w.* 2>/dev/null
+au a-full 2 --full-start; W=a-full; same "full start" --full-start
+mkdir -p "$tmp/xdg/pr-workflow/profiles"
+echo '{"author_repos":"o/z","intake_repos":"o/z","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":"o/zt"}' > "$tmp/xdg/pr-workflow/profiles/pz.json"
+O=pz-o au pz-a 3 --profile pz --plugin-id pr-workflow@m; W=pz-a; same "with a profile"
+ref "another profile" 1 "was started with profile pz" pz-a --profile other
+ref "an inherited profile" 1 "" a-1 --profile pz
+is "a missing profile file refuses" 1 "$(mv "$tmp/xdg/pr-workflow/profiles/pz.json" "$tmp/pz"; P --resume pz-a >/dev/null; echo $?; mv "$tmp/pz" "$tmp/xdg/pr-workflow/profiles/pz.json")"
+rm -rf "$tmp/xdg/pr-workflow"
+# By ID, at a trust prompt, and a window that closes.
+au a-2 4
+is "by ID" 0 "$(P --resume "$S" >/dev/null; echo $?)"
+is "trust prompt" 5 "$(FAKE_PANE='Trust this folder?' P --resume a-2 >/dev/null; echo $?)"
+o=$(FAKE_GONE=1 P --resume a-2); is "closes at once" 6 $?; ok "closes at once: names the conversation" grep -q 'conversation gone' <<< "$o"
+is "the file is back after each" "id=$S" "$(head -1 "$D/session")"
+
+# --- Refusals, in the order of the table.
+U=11111111-2222-4333-a444-555555555555
+ref "unknown ID" 3 "no session $U" $U; ref "unknown name" 3 "no session nobody" nobody
+ref "neither" 1 "needs a session ID" 'a b'
+au a-old 5; mv "$D/start" "$tmp/kept"; ref "an older version's" 3 "older version" a-old
+echo x > "$tmp/not-json"
+AGENTS_FAIL=1 ref "claude agents fails" 1 "can't tell" a-old
+AGENTS="$tmp/not-json" ref "claude agents says something else" 1 "can't tell" $U
+mkdir "$tmp/nops"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nops/ps"; chmod +x "$tmp/nops/ps"
+PATH="$tmp/nops:$PATH" ref "ps fails" 1 "can't tell" a-2
+FAKE_WINDOWS="x a-old" ref "a window of that name" 1 "already exists" a-old
+FAKE_WINDOWS=nobody ref "a window with an unknown name" 1 "already exists" nobody
+# Running: listed by Claude Code, or only by its command line; it comes before every other ground.
+echo "[{\"sessionId\":\"$S\",\"pid\":$$,\"name\":\"zz\",\"status\":\"idle\"},{\"sessionId\":\"$U\",\"pid\":1,\"name\":\"nobody\"}]" > "$AGENTS"
+FAKE_WINDOWS=a-old ref "runs, and an older version's" 4 "runs already" a-old
+ref "runs, without a folder" 4 "runs already" $U
+ref "an unknown name that a session has" 1 "has the name nobody" nobody
+echo '[{"sessionId":7,"pid":5}]' > "$AGENTS"; ref "a list of another shape" 1 "can't tell" a-old
+echo '[{"sessionId":"x","pid":null}]' > "$AGENTS"; ref "a session without a process is passed over" 3 "older version" a-old
+echo '[]' > "$AGENTS"
+mv "$tmp/kept" "$D/start"; touch "$D/done"; live "$S" a-old --settings '{}'; LP=$PID; sleep 0.3
+ref "runs at a dialog, and its DONE passed" 4 "starting" a-old
+is "--check passes over running" 7 "$(P --resume a-old --check >/dev/null; echo $?)"
+rm "$D/done"; is "--check of a running one" 0 "$(FAKE_WINDOWS=a-old P --resume a-old --check >/dev/null; echo $?)"
+kill "$LP"; wait "$LP" 2>/dev/null
+PRE="pr-identity run -- claude" live "$S" a-old; sleep 0.3
+is "the identity's helper alone isn't the session" 0 "$(P --resume a-old >/dev/null; echo $?)"; kill "$PID"; wait "$PID" 2>/dev/null
+# Not now.
+grounds() { # OPTION…: the refusals that --check gives too
+  touch -t 203001010000 "$D/prompt.md"; ref "a newer start for the item $*" 1 "newer start replaced a-3: a-4" a-3 "$@"; touch -t 200001010000 "$D/prompt.md"
+  cp -Rp "$A" "$st/prompts/a-3.zzzzzz"; ref "two folders $*" 1 "2 start folders" "$S3" "$@"; rm -rf "$st/prompts/a-3.zzzzzz"
+  ref "full start wrongly given $*" 1 "leave out --full-start" a-3 --full-start "$@"
+  ref "full start missing $*" 1 "add --full-start" a-full "$@"
+  CLAUDE_CONFIG_DIR="$tmp" ref "another config folder $*" 1 "CLAUDE_CONFIG_DIR $tmp/cc" a-3 "$@"
+  XDG_CONFIG_HOME="" ref "another XDG_CONFIG_HOME $*" 1 "XDG_CONFIG_HOME $tmp/xdg" a-3 "$@"
+  HOME="$tmp" ref "another HOME $*" 1 "with HOME" a-3 "$@"
+  rec stop=nonsense stop=spec; ref "a value that a start refuses $*" 1 "unknown --stop" a-3 "$@"; rec stop=spec stop=nonsense
+  rec "checkout=/" "checkout="; ref "a too wide folder $*" 1 "too wide" a-3 "$@"; rec "checkout=" "checkout=/"
+  rec "window=a-9" "window=a-3"; ref "a record of another window $*" 1 "names another window" a-3 "$@"; rec "window=a-3" "window=a-9"
+  touch "$A/done"; ref "its DONE passed $*" 7 "DONE passed" a-3 "$@"
+  rec stop=nonsense stop=spec; ref "DONE passed and a bad value: the earlier ground $*" 1 "unknown --stop" a-3 "$@"; rec stop=spec stop=nonsense; rm "$A/done"
+  rec "checkout=$tmp/none" "checkout="; ref "its checkout is gone $*" 7 "checkout $tmp/none is gone" a-3 "$@"; rec "checkout=" "checkout=$tmp/none"
+  echo "add-dir=$tmp/none" >> "$A/start"; ref "an added folder is gone $*" 7 "folder $tmp/none is gone" a-3 "$@"; sed -i.b '/^add-dir=/d' "$A/start"; rm "$A/start.b"
+  rec "dir=$tmp/none" "dir=$tmp/ws"; ref "its start folder is gone $*" 7 "start folder $tmp/none is gone" a-3 "$@"; rec "dir=$tmp/ws" "dir=$tmp/none"
+}
+rec() { sed -i.b "s|^$2\$|$1|" "$A/start"; rm "$A/start.b"; } # NEW OLD
+au a-3 6; A=$D S3=$S; au a-4 6
+# The two at the same time, the second with folders and a log of its own.
+cp -Rp "$st" "$tmp/state2"
+(st="$tmp/state2" LOG="$tmp/log2" D="$tmp/state2/prompts/${D##*/}" A="$tmp/state2/prompts/${A##*/}" pass=0 fail=0; grounds --check; echo "$pass $fail" > "$tmp/part2") & part=$!
+grounds; wait "$part"; read -r p2 f2 < "$tmp/part2"; pass=$((pass + p2)) fail=$((fail + f2))
+is "--check: it would work" 0 "$(P --resume a-3 --check >/dev/null; echo $?)"
+b=$(state); P --resume a-3 --check >/dev/null; is "--check changes nothing" "$b" "$(state)"
+au a-5 7; touch -t 203001010000 "$D/prompt.md"; is "a newer start for another item doesn't count" 0 "$(P --resume a-3 >/dev/null; echo $?)"
+start intake t-in2; touch -t 203001010000 "$D/prompt.md"; ref "a newer intake" 1 "newer start replaced t-in: t-in2" t-in
+rm "$D/session"; is "one that opened no window doesn't count" 0 "$(P --resume t-in >/dev/null; echo $?)"
+# Folders and files that aren't the session's own are passed over.
+mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
+mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"
+mv "$A/start" "$tmp/s"; ln -s "$tmp/s" "$A/start"; ref "a record that is a link" 3 "older version" a-3; rm "$A/start"; mv "$tmp/s" "$A/start"
+# Options.
+for x in "--role intake" "--dir /" "--item ${I}1" --continue --print; do ref "refused: $x" 1 "--resume doesn't take ${x%% *}" a-3 $x; done
+ref "socket without a session" 1 "needs --tmux-session" a-3 --tmux-socket /s
+is "--check without --resume" 1 "$(P --role intake --window i --dir "$tmp/ws" --orchestrator o --check >/dev/null; echo $?)"
+
+# --- One at a time.
+: > "$tmp/hold"; : > "$LOG"; HOLD="$tmp/hold" P --resume a-3 > "$tmp/one" & one=$!; pids+=("$one")
+for ((i = 0; i < 100; i++)); do grep -q new-window "$LOG" && break; sleep 0.1; done
+o=$(P --resume a-3); is "a second call" 4 $?; ok "a second call: says so" grep -q 'resumed by another call' <<< "$o"
+is "a second call: by ID with --check too" 4 "$(P --resume "$S3" --check >/dev/null; echo $?)"
+is "listed as resuming" "window=a-3 role=author session=$S3 pid=- pane=- status=resuming settings=- item=${I}6" "$(P --list)"
+rm "$tmp/hold"; wait "$one"; is "the first call" 0 $?; is "one window" 1 "$(grep -c new-window "$LOG")"
+for n in 1 2 3; do
+  : > "$LOG"; : > "$tmp/hold"; c=()
+  for k in 1 2 3 4; do { HOLD="$tmp/hold" P --resume a-3 >/dev/null; echo $? >> "$tmp/rc.$n"; } & c+=($!); done
+  for ((i = 0; i < 100; i++)); do [ "$(cat "$tmp/rc.$n" 2>/dev/null | wc -l | tr -d ' ')" = 3 ] && break; sleep 0.1; done
+  rm "$tmp/hold"; wait "${c[@]}"
+  is "four at once: one window" "1 0 4 4 4 " "$(grep -c new-window "$LOG") $(sort "$tmp/rc.$n" | tr '\n' ' ')"
+  ok "four at once: the file is back" [ -f "$A/session" ]
+done
+# A killed call: its file is taken over.
+mv "$A/session" "$A/session.resuming.999999"; is "after a killed call" 0 "$(P --resume a-3 >/dev/null; echo $?)"; ok "after a killed call: the file is back" [ -f "$A/session" ]
+mv "$A/session" "$A/session.resuming.999999"; live "$S3" a-3 --settings '{}'; sleep 0.3
+o=$(P --resume a-3); is "killed after it opened the window" 4 $?; ok "and the ID is still recorded" ls "$A"/session* >/dev/null
+kill "$PID"; wait "$PID" 2>/dev/null
+o=$(NO_WINDOW=1 P --resume a-3); is "no window" 1 $?; is "no window: a later call works" 0 "$(P --resume a-3 >/dev/null; echo $?)"
+
+# --- Outside tmux.
+o=$(unset TMUX; P --resume a-3); is "outside tmux" 1 $?; ok "outside tmux: says what to add" grep -q -- '--tmux-session' <<< "$o"
+is "outside tmux: --check works" 0 "$(unset TMUX; P --resume a-3 --check >/dev/null; echo $?)"
+rm -rf "$tmp/xs"; : > "$LOG"; o=$(unset TMUX; P --resume a-3 --tmux-session run --tmux-socket /sock/x); is "outside tmux with a session ($o)" 0 $?
+ok "the server is asked for the session" grep -qF -- "-S /sock/x display -p -t =run:" "$LOG"
+ok "the window opens in it" grep -qF '[/sock/x,77,3] new-window -d -P -F #{window_id} -t =run: -n a-3' "$LOG"
+ok "the watch runs there" grep -q '^\[/sock/x,77,3\] .*run-shell' "$LOG"
+is "a session that isn't there" 1 "$(NO_SESSION=1 P --resume a-3 --tmux-session run >/dev/null; echo $?)"
+
+# --- The list.
+rm -rf "$st"; is "nothing recorded" "" "$(P --list)"
+au l-1 1; S1=$S D1=$D; au l-2 2; S2=$S; au l-3 3; S3=$S; au l-4 4; S4=$S; start intake l-in; S5=$S
+live "$S1" l-1 --settings '{}'; P1=$PID; live "$S2" l-2; P2=$PID; live "$S3" l-3 --settings '{}'; P3=$PID; live $U l-4 --settings '{}'; PRE="pr-identity run -- claude" live "$S4" l-4 --settings '{}'
+echo "[{\"sessionId\":\"$S1\",\"pid\":$P1,\"name\":\"l-1\",\"status\":\"busy\"},{\"sessionId\":\"$S2\",\"pid\":$P2,\"name\":\"l-2\",\"status\":\"idle now\"},{\"sessionId\":\"$U\",\"pid\":$P3,\"name\":\"other\",\"status\":\"idle\"},{\"sessionId\":\"$S5\",\"pid\":null}]" > "$AGENTS"
+sleep 0.3; o=$(FAKE_PANES="%1 $P1"$'\n'"%2 $$" "$BASH" "$ps" --state-dir "$st" --list 2>"$tmp/err"); is "list: exit" 0 $?
+is "list" "$(printf '%s\n' "window=l-1 role=author session=$S1 pid=$P1 pane=%1 status=busy settings=yes item=${I}1" "window=l-2 role=author session=$S2 pid=$P2 pane=%2 status=idlenow settings=no item=${I}2" "window=l-3 role=author session=$S3 pid=$P3 pane=%2 status=idle settings=yes item=${I}3")" "$o"
+is "list: nothing on standard error" "" "$(cat "$tmp/err")"
+is "list: of a profile" "" "$(P --list --profile pq)"
+is "list: another profile's session" 1 "$(PR_WORKFLOW_PROFILE=pq P --list >/dev/null; echo $?)"
+sed -i.b "s|^config-dir=.*|config-dir=/else|" "$D1/start"
+o=$("$BASH" "$ps" --state-dir "$st" --list 2>"$tmp/err"); is "list: another config folder isn't looked at" 2 "$(wc -l <<< "$o" | tr -d ' ')"; ok "list: but counted" grep -q '1 session(s).*/else' "$tmp/err"
+for x in "AGENTS_FAIL=1" "AGENTS=$tmp/not-json" "AGENTS=/dev/null" "PATH=$tmp/nops:$PATH"; do
+  o=$(env "$x" "$BASH" "$ps" --state-dir "$st" --list 2>/dev/null); is "list: ${x%%=*} fails" "1 " "$? $o"; done
+is "list takes no --window" 1 "$(P --list --window x >/dev/null; echo $?)"
+
+echo "pr-session-resume tests: $pass passed, $fail failed"
+[ "$fail" = 0 ]

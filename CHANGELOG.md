@@ -290,6 +290,17 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 
 ## pr-workflow
 
+### 0.32.0 — 2026-12-28 — a run's sessions can be listed, and a cut-off one comes back with its settings
+
+After a restart of tmux or the machine, the orchestrator couldn't tell which sessions still ran, and one that was reopened by hand came back without its settings, identity and sandbox. ([#117](https://github.com/mnemcik/claude-marketplace/issues/117), [#145](https://github.com/mnemcik/claude-marketplace/issues/145))
+
+- **Added:** `pr-session --list` shows the run's running sessions, and whether each has its settings.
+- **Added:** `pr-session --resume <ID or name>` opens a cut-off session again: the same conversation, with the settings, folders, identity and sandbox of a new start. It refuses while the session runs, when it can't tell, and when the session's work is over or was taken over; the exit codes are in the README. `--check` only checks. `--tmux-session` lets a restore script call it from outside tmux.
+- **Changed:** after a restart the orchestrator brings cut-off authors back without asking and tells you which. It asks once before it closes and reopens sessions that came back without their settings. Its rules have a size limit of 51,000 bytes now (was 49,000).
+- **Changed:** each start in tmux records its arguments in `start`, and the `DONE` gate writes `done` into the start folder. The intake and the orchestrator now also start with the caller's `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME`, as authors did. **Sessions started before this version can't be resumed this way**, so update between two runs.
+- **Fixed:** a start that waits at Claude Code's newer question "Trust this folder?" is reported as waiting (exit 5), and `pr-status` shows it.
+- **Fixed:** a start stops when `PATH` has only empty entries left without the plugin folders, and a plugin folder with invalid UTF-8 in its name is removed from `PATH` too (#145).
+
 ### 0.31.0 — 2026-12-28 — each review round runs in a helper of its own
 
 The intake was replaced after about one and a half reviews, because every review filled its context. ([#88](https://github.com/mnemcik/claude-marketplace/issues/88), [#5](https://github.com/mnemcik/claude-marketplace/issues/5))

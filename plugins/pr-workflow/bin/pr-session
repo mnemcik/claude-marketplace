@@ -9,6 +9,9 @@
 #              [--contract URL] [--checkout DIR] [--add-dir DIR]... [--branch NAME]
 #              [--tracker URL] [--take-over PR_URL] [--continue] [--full-start] [--profile NAME]
 #              [--plugin-id ID] [--state-dir DIR] [--print]
+#   pr-session --list [--profile NAME] [--state-dir DIR]
+#   pr-session --resume ID|NAME [--orchestrator NAME] [--full-start] [--profile NAME] [--plugin-id ID]
+#              [--state-dir DIR] [--tmux-session NAME [--tmux-socket PATH]] [--check]
 #
 # The session runs `claude --agent pr-workflow:pr-<role> --name NAME --settings <JSON>`
 # in DIR. Its first message is DIR/.claude/pr-workflow/preamble.md (if present), the
@@ -76,7 +79,20 @@
 # The settings and the sandbox file are checked first, and whatever would leave a gap refuses the
 # start. The other roles start as before.
 #
-# Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
+# After a restart (#117): each start in full mode writes its arguments to the file `start` in its folder.
+# --list prints the running sessions of the run (the same profile, or none), one line each:
+#   window=… role=… session=<ID> pid=… pane=… status=… settings=yes|no|- item=…
+# from `claude agents --json` and the command lines of the processes; exit 1, and nothing printed, when they can't be read.
+# --resume opens a window that goes on with a session that doesn't run: the recorded arguments go through every check of a
+# start, the settings, identity and sandbox are built anew, and the command has --resume in place of --session-id. NAME is
+# its newest start. A full start needs --full-start again. While a call works on a session, its file `session` is called
+# session.resuming.<pid>. --check only checks, also a session that runs, and changes nothing. --tmux-session opens the
+# window in that session (needed outside tmux), --tmux-socket names its server. A refusal's exit code, the first that holds:
+#   4 it runs, or another call resumes it; 1 that can't be told, or its name is in use; 3 no record of it (or one of an older
+#   version); 1 a newer start replaced it, or a check of a start fails; 7 its DONE passed, or a folder of it is gone.
+# Only after 3, 6 and 7 is it certain that the session doesn't run (with --check nobody looked).
+#
+# Exit codes of a start: 0 started (prints the window id and name); 1 usage error or refusal;
 # 2 manual mode (command printed); 5 the session stopped at a trust prompt, the start
 # folder's or an added folder's (the owner answers it in that window); 6 the window
 # closed right after start.
@@ -88,6 +104,7 @@ export LC_ALL=C
 role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover="" cont=0 full=0
 profile="" plugin_id=""
 adddirs=()
+mode=start check=0 target="" tsession="" tsocket="" other="" # --list, --resume
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 die() { echo "pr-session: $*" >&2; exit 1; }
 # Started through a link, the plugin's other files are next to the file it leads to.
@@ -101,10 +118,23 @@ here=${self%/*}
 . "$here/../lib/identity-settings.sh" || die "can't read the plugin's lib/identity-settings.sh"
 # shellcheck source=../lib/author-sandbox.sh
 . "$here/../lib/author-sandbox.sh" || die "can't read the plugin's lib/author-sandbox.sh"
+# shellcheck source=../lib/session-state.sh
+. "$here/../lib/session-state.sh" || die "can't read the plugin's lib/session-state.sh"
+# shellcheck source=../lib/run-sessions.sh
+. "$here/../lib/run-sessions.sh" || die "can't read the plugin's lib/run-sessions.sh"
 # A value starting with -- is the next flag, not a value (--branch --continue).
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
+    --role|--window|--dir|--item|--stop|--contract|--checkout|--add-dir|--branch|--tracker|--take-over|--continue|--print) other=$1 ;;
+    --orchestrator|--full-start|--plugin-id) [ -n "$other" ] || other="resume $1" ;;
+  esac
+  case "$1" in
+    --list) [ "$mode" = start ] || die "--list and --resume don't go together"; mode=list; shift ;;
+    --resume) need "$@"; [ "$mode" = start ] || die "--list and --resume don't go together"; mode=resume target=$2; shift 2 ;;
+    --check) check=1; shift ;;
+    --tmux-session) need "$@"; tsession=$2; shift 2 ;;
+    --tmux-socket) need "$@"; tsocket=$2; shift 2 ;;
     --role) need "$@"; role=$2; shift 2 ;;
     --window) need "$@"; window=$2; shift 2 ;;
     --dir) need "$@"; dir=$2; shift 2 ;;
@@ -128,10 +158,155 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+name_ok() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._-]+$'; }
+# No value may carry a control character (a newline would add a line of its own):
+# C0 and DEL, and, as UTF-8 bytes, the C1 controls and U+2028/U+2029 ([[:cntrl:]]
+# under LC_ALL=C sees single bytes only).
+has_ctl() {
+  case "$1" in *[[:cntrl:]]*|*$'\xc2'[$'\x80'-$'\x9f']*|*$'\xe2\x80'[$'\xa8\xa9']*) return 0 ;; esac
+  return 1
+}
+# env_of NAME: a variable that decides which settings a session reads, as an absolute path; empty when unset.
+env_of() { local v=${!1:-}; case "$v" in ''|/*) ;; *) v="$PWD/$v" ;; esac; printf '%s' "$v"; }
+quit() { local c=$1; shift; echo "pr-session: $*" >&2; exit "$c"; }
+if [ "$mode" != start ]; then
+  case "$other" in ''|resume\ *) [ -z "$other" ] || [ "$mode" = resume ] || die "--list doesn't take ${other#resume }" ;; *) die "--$mode doesn't take $other" ;; esac
+fi
+if [ "$mode" != resume ] && [ "$check$tsession$tsocket" != 0 ]; then die "--check, --tmux-session and --tmux-socket go with --resume"; fi
+[ -z "$tsocket" ] || [ -n "$tsession" ] || die "--tmux-socket needs --tmux-session"
+
+# --- --list ---
+list() {
+  local i d w role_ item st panes="" out="" c mine away=0 aways=""
+  [ -z "$profile" ] || [[ $profile =~ ^[A-Za-z0-9][A-Za-z0-9_]{0,31}$ ]] || die "--profile must match [A-Za-z0-9][A-Za-z0-9_]{0,31} (no - or .)"
+  [ -z "${PR_WORKFLOW_PROFILE:-}" ] || [ "$profile" = "$PR_WORKFLOW_PROFILE" ] || die "this session runs profile $PR_WORKFLOW_PROFILE; list with --profile $PR_WORKFLOW_PROFILE"
+  if [ -e "$state_dir/prompts" ] && ! { [ -d "$state_dir/prompts" ] && [ -r "$state_dir/prompts" ] && [ -x "$state_dir/prompts" ]; }; then die "can't read the start folders in $state_dir/prompts"; fi
+  rs_look "${PR_SESSION_CLAUDE:-claude}" || die "can't tell which sessions run: $RS_ERROR"
+  panes=$(tmux list-panes -a -F '#{pane_id} #{pane_pid}' 2>/dev/null) || panes=""
+  mine=$(env_of CLAUDE_CONFIG_DIR)
+  rs_records "$state_dir/prompts"
+  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
+    [ "${RS_PROFILE[$i]}" = "$profile" ] || continue
+    d=${RS_DIR[$i]}
+    if rs_mine "$d/start"; then
+      c=$(rec "$d" config-dir)
+      # Claude Code tells only about the sessions of the config folder it is asked in.
+      if [ "$c" != "$mine" ]; then [ -e "$d/done" ] || { away=$((away + 1)); aways="${c:-the default one}"; }; continue; fi
+    fi
+    case "$out" in *" session=${RS_ID[$i]} "*) continue ;; esac
+    if rs_runs "${RS_ID[$i]}"; then st="pid=$RS_PID pane=$(rs_pane "$RS_PID" "$panes") status=$RS_STATUS settings=$(rs_settings "$RS_PID")"
+    elif rs_held "${RS_FILE[$i]}"; then st="pid=- pane=- status=resuming settings=-"
+    else continue; fi
+    role_=$(start_field "$d/prompt.md" role); case "$role_" in author|intake|orchestrator) ;; *) continue ;; esac
+    item=$(start_field "$d/prompt.md" item); [[ $item =~ ^https://github\.com/[A-Za-z0-9._~:/?#@!$\&()*+,\;=%-]+$ ]] || item=-
+    w=$(rs_window "$d")
+    out="${out}window=$w role=$role_ session=${RS_ID[$i]} $st item=$item"$'\n'
+  done
+  printf '%s' "$out"
+  if [ "$away" -gt 0 ]; then
+    has_ctl "$aways" && aways="another one"
+    echo "pr-session: not looked at: $away session(s) started with another Claude Code config folder (CLAUDE_CONFIG_DIR: $aways)" >&2
+  fi
+}
+rec() { sed -n "s/^$2=//p" "$1/start" 2>/dev/null | head -1; } # FOLDER KEY: a recorded value
+if [ "$mode" = list ]; then list; exit 0; fi
+
+# --- --resume: the recorded arguments take the place of the given ones ---
+# What has to be put right when this script ends, however it ends (a kill leaves it to the next call).
+run_dir="" held="" watch="" keep=0 pc="$(cd -P "$here" && pwd)/pr-pane-close"
+at_exit() {
+  [ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1
+  [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || echo "pr-session: can't put $run_dir/session back; rename $held" >&2
+}
+trap at_exit EXIT
+over="" sid=""
+# load_record: finds the session, makes sure that it doesn't run and that no other call resumes it, and reads its start.
+load_record() {
+  local i at="" n=0 k v f mine name="" tm=(tmux)
+  has_ctl "$target$tsession$tsocket" && die "a value contains a control character"
+  if [ -n "$tsession" ]; then
+    # Everything that this script starts talks to that server from here on, the new window's watch too.
+    [ -z "$tsocket" ] || tm=(tmux -S "$tsocket")
+    f=$("${tm[@]}" display -p -t "=$tsession:" '#{socket_path},#{pid},#{session_id}' 2>/dev/null) && [ -n "$f" ] || die "no tmux session $tsession${tsocket:+ on $tsocket}"
+    export TMUX="${f%,*},${f##*,\$}"; unset TMUX_PANE
+  fi
+  [ "$check" = 1 ] || [ -n "${TMUX:-}" ] || die "--resume opens a window: outside tmux, name the session for it with --tmux-session"
+  if [ -e "$state_dir/prompts" ] && ! { [ -d "$state_dir/prompts" ] && [ -r "$state_dir/prompts" ] && [ -x "$state_dir/prompts" ]; }; then die "can't read the start folders in $state_dir/prompts"; fi
+  rs_records "$state_dir/prompts"
+  if [[ $target =~ $RS_UUID ]]; then
+    sid=$target
+    for ((i = 0; i < ${#RS_DIR[@]}; i++)); do [ "${RS_ID[$i]}" != "$sid" ] || { at=$i; n=$((n + 1)); }; done
+  else
+    name_ok "$target" || die "--resume needs a session ID or a window name"
+    name=$target
+    for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
+      [ "$(rs_window "${RS_DIR[$i]}")" = "$name" ] || continue
+      if [ -z "$at" ] || [ "${RS_DIR[$i]}/prompt.md" -nt "${RS_DIR[$at]}/prompt.md" ]; then at=$i; fi
+    done
+    if [ -n "$at" ]; then
+      sid=${RS_ID[$at]}
+      for ((i = 0; i < ${#RS_DIR[@]}; i++)); do [ "${RS_ID[$i]}" != "$sid" ] || n=$((n + 1)); done
+    fi
+  fi
+  if [ -n "$at" ]; then
+    run_dir=${RS_DIR[$at]}; name=$(rs_window "$run_dir"); f=${RS_FILE[$at]}
+    rs_held "$f" && quit 4 "$name ($sid) is being resumed by another call"
+    if [ "$check" = 0 ]; then
+      # One caller only: the rename works once. A file that a killed call left behind is taken over the same way.
+      mine="$run_dir/session.resuming.$$"
+      [ "$run_dir/$f" = "$mine" ] || mv "$run_dir/$f" "$mine" 2>/dev/null || quit 4 "$name ($sid) is being resumed by another call"
+      held=$mine
+    fi
+  fi
+  if [ "$check" = 0 ]; then
+    rs_look "${PR_SESSION_CLAUDE:-claude}" || die "can't tell whether $target runs: $RS_ERROR"
+    if [ -n "$sid" ] && rs_runs "$sid"; then quit 4 "$target runs already (process $RS_PID, $RS_STATUS)"; fi
+    if [ -n "$name" ]; then
+      rs_named "$name" && die "a running session has the name $name"
+      session=$(tmux display -p '#S') || die "can't read the current tmux session"
+      [ -z "$tsession" ] || session="=$tsession"
+      tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$name" && die "a window named $name already exists in tmux session ${session#=}"
+    fi
+  fi
+  [ -n "$at" ] || quit 3 "no session $target that pr-session started"
+  rs_mine "$run_dir/start" || quit 3 "$name was started by an older version, which didn't record what a resume needs"
+  [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
+  role=$(rec "$run_dir" role) window=$(rec "$run_dir" window) dir=$(rec "$run_dir" dir) item=$(rec "$run_dir" item) stop=$(rec "$run_dir" stop)
+  contract=$(rec "$run_dir" contract) checkout=$(rec "$run_dir" checkout) branch=$(rec "$run_dir" branch) tracker=$(rec "$run_dir" tracker)
+  takeover=$(rec "$run_dir" take-over) cont=$(rec "$run_dir" continue)
+  [ "$window" = "$name" ] || die "the record of $name names another window"
+  case "$cont" in 0|1) ;; *) die "the record of $name isn't valid" ;; esac
+  [ -n "$orch" ] || orch=$(rec "$run_dir" orchestrator)
+  [ -n "$plugin_id" ] || plugin_id=$(rec "$run_dir" plugin-id)
+  while IFS= read -r v; do adddirs+=("$v"); done < <(sed -n 's/^add-dir=//p' "$run_dir/start")
+  v=${RS_PROFILE[$at]}
+  { [ "$(rec "$run_dir" profile)" = "$v" ] && { [ -z "$profile" ] || [ "$profile" = "$v" ]; }; } || die "$name was started with ${v:+profile $v}${v:-no profile}"
+  profile=$v
+  for k in HOME:home CLAUDE_CONFIG_DIR:config-dir XDG_CONFIG_HOME:config-home; do
+    v=$(rec "$run_dir" "${k#*:}"); has_ctl "$v" && die "the record of $name isn't valid"
+    # Compared, never taken over: a session can write the record.
+    [ "$(env_of "${k%%:*}")" = "$v" ] || die "$name was started with ${k%%:*} ${v:-unset}; run this command with that"
+  done
+  v=$(rec "$run_dir" full)
+  [ "$v" = "$full" ] || case "$v" in
+    1) die "$name had a full start: add --full-start once you have checked who allowed it" ;;
+    0) die "$name had a lean start: leave out --full-start" ;;
+    *) die "the record of $name isn't valid" ;;
+  esac
+  rs_newer "$at" "$role" "$item" && die "a newer start replaced $name: $RS_BY"
+  [ ! -e "$run_dir/done" ] || over="its DONE passed"
+  # The checks of a start go on without the folders that are gone.
+  if [ -n "$checkout" ] && [ ! -d "$checkout" ]; then over="its checkout $checkout is gone" checkout=""; fi
+  for ((i = ${#adddirs[@]} - 1; i >= 0; i--)); do
+    [ -d "${adddirs[$i]}" ] || { over="its folder ${adddirs[$i]} is gone"; unset "adddirs[$i]"; }
+  done
+  [ -d "$dir" ] || over="its start folder $dir is gone"
+}
+if [ "$mode" = resume ]; then load_record; fi
+
 case "$role" in author|intake|orchestrator) ;; *) die "--role must be author, intake or orchestrator" ;; esac
 [ -n "$window" ] && [ -n "$dir" ] && [ -n "$orch" ] || die "--window, --dir and --orchestrator are required"
-[ -d "$dir" ] || die "--dir $dir is not a directory"
-name_ok() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._-]+$'; }
+[ -d "$dir" ] || [ -n "$over" ] || die "--dir $dir is not a directory"
 name_ok "$window" || die "--window must match [A-Za-z0-9._-]+"
 name_ok "$orch" || die "--orchestrator must match [A-Za-z0-9._-]+"
 if [ -n "$stop" ]; then
@@ -140,13 +315,6 @@ fi
 if [ "$role" = author ] && { [ -z "$item" ] || [ -z "$stop" ]; }; then die "an author needs --item and --stop"; fi
 if [ -n "$takeover" ] && [ "$stop" != implementation ]; then die "--take-over needs --stop implementation"; fi
 if [ "$cont" = 1 ] && { [ "$role" != author ] || [ -z "$branch" ]; }; then die "--continue needs --role author and --branch"; fi
-# No value may carry a control character (a newline would add a line of its own):
-# C0 and DEL, and, as UTF-8 bytes, the C1 controls and U+2028/U+2029 ([[:cntrl:]]
-# under LC_ALL=C sees single bytes only).
-has_ctl() {
-  case "$1" in *[[:cntrl:]]*|*$'\xc2'[$'\x80'-$'\x9f']*|*$'\xe2\x80'[$'\xa8\xa9']*) return 0 ;; esac
-  return 1
-}
 for v in "$role" "$window" "$dir" "$orch" "$item" "$stop" "$contract" "$checkout" "$branch" "$tracker" "$takeover" "$profile" "$plugin_id" "$state_dir" ${adddirs[@]+"${adddirs[@]}"}; do
   has_ctl "$v" && die "a value contains a control character"
 done
@@ -188,8 +356,8 @@ if [ ${#folders[@]} -gt 0 ]; then
     resolve "$HOME" || die "can't resolve the home folder $HOME"
     home_r=$RESOLVED
   fi
-  resolve "$dir" || die "can't resolve --dir $dir"
-  dir_r=$RESOLVED
+  if [ -d "$dir" ] || [ -z "$over" ]; then resolve "$dir" || die "can't resolve --dir $dir"; dir_r=$RESOLVED
+  else dir_r=/; fi # gone, and refused for that below
 fi
 resolved=()
 for f in ${folders[@]+"${folders[@]}"}; do
@@ -439,7 +607,8 @@ if [ "$profiled" = 1 ]; then
 fi
 
 manual=0; { [ -z "${TMUX:-}" ] || [ "$print" = 1 ]; } && manual=1
-if [ "$manual" = 0 ]; then
+if [ "$mode" = resume ]; then manual=0 # its window was looked at above
+elif [ "$manual" = 0 ]; then
   session=$(tmux display -p '#S') || die "can't read the current tmux session"
   if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$window"; then
     die "a window named $window already exists in tmux session $session"
@@ -545,11 +714,14 @@ if [ "$role" = author ]; then
     2) ;;
     *) die "can't tell whether the author identity is configured: $ID_ERROR" ;;
   esac
-  [ -z "$ID_author_sandbox$ID_SANDBOX_ERROR" ] || sandbox_check
+  [ -z "$ID_author_sandbox$ID_SANDBOX_ERROR" ] || [ ! -d "$dir" ] || sandbox_check
   if [ "$identity" = 1 ]; then
     PR_WORKFLOW_PROFILE=$profile bash "$pi" check >&2 || die "the author identity's check failed, so no author is started (README, pr-identity)"
   fi
 fi
+
+if [ -n "$over" ]; then quit 7 "$window can't be resumed: $over"; fi
+if [ "$check" = 1 ]; then echo "$window ($sid) can be resumed once it doesn't run"; exit 0; fi
 
 # Every check is done; from here on files are written.
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
@@ -557,10 +729,7 @@ mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
 # link and over somebody else's folder, so the start doesn't depend on this.
 [ -L "$state_dir/prompts" ] || chmod 700 "$state_dir/prompts" 2>/dev/null
 
-# Pane close-out (#65): a watch made below is removed again unless the start succeeds.
-pc="$(cd -P "$here" && pwd)/pr-pane-close"
-watch="" keep=0
-trap '[ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1' EXIT
+# Pane close-out (#65): a watch made below is removed again unless the start succeeds (at_exit).
 # claude_pid: the first ancestor of this script whose command's basename is claude.
 # PR_SESSION_CLAUDE_PID=none (tests only) skips the lookup; it can't name a pid.
 claude_pid() {
@@ -577,7 +746,7 @@ claude_pid() {
   done
   return 1
 }
-if [ "$manual" = 0 ] && [ "$role" = orchestrator ] && [ "$orch" != "$window" ]; then
+if [ "$mode" = start ] && [ "$manual" = 0 ] && [ "$role" = orchestrator ] && [ "$orch" != "$window" ]; then
   cpid=$(claude_pid) || cpid=""
   if [ -n "${TMUX_PANE:-}" ] && [ -n "$cpid" ]; then
     watch=$(bash "$pc" create --pane "$TMUX_PANE" --pid "$cpid" --name "$orch" --role orchestrator \
@@ -621,8 +790,7 @@ fi
 if [ "$sandbox" = 1 ]; then settings=$(sb_settings "$settings") && [ -n "$settings" ] || die "can't build the sandbox's settings"; fi
 
 # The session's own ID (a version 4 UUID), which a resumed session keeps.
-sid=""
-if [ "$manual" = 0 ]; then
+if [ "$mode" = start ] && [ "$manual" = 0 ]; then
   sid=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' \
     | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/\1-\2-4\3-a\4-\5/')
   printf '%s' "$sid" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$' \
@@ -631,9 +799,23 @@ fi
 
 # The first message and the launcher, in a folder of this start's own (#33), which the
 # session reads (never through shell quoting).
-run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
-prompt="$run_dir/prompt.md"
-{
+if [ "$mode" = start ]; then
+  run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
+  prompt="$run_dir/prompt.md"
+else
+  # The start's own folder: the gate looks for one folder with this ID, and prompt.md stays what the start was. Files are
+  # made anew, because a link in their place would lead the text elsewhere.
+  prompt="$run_dir/resume.md"
+  rm -f "$prompt" "$run_dir/launcher.sh" "$run_dir/protected"
+fi
+if [ "$mode" = resume ]; then
+  {
+    echo "This session was cut off, by a restart for example. pr-session opened it again: the same conversation, with the settings of a start. Background tasks and unsent text from before are gone."
+    echo
+    if [ "$role" = orchestrator ]; then echo "Before anything else, run your cold start again, from step 2 (\"Environment\")."
+    else echo "Before anything else, do what your role's rules say for \"After a compaction\", but don't rotate because of it."; echo; echo "orchestrator: $orch"; fi
+  } > "$prompt" || die "can't write $prompt"
+else {
   if [ "$sandbox" = 1 ]; then [ -z "$preamble" ] || printf '%s\n' "$preamble"
   elif [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
   echo "Load the \`pr-workflow:pr-$role\` skill and follow it."
@@ -650,6 +832,7 @@ prompt="$run_dir/prompt.md"
   if [ "$cont" = 1 ]; then echo "continue: yes"; fi
   if [ -n "$watch" ]; then echo "predecessor-watch: $watch"; fi
 } > "$prompt" || die "can't write $prompt"
+fi
 # What was protected, for `pr-identity whoami` in the session, which can't see all of it.
 if [ "$sandbox" = 1 ]; then
   PR_WORKFLOW_SANDBOX_PLACES="$run_dir/protected"
@@ -660,22 +843,29 @@ args=()
 [ "$identity" = 1 ] && args=(bash "$pi" run --)
 args+=("${PR_SESSION_CLAUDE:-claude}" --agent "pr-workflow:pr-$role" --name "$window" --settings "$settings")
 [ "$full" = 0 ] && args+=(--no-chrome)
-[ -n "$sid" ] && args+=(--session-id "$sid")
+if [ "$mode" = resume ]; then args+=(--resume "$sid"); elif [ -n "$sid" ]; then args+=(--session-id "$sid"); fi
 envp="" envl="" endp=""
 if [ "$role" = author ]; then
   # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
-  # this one's, so what decides which settings are read is written down, set or unset.
+  # this one's (only PATH is the caller's), so what decides which settings are read is written down, set or unset.
   unsets="" sets=""
   for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE $([ "$sandbox" = 0 ] || echo PR_WORKFLOW_SANDBOX_PLACES); do
-    case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=${!k:-}; case "$v" in ''|/*) ;; *) v="$PWD/$v" ;; esac ;; esac
+    case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=$(env_of "$k") ;; esac
     if [ -n "$v" ]; then
       v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
     else unsets="$unsets $k"; envl="${envl}unset $k"$'\n'; fi
   done
   # In a subshell and without `env`, so that the owner's shell keeps its variables and an alias for claude still works.
   if [ -n "$unsets" ]; then envp="(unset$unsets && $sets" endp=")"; else envp=$sets; fi
-elif [ -n "$profile" ]; then
-  envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
+else
+  # The same for the other roles, but only in the launcher: a resume has to find the config folder that the session used.
+  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; do
+    v=$(env_of "$k")
+    if [ -n "$v" ]; then envl="${envl}export $k=$(printf '%q' "$v")"$'\n'; else envl="${envl}unset $k"$'\n'; fi
+  done
+  if [ -n "$profile" ]; then
+    envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="${envl}export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
+  fi
 fi
 
 # The start folder is looked up by its name again when the session starts. In the sandbox it has to be the one that was
@@ -688,6 +878,18 @@ if [ "$manual" = 1 ]; then
   exit 2
 fi
 
+# What a resume needs (#117). No value holds a line break; that was checked above.
+if [ "$mode" = start ]; then
+  dir_a=$(unset CDPATH; cd "$dir" && pwd && echo .) || die "can't open --dir $dir"
+  {
+    printf '%s\n' "role=$role" "window=$window" "dir=${dir_a%$'\n'.}" "orchestrator=$orch" "item=$item" "stop=$stop" "contract=$contract" "checkout=$checkout" \
+      "branch=$branch" "tracker=$tracker" "take-over=$takeover" "continue=$cont" "full=$full" "profile=$profile" "plugin-id=$plugin_id" \
+      "home=$(env_of HOME)" "config-dir=$(env_of CLAUDE_CONFIG_DIR)" "config-home=$(env_of XDG_CONFIG_HOME)"
+    i=0; [ -z "$checkout" ] || i=1
+    for f in ${folders[@]+"${folders[@]:$i}"}; do printf 'add-dir=%s\n' "$f"; done
+  } > "$run_dir/start" || die "can't write $run_dir/start"
+fi
+
 launcher="$run_dir/launcher.sh"
 {
   echo '#!/bin/bash'
@@ -696,13 +898,14 @@ launcher="$run_dir/launcher.sh"
   # The caller's plugin folders go (#132); Claude Code adds those of the versions it loads. Other entries stay as they are.
   cat <<'EOS'
 clean_path() {
-  local re='/plugins/cache/[^/]+/[^/]+/[^/]+/bin/?$' rest="$PATH:" kept="" entry
+  # Byte by byte: in a UTF-8 locale a name with invalid UTF-8 wouldn't match.
+  local LC_ALL=C re='/plugins/cache/[^/]+/[^/]+/[^/]+/bin/?$' rest="$PATH:" kept="" entry
   while [ -n "$rest" ]; do
     entry=${rest%%:*} rest=${rest#*:}
     [[ $entry =~ $re ]] || kept="$kept:$entry"
   done
-  # No entry left at all: an empty PATH would mean the current folder, which the caller's didn't have.
-  [ -n "$kept" ] || { echo "pr-session: PATH holds nothing but plugin folders" >&2; exit 1; }
+  # No entry left, or only empty ones: that would mean the current folder.
+  [ -n "${kept//:/}" ] || { echo "pr-session: PATH holds nothing but plugin folders" >&2; exit 1; }
   PATH=${kept#:}
 }
 clean_path
@@ -731,6 +934,7 @@ start_watch() {
 started() {
   local t
   start_watch
+  [ "$mode" = start ] || return 0 # at_exit puts the file back
   t=$(mktemp "$run_dir/.tmp.XXXXXX" 2>/dev/null) \
     && { printf 'id=%s\nprofile=%s\n' "$sid" "$profile" > "$t" && mv -f "$t" "$run_dir/session"; } 2>/dev/null && return 0
   [ -z "$t" ] || rm -f "$t"
@@ -744,13 +948,13 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")$([ "$sandbox" = 0 ] || printf 'is the start folder no longer the one that was checked, a link for example? ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")$([ "$sandbox" = 0 ] || printf 'is the start folder no longer the one that was checked, a link for example? ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
     started; echo "TRUST PROMPT in window $window ($wid): an added folder isn't trusted; the owner must answer it there (README \"Trust\")"; exit 5
   fi
-  if printf '%s\n' "$pane" | grep -q 'Quick safety check'; then
+  if printf '%s\n' "$pane" | grep -Eq 'Quick safety check|Trust this folder\?'; then
     started; echo "TRUST PROMPT in window $window ($wid): the owner must answer it there (an added-folder prompt can follow)"; exit 5
   fi
   [ "$t" -ge "$wait" ] && break
