@@ -163,6 +163,14 @@ mkdir -p "$t/cd/src" "$t/cd/scratch"; echo wrong > "$t/cd/src/wrong"
 : > "$t/log9"; out=$(cd "$t" && env PATH="$t/bin:$PATH" STUB_LOG="$t/log9" CDPATH="$t/cd" bash "$script" --scratch scratch src img true true 2>&1); rc=$?
 [ "$rc" = 0 ] && [ "$(grep -c -- "source=$t/scratch/ir-container-test\|source=$(cd "$t" && pwd -P)/scratch/ir-container-test" "$t/log9")" = 2 ] && ok || no "relative folders: exit $rc: $out $(cat "$t/log9")"
 
+# A folder behind a link: `link/..` is the real folder's parent, for the option, the variable and the checkout.
+mkdir -p "$t/real/in" "$t/real/src" "$t/links/src"; echo x > "$t/real/src/f"; git init -q "$t/real/src"; ln -s "$t/real/in" "$t/links/l"; phys=$(cd "$t" && pwd -P)
+: > "$t/log10"; out=$(env PATH="$t/bin:$PATH" STUB_LOG="$t/log10" bash "$script" --scratch "$t/links/l/.." "$t/links/l/../src" img true true 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$(grep -c "source=$phys/real/ir-container-test" "$t/log10")" = 2 ] && ok || no "--scratch link/..: exit $rc: $out $(cat "$t/log10")"
+: > "$t/log11"; out=$(cd "$t" && env PATH="$t/bin:$PATH" STUB_LOG="$t/log11" TMPDIR=links/l/.. bash "$script" "$t/src" img true true 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$(grep -c "source=$phys/real/ir-container-test" "$t/log11")" = 2 ] && ok || no "a relative TMPDIR: exit $rc: $out $(cat "$t/log11")"
+refused "a path with a line break" "control character" "$t/src"$'\n' img true true
+
 # The skill, its briefs and the reviewer use the options: a call with a variable in front isn't matched by an exclusion.
 grep -En '(CT_[A-Z_]+|TMPDIR)=' "$here/skills/independent-review/SKILL.md" "$here"/skills/independent-review/templates/*.md "$here"/agents/*.md && no "a text still puts a variable in front" || ok
 

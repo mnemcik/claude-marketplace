@@ -142,7 +142,7 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 
 - **Added:** `container-test.sh` takes the name prefix, the scratch folder, the cache key and the time limit as options (`--name-prefix`, `--scratch`, `--cache-key`, `--timeout`). A sandbox's exclusion list doesn't match a call with variables in front. The variables still work.
 - **Added:** `container-test.sh --clean-up ir-ct-<runid>-` removes the containers of one review run. It takes only a complete run prefix. The skill no longer calls Podman or Docker itself.
-- **Breaking:** the script refuses a folder without a `.git` at its top, because it copies all of the folder it is given, and any argument or option value that starts with a dash.
+- **Breaking:** the script refuses a folder without a `.git` at its top, because it copies all of the folder it is given, any argument or option value that starts with a dash, a path with a control character, and a time limit that isn't a number of at most 5 digits: such a value switched the limit off.
 - **Changed:** the skill and the reviewers call the script by its full path, as the only command of a call.
 
 ### 0.6.0 — 2026-12-27 — (breaking) one rule for the local files a review opens

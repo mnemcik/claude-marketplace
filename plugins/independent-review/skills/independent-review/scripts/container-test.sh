@@ -27,8 +27,8 @@
 #      --scratch <dir>  (TMPDIR)  existing folder for the snapshot copy and the empty home
 #      --cache-key <key>  (CT_CACHE_KEY)  extra cache key, e.g. owner/repo (default: none;
 #                cache per image)
-#      --timeout <seconds>  (CT_TIMEOUT)  per phase (default 300; the skill's budget is 10
-#                min total)
+#      --timeout <seconds>  (CT_TIMEOUT)  per phase, at most 5 digits (default 300; the
+#                skill's budget is 10 min total)
 # Variables only:
 #      CT_CACHE_DIR  cache path inside the container (default /cache)
 #      CT_ENV  extra `-e` pairs, space-separated, no globbing
@@ -74,7 +74,7 @@ while [ $# -gt 0 ]; do
   esac
   case $1 in
     --name-prefix) CT_NAME_PREFIX=$2 ;;
-    --scratch) [ -d "$2" ] || die "--scratch: no such folder: $2"; TMPDIR=$(cd "$2" && pwd) || die "--scratch: can't open $2" ;;
+    --scratch) [ -d "$2" ] || die "--scratch: no such folder: $2"; TMPDIR=$2 ;;
     --cache-key) CT_CACHE_KEY=$2 ;;
     --timeout) CT_TIMEOUT=$2 ;;
     --clean-up) [ $# -eq 2 ] || usage; clean_up "$2" ;;
@@ -105,7 +105,11 @@ cache=${CT_CACHE_DIR:-/cache}
 
 need_rt
 [ -d "$src" ] || die "no such checkout: $src"
-src=$(cd "$src" && pwd -P) || die "can't open the checkout"
+# Both folders by their real path, so that the folder tested here is the one used below, also for `link/..`.
+TMPDIR=${TMPDIR:-/tmp}
+case "$src$TMPDIR" in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac
+src=$(cd -P "$src" && pwd -P) || die "can't open the checkout"
+TMPDIR=$(cd -P "$TMPDIR" && pwd -P) || die "can't open the scratch folder"
 [ -d "$src/.git" ] || [ -f "$src/.git" ] || die "not a checkout (no .git at its top): $src"
 
 hash() {
