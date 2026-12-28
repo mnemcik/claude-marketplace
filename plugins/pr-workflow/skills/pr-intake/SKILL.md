@@ -169,7 +169,7 @@ elif [ "$(wc -l < "$t/ids")" -eq 2 ] && [ "$(sort -u "$t/ids" | wc -l)" -eq 1 ] 
 **Post in this order, the result last**, so that a session cut off on the way leaves the round due and nothing is lost:
 
 1. an advisory for each `shipped-<k>.md` (step 2), `impact.md`, each question (as "Waiting on the owner" says, with your marker as its first line), and the earlier threads it calls settled, resolved. Before each, look whether an earlier run of this round posted the same already; in doubt, post. A question that has been answered doesn't count as posted: ask it again, with a link to the answer.
-2. the review, only with this command. You write its first line, from the outcome, your brief's head and the round; the command sets the commit and `COMMENT`, so a file can't approve anything, and posts nothing when the file isn't one review with a text:
+2. the review, only with this command. You write its first line, from the outcome, your brief's head and the round; the command sets the commit and `COMMENT`, so a file can't approve anything, and posts nothing if the file isn't one review with text:
 
    ```bash
    # post-review
