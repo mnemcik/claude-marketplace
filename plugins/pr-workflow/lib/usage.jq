@@ -49,6 +49,11 @@ def sane: type == "object" and all(.message, .attachment; object_or_none)
   and (.message.usage | counts_ok and (. == null or (.cache_creation | counts_ok)))
   and all(.message.content | arrays | .[] | objects | select(.type == "tool_use"); .input | object_or_none);
 
+# A call that starts one of independent-review's reviewers, by the session or by one of its helpers (a review worker, #88).
+def reviewer_call: .name == "Agent" and ((.input.subagent_type // "") | tostring | startswith("independent-review:"));
+def count_reviewer($c): .reviewers += 1
+  | (if (($c.input.description // "") | tostring | ascii_downcase | contains("secur")) then . else .rounds += 1 end);
+
 def log_record:
   reduce (inputs | try fromjson catch "broken") as $d
     ({broken: 0, role: null, t0: null, cwd: null, start: null, reqs: {}, order: [], turns: [], reviewers: 0, rounds: 0, budget: null,
@@ -68,12 +73,10 @@ def log_record:
                     read: ($u.cache_read_input_tokens // 0), last: ($d.timestamp | seconds)}
                 | (if (($d.message.model // "") | tostring | test("^claude-opus-5-[56]($|[^0-9])")) then . else .other_model = true end)
               else . end)
-              | if $sub then . else
+              | if $sub then reduce ($d.message.content | arrays | .[] | objects | select(.type == "tool_use" and reviewer_call)) as $c (.; count_reviewer($c))
+                else
                   reduce ($d.message.content | arrays | .[] | objects | select(.type == "tool_use")) as $c (.;
-                    (if $c.name == "Agent" and (($c.input.subagent_type // "") | tostring | startswith("independent-review:")) then
-                       .reviewers += 1
-                       | (if (($c.input.description // "") | tostring | ascii_downcase | contains("secur")) then . else .rounds += 1 end)
-                     else . end)
+                    (if ($c | reviewer_call) then count_reviewer($c) else . end)
                     | (if .write_id == null and .reqs[$id] != null and $c.name == "Bash" and (($c.input.command // "") | tostring | writes) then .write_id = $id else . end)
                     | (if (.turns | length) > 0 and .turns[-1].act == false and ($c | acts) then .turns[-1].act = true else . end))
                 end
@@ -95,9 +98,10 @@ def log_record:
         else . end
     end)
   | . as $r | [.order[] as $i | $r.reqs[$i]] as $q
-  | {broken, other_model, requests: ($q | length), cost: ([$q[].cost] | add // 0)}
+  | {broken, other_model, requests: ($q | length), cost: ([$q[].cost] | add // 0),
+      reviewers, rounds}
     + if $sub then {} else {
-        role, day: ((.t0 // "")[0:10]), cwd, start, reviewers, rounds, budget, first: ($q[0].size // null), largest: ([$q[].size] | max),
+        role, day: ((.t0 // "")[0:10]), cwd, start, budget, first: ($q[0].size // null), largest: ([$q[].size] | max),
         at_write: (if .write_id == null then null else .reqs[.write_id].size end),
         idle: ([range(1; $q | length) as $i | $q[$i] | select(.wrote > 40000 and .read < 0.3 * .size and .first != null and $q[$i - 1].last != null
                  and .first - $q[$i - 1].last > 3300) | .wcost] | {n: length, cost: (add // 0)}),

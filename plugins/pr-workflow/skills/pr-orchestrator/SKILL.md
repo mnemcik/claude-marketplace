@@ -179,7 +179,7 @@ Also waiting, in this order:
 **A state** is `<stage>: <words>`, from what GitHub shows, never from a signal alone:
 - *Stage*: `analysis`, `spec`, `implementation` (no open PR yet, or between two PRs) or `pull request`.
 - *Words*, whose step is next, the first that applies: `waits for your answer`, `waits for you, no marked question` (`needs-owner` without one), `waits for you at a prompt in its window`, `waits for you to unlock the SSH agent`; the author's: `at its prompt, its own step is next`; `waits for CI` (only running checks hold it; with `, a check was cancelled` when one was), `waits for the intake`. Also `working`, `merged, the session is closing`, `item closed, the session is closing`, `finished, its window is still open`, `closed before its work was finished`, `ended before its work was finished`, `couldn't be read`.
-- *Handed over*: a PR waits for the intake only when its current head is: it isn't a draft, and the head is the one it was opened with, one the newest "head ready" line names, an outside contributor's hand-back, or any head of a bot PR. A `not ready:` reply after that line takes it back, and the next step is the author's again.
+- *Handed over*: a PR waits for the intake only when its current head is: it isn't a draft, and the head is the one it was opened with, one the newest "head ready" line names, an outside contributor's hand-back, or any head of a bot PR. A `not ready:` reply of the maintainer side takes back every hand-over before it, that of the opening head too, and the next step is the author's again.
 
 **Every message follows its template**: the same parts in the same order, none added.
 - A line `<<…>>` is a slot: replace it with what it asks for, and leave none in the message.
