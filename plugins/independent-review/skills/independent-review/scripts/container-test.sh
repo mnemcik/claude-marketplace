@@ -100,17 +100,23 @@ valid_image() {
 valid_image "$image" || { echo "container-test: not a plain image name: [registry[:port]/]name[:tag][@sha256:digest] (docker with a tag needs its registry: docker.io/library/docker:<tag>)" >&2; exit 2; }
 timeout=${CT_TIMEOUT:-300}
 # A value the shell can't compare as a number would switch the limit off.
-case $timeout in *[!0-9]*|??????*) die "the time limit (--timeout, CT_TIMEOUT) must be a number of seconds, at most 5 digits: $timeout" ;; esac
+case $timeout in *[!0123456789]*|??????*) die "the time limit (--timeout, CT_TIMEOUT) must be a number of seconds, at most 5 digits: $timeout" ;; esac
 cache=${CT_CACHE_DIR:-/cache}
 
 need_rt
 [ -d "$src" ] || die "no such checkout: $src"
-# Both folders by their real path, so that the folder tested here is the one used below, also for `link/..`.
+# The scratch folder by its real path. The dot keeps a line break at the end of a name, for the check after it.
 TMPDIR=${TMPDIR:-/tmp}
-case "$src$TMPDIR" in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac
-src=$(cd -P "$src" && pwd -P) || die "can't open the checkout"
-TMPDIR=$(cd -P "$TMPDIR" && pwd -P) || die "can't open the scratch folder"
-[ -d "$src/.git" ] || [ -f "$src/.git" ] || die "not a checkout (no .git at its top): $src"
+case $TMPDIR in -*) die "the scratch folder starts with a dash: $TMPDIR" ;; esac
+no_ctl() { case $1 in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac; }
+no_ctl "$src$TMPDIR"
+TMPDIR=$(cd -P "$TMPDIR" && printf '%s.' "$PWD") || die "can't open the scratch folder"
+TMPDIR=${TMPDIR%.}
+# The checkout is entered once, tested from inside and copied from inside: a folder that takes its place on the disk
+# meanwhile is never looked at.
+cd -P "$src" || die "can't open the checkout"
+no_ctl "$TMPDIR$PWD"
+[ -d ./.git ] || [ -f ./.git ] || die "not a checkout (no .git at its top): $src"
 
 hash() {
   if command -v shasum >/dev/null 2>&1; then shasum | cut -c1-12
@@ -147,7 +153,11 @@ trap 'exit 130' INT TERM
 # system config (no filter drivers, signing or hooks the checkout's .gitattributes
 # could reach), so none of the project's code runs on the host. Symlinks are copied
 # as symlinks, not followed.
-(cd "$src" && tar --exclude=./.git -cf - .) | (cd "$work" && tar -xf -)
+tar --exclude=./.git -cf - . | (cd "$work" && tar -xf -)
+cd /
+# The exclusion compares letters, the disk may not: with a folder named .Git, git would take over its settings. So the
+# disk is asked.
+{ [ ! -e "$work/.git" ] && [ ! -L "$work/.git" ]; } || die "the copy already holds a .git (is the checkout's spelled differently?), so git would read its settings: $src"
 nohome=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-nohome.XXXXXX")
 hostgit() {
   # HOME and XDG_CONFIG_HOME too: git older than 2.32 ignores GIT_CONFIG_GLOBAL.

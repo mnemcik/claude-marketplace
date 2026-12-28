@@ -172,6 +172,34 @@ mkdir -p "$t/real/in" "$t/real/src" "$t/links/src"; echo x > "$t/real/src/f"; gi
 cp -R "$t/src" "$t/src"$'\n'
 refused "a path with a line break" "control character" "$t/src"$'\n' img true true
 
+# The same through a link: the path looks harmless, the folder it leads to has the line break; without one there is a
+# sibling, which must not be taken instead.
+ln -s "$t/src"$'\n' "$t/lnk"; refused "a link to a folder with a line break" "control character" "$t/lnk" img true true
+mkdir "$t/scr" "$t/scr"$'\n'; ln -s "$t/scr"$'\n' "$t/lnks"; refused "a scratch folder behind such a link" "control character" --scratch "$t/lnks" "$t/src" img true true
+for v in -P -; do OPT_ENV="TMPDIR=$v" refused "TMPDIR=$v" "starts with a dash" "$t/src" img true true; done
+
+# Stubs for the copy: tar does what $1 says around the real one, podman records what is in the folder it is given.
+real_tar=$(command -v tar); mkdir "$t/bin4"
+printf '#!/bin/bash\nm=$(printf "%%s\\n" "$@" | sed -n "s/^type=bind,source=\\(.*\\),target=.*/\\1/p"); [ -z "$m" ] || ls -A "$m" >> "$STUB_LOG"\nexit 0\n' > "$t/bin4/podman"; chmod +x "$t/bin4/podman"
+copy() { # copy <log> <what tar does before the real one> <… after it> <checkout>
+  printf '#!/bin/bash\ncase "$*" in *-xf*) x=1 ;; *) x=0 ;; esac\n%s\n%q "$@"; rc=$?\n%s\nexit $rc\n' "$2" "$real_tar" "$3" > "$t/bin4/tar"; chmod +x "$t/bin4/tar"
+  : > "$1"; out=$(env PATH="$t/bin4:$PATH" STUB_LOG="$1" TMPDIR="$t/tmp" bash "$script" "$4" img true true 2>&1); rc=$?
+}
+# A .git that came along with the copy (a disk that ignores letter case, a checkout with .Git): git never sees it.
+copy "$t/log12" : '[ $x = 0 ] || mkdir .git' "$t/src"
+[ "$rc" = 2 ] && [ ! -s "$t/log12" ] && ok || no "a .git in the copy: exit $rc: $out"
+case $out in *"already holds a .git"*) ok ;; *) no "a .git in the copy, message: $out" ;; esac
+copy "$t/log12" : '[ $x = 0 ] || ln -s /nowhere .git' "$t/src"; [ "$rc" = 2 ] && [ ! -s "$t/log12" ] && ok || no "a .git link in the copy: exit $rc: $out"
+mkdir -p "$t/case/.Git"; echo x > "$t/case/f"
+if [ -d "$t/case/.git" ]; then git init -q "$t/case"; printf '#!/bin/bash\necho ran > %q\n' "$t/ran" > "$t/h.sh"; chmod +x "$t/h.sh"; git -C "$t/case" config core.fsmonitor "$t/h.sh"
+  copy "$t/log12" : : "$t/case"; [ "$rc" = 2 ] && [ ! -s "$t/log12" ] && [ ! -e "$t/ran" ] && ok || no "a checkout with .Git on this disk: exit $rc: $out"
+fi
+[ -z "$(ls -A "$t/tmp")" ] && ok || no "a refused copy stays behind: $(ls -A "$t/tmp")"
+# Another folder takes the checkout's place between the check and the copy: the one that was checked is copied.
+mkdir -p "$t/sw/a/.git" "$t/sw/b"; echo > "$t/sw/a/checked"; echo > "$t/sw/b/other"
+copy "$t/log13" "[ \$x = 1 ] || { mv '$t/sw/a' '$t/sw/a2' && mv '$t/sw/b' '$t/sw/a'; }" : "$t/sw/a"
+[ "$rc" = 0 ] && grep -qx checked "$t/log13" && ! grep -qx other "$t/log13" && ok || no "a swapped checkout: exit $rc: $out $(cat "$t/log13")"
+
 # The skill, its briefs and the reviewer use the options: a call with a variable in front isn't matched by an exclusion.
 grep -En '(CT_[A-Z_]+|TMPDIR)=' "$here/skills/independent-review/SKILL.md" "$here"/skills/independent-review/templates/*.md "$here"/agents/*.md && no "a text still puts a variable in front" || ok
 
