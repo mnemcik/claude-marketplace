@@ -69,6 +69,7 @@ gate_in "$(stop "$G1" pr-workflow:pr-intake "not yet")" >/dev/null; ok "[117] no
 gate_in "$(send "$G1" pr-workflow:pr-intake "DONE w-1")" >/dev/null; ok "[117] a sent DONE: no done" '[ ! -e "$dn" ]'
 ok "[117] intake: allowed silently" '[ -z "$(gate_in "$(stop "$G1" pr-workflow:pr-intake "DONE w-1")")" ]'
 ok "[117] intake: done in the start folder" 'grep -q "$G1" "$dn"'; rm -f "$dn"
+x="$prompts/w-1.ab"$'\033'"def"; cp -R "$prompts/w-1.abcdef" "$x"; gate_in "$(stop "$G1" pr-workflow:pr-intake "DONE w-1")" >/dev/null; ok "[117] a folder with another character in its ending is no second one" 'grep -q "$G1" "$dn"'; rm -r "$x"; rm -f "$dn"
 mv "$prompts/w-1.abcdef" "$prompts/.w-1.abcdef"; gate_in "$(stop "$G1" pr-workflow:pr-intake "DONE .w-1")" >/dev/null
 ok "[117] a name with a dot in front: done in its hidden folder" 'grep -q "$G1" "$prompts/.w-1.abcdef/done"'; mv "$prompts/.w-1.abcdef" "$prompts/w-1.abcdef"; rm -f "$dn"
 printf '%s' "$(ev SessionStart "$G1" "$A")" | "$BASH" "$gate"

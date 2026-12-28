@@ -227,8 +227,8 @@ list() {
     if rs_runs "${RS_ID[$i]}"; then st="pid=$RS_PID pane=$(rs_pane "$RS_PID" "$panes") status=$RS_STATUS settings=$(rs_settings "$RS_PID")"
     elif rs_held "${RS_FILE[$i]}"; then st="pid=- pane=- status=resuming settings=-"
     else continue; fi
-    role_=$(start_field "$d/prompt.md" role); case "$role_" in author|intake|orchestrator) ;; *) continue ;; esac
-    item=$(start_field "$d/prompt.md" item); [[ $item =~ ^https://github\.com/[A-Za-z0-9._~:/?#@!$\&()*+,\;=%-]+$ ]] || item=-
+    role_=$(start_field "$d/prompt.md" role 2>/dev/null); case "$role_" in author|intake|orchestrator) ;; *) continue ;; esac
+    item=$(start_field "$d/prompt.md" item 2>/dev/null); [[ $item =~ ^https://github\.com/[A-Za-z0-9._~:/?#@!$\&()*+,\;=%-]+$ ]] || item=-
     w=$(rs_window "$d")
     out="${out}window=$w role=$role_ session=${RS_ID[$i]} $st item=$item"$'\n'
   done
@@ -253,7 +253,7 @@ trap at_exit EXIT
 # however old its folder says it is: a session can make one that looks newer.
 under_way() { # NAME later|any
   [ -n "$1" ] && rs_opening "$state_dir/prompts" "$1" "$run_dir" "$2" || return 0
-  die "a start of $1 is under way (or another call resumes it), or was ended right after its window opened"
+  die "a start of $1 is under way (or another call resumes it), or was ended right after its window opened: $RS_AT"
 }
 over="" gone=0 sid="" # over: why it can't be resumed any more; gone: its start folder isn't there, looked up once
 record=""
@@ -314,6 +314,7 @@ load_record() {
   [ -z "$at" ] || [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
   # Its sign-in isn't found as a running session, so a start of that name that isn't done yet is never "no record".
   under_way "$name" later
+  if [ -z "$at" ] && [ -z "$name" ] && rs_opened "$state_dir/prompts" "$sid"; then die "the start of $sid is under way, or was ended right after its window opened: $RS_AT"; fi
   [ -n "$at" ] || quit 3 "no session $target that pr-session started"
   rs_mine "$run_dir/start" || under_way "$name" any
   rs_mine "$run_dir/start" || quit 3 "$name was started by an older version, which didn't record what a resume needs"
@@ -995,7 +996,7 @@ EOS
   [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
-if [ "$mode" = start ]; then : > "$run_dir/opened" || die "can't write $run_dir/opened"; fi
+if [ "$mode" = start ]; then printf 'id=%s\n' "$sid" > "$run_dir/opened" || die "can't write $run_dir/opened"; fi
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c / "bash $(printf '%q' "$launcher")") \
   || { [ "$mode" = resume ] || rm -f "$run_dir/opened"; die "tmux new-window failed"; }
 if [ "$role" = author ]; then

@@ -96,6 +96,7 @@ start_record() {
     for d in "$p"/* "$p"/.*.??????; do
       # Owned by the user too: where a group can write to $p, somebody else's folder must not count.
       [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue
+      case "${d##*/}" in *[!A-Za-z0-9._-]*) continue ;; esac # the whole name, as pr-session does
       for f in "$d"/session "$d"/session.resuming.*; do
         regular "$f" && [ -O "$f" ] || continue
         i="" pr="-"
@@ -106,7 +107,7 @@ start_record() {
         [ "$i" = "$session" ] || continue
         n=${d##*/}; n=${n%.??????}
         [ "$n" != "${d##*/}" ] || continue
-        case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+        case "$n" in '') continue ;; esac
         case "$pr" in *[!A-Za-z0-9_]*|_*) continue ;; esac
         [ "${#pr}" -le 32 ] || continue
         hits=$((hits + 1)); sfolder=$d sname=$n sprofile=$pr srec=${f##*/}

@@ -257,8 +257,14 @@ touch "$A2/done"; : > "$A2/opened"; is "its own file doesn't" 7 "$(P --resume u-
 # One that gets its ID while the resume looks, beside an older record of that name: neither exit 3 nor the older session.
 au u-3 64; A2=$D; au u-3 65; mv "$D/session" "$D/later"; : > "$D/opened"; o=$(FINISH="$D" P --resume u-3); is "it gets its ID, beside an older session ($o)" 1 $?
 mv "$D/session" "$D/later"; : > "$D/opened"; rm "$A2/start"; o=$(FINISH="$D" P --resume u-3); is "beside one of an older version ($o)" 1 $?; rm -r "$D" "$A2"
+# By its ID: a start that was ended right after its window opened is no "no record", nor one that records its ID meanwhile.
+: > "$tmp/hold"; : > "$LOG"; HOLD="$tmp/hold" "$BASH" "$ps" --state-dir "$st" --role author --window u-5 --dir "$tmp/ws" --orchestrator o --item "${I}67" --stop spec > /dev/null 2>&1 & x=$!; pids+=("$x")
+for ((i = 0; i < 100; i++)); do grep -q new-window "$LOG" && break; sleep 0.1; done; D=$(ls -d "$st"/prompts/u-5.*); S=$(sed -n 's/^id=//p' "$D/opened"); kill "$x"; rm -f "$tmp/hold"; wait "$x" 2>/dev/null
+ok "opened holds the ID that the launcher has" grep -qF -- "--session-id $S" "$D/launcher.sh"; for x in "" --check; do ref "an ended start by its ID $x" 1 "right after its window opened: $D" "$S" $x; ref "and by its name $x" 1 "right after its window opened: $D" u-5 $x; done
+is "a tool's own error about a record isn't printed" "" "$(. "$here/lib/session-state.sh"; . "$here/lib/run-sessions.sh"; sed() { echo "sed: $2" >&2; }; rs_newer "$st/prompts" "$A" x author x 2>&1)"
+is "another ID is still no record" 3 "$(P --resume 12345678-8888-4111-a111-111111111111 >/dev/null; echo $?)"; printf 'id=%s\nprofile=\n' "$S" > "$D/later"; o=$(FINISH="$D" P --resume "$S"); is "one that records its ID meanwhile ($o)" 1 $?; rm -r "$D"
 # A resume under way is hidden by no folder that looks newer.
-au u-4 66; A2=$D; "$BASH" -c 'sleep 600; :' pr-session & x=$!; pids+=("$x"); mv "$A2/session" "$A2/session.resuming.$x"; mkdir "$st/prompts/u-4.zzzzzz"; D="$st/prompts/u-4.zzzzzz"; cp "$A2/prompt.md" "$D/"; touch -t 203001010000 "$D/prompt.md"
+au u-4 66; A2=$D; "$BASH" -c 'while :; do sleep 1; done' pr-session > /dev/null 2>&1 & x=$!; pids+=("$x"); mv "$A2/session" "$A2/session.resuming.$x"; mkdir "$st/prompts/u-4.zzzzzz"; D="$st/prompts/u-4.zzzzzz"; cp "$A2/prompt.md" "$D/"; touch -t 203001010000 "$D/prompt.md"
 printf 'id=%s\nprofile=\n' 12345678-9999-4111-a111-111111111111 > "$D/session"; ref "another call resumes it" 1 "a start of u-4 is under way" u-4
 cp "$A2/session.resuming.$x" "$D/session"; ref "the same ID twice, one without a record" 1 "2 start folders hold" "$S"; kill "$x"; rm -r "$D" "$A2"
 # A window name with a dot in front: its folder is a hidden one.
