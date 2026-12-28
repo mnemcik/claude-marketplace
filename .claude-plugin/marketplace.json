@@ -16,7 +16,7 @@
       "name": "independent-review",
       "source": "./plugins/independent-review",
       "description": "Independent, fresh-context review of a PR, branch, design, analysis or document: pinned version, read-only reviewers, every finding validated, coverage recorded, delta re-review until clean; for code, an optional separate security reviewer that runs in a container.",
-      "version": "0.4.1"
+      "version": "0.7.0"
     },
     {
       "name": "analysis",
@@ -28,13 +28,13 @@
       "name": "verified-analysis",
       "source": "./plugins/verified-analysis",
       "description": "Pick up one backlog item with a reviewed, decision-ready analysis: a draft by `analysis`, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner, and a repo item's analysis published or a not-valid item closed only on the owner's go; once the owner has decided, related issues get comments and links (after asking, in trackers the owner doesn't maintain). Never implements.",
-      "version": "0.3.0"
+      "version": "0.4.0"
     },
     {
       "name": "pr-workflow",
       "source": "./plugins/pr-workflow",
       "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), pr-head-ready for the author's hand-over line, pr-gate to set and read the gate status through a dedicated GitHub App, pr-identity to give author sessions a GitHub identity of their own, pr-fork-runs to start the workflow runs of their pull requests, pr-status to print the orchestrator's message to the owner, pr-usage to report what the flow's sessions cost, and a hook that names the rules before the first gh call to a configured repo.",
-      "version": "0.27.0"
+      "version": "0.30.0"
     },
     {
       "name": "assignment-workflow",

@@ -19,8 +19,9 @@
 # messages from other sessions and deny delegating to the role agents as subagents.
 #
 # Lean start (#89): the settings also turn off what no role uses (claude.ai connectors,
-# artifacts, workflows, three tools, 16 built-in skills), and the command has --no-chrome,
-# so a session starts with about 26,000 tokens less. It holds for that session only.
+# artifacts, workflows, three tools, 16 built-in skills) and cut every other skill's
+# description to 100 characters (#123: a role calls its skills by name), and the command has
+# --no-chrome, so a session starts with about 31,000 tokens less. It holds for that session only.
 # --full-start leaves all of that out, for an item that needs a browser or a connector.
 #
 # --checkout and each --add-dir must be
@@ -54,6 +55,11 @@
 # its new pane. On exit 0 or 5 the watch is superseded-checked and started under the tmux
 # server (bin/pr-pane-close); a failed start discards it. Old watches are pruned.
 #
+# Clean PATH (#132, full mode only): tmux gives a new window the caller's PATH, and Claude Code adds
+# each enabled plugin's bin/ folder at the end of it. So the launcher first removes every
+# .../plugins/cache/<marketplace>/<plugin>/<version>/bin entry; otherwise the oldest version handed
+# on from session to session would answer to a script's plain name.
+#
 # Session ID (#117, full mode only): the session gets a random --session-id. Once the start is done
 # (exit 0 or 5), the start's folder holds it in the file `session` (`id=…`, `profile=…`): by it the
 # `DONE` gate knows an author that was resumed, and makes its lost watch again.
@@ -64,6 +70,11 @@
 # settings that can't be read, or only some of the seven, refuse an author too. With all seven
 # empty, every session behaves as before, except that an author's start command names the settings
 # that this script read.
+#
+# Author sandbox (#456 there, step 3): with author_sandbox filled in, an author starts in Claude
+# Code's strict sandbox, with the keys and sign-ins of this machine out of its reach (lib/author-sandbox.sh).
+# The settings and the sandbox file are checked first, and whatever would leave a gap refuses the
+# start. The other roles start as before.
 #
 # Exit codes: 0 started (prints the window id and name); 1 usage error or refusal;
 # 2 manual mode (command printed); 5 the session stopped at a trust prompt, the start
@@ -88,6 +99,8 @@ done
 here=${self%/*}
 # shellcheck source=../lib/identity-settings.sh
 . "$here/../lib/identity-settings.sh" || die "can't read the plugin's lib/identity-settings.sh"
+# shellcheck source=../lib/author-sandbox.sh
+. "$here/../lib/author-sandbox.sh" || die "can't read the plugin's lib/author-sandbox.sh"
 # A value starting with -- is the next flag, not a value (--branch --continue).
 need() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
@@ -146,6 +159,7 @@ for f in ${folders[@]+"${folders[@]}"}; do
   case "$f" in /*) ;; *) die "not an absolute path: $f" ;; esac
   [ -d "$f" ] || die "not a directory: $f"
 done
+given=(${folders[@]+"${folders[@]}"}) # as given, for the author sandbox's look at the links on the way
 # Each folder is resolved once (links, ..) and the resolved path is granted; too-wide
 # folders are refused: /, the home folder, an ancestor of it, an ancestor of --dir.
 resolve() { # sets RESOLVED; no command substitution around it, so no newline is lost
@@ -269,7 +283,7 @@ check_values="$ID_JQ"'
           (["author_repos","intake_repos","tracker_repo"][] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string")
         else
           (keys7[] as $k | select(has($k) | not) | "missing key \($k)"),
-          (keys[] as $k | select((keys7 + ["standing_decisions","context_budget_tokens","end_check"] + gate_app + id_keys | index($k)) == null) | "unknown key \($k)"),
+          (keys[] as $k | select((keys7 + ["standing_decisions","context_budget_tokens","end_check","author_sandbox"] + gate_app + id_keys | index($k)) == null) | "unknown key \($k)"),
           (select(has("end_check")) | .end_check | select(type != "string" or test("[[:cntrl:]\u2028\u2029]")) | "end_check must be a string without control characters"),
           (select(has("context_budget_tokens")) | .context_budget_tokens | select(type != "number" or . != floor or . < 100000 or . >= 1e12) | "context_budget_tokens must be a whole number from 100000 to below 1e12"),
           (gate_app[] as $k | select(has($k)) | .[$k] | select(type != "string" or test("[[:cntrl:]\u2028\u2029\u0027]")) | "\($k) must be a string without control characters or a single quote"),
@@ -277,6 +291,7 @@ check_values="$ID_JQ"'
           (select((.gate_app_key_file | type) == "string" and .gate_app_key_file != "" and (.gate_app_key_file | startswith("/") | not)) | "gate_app_key_file must be an absolute path"),
           (select(((.gate_app_client_id // "") == "") != ((.gate_app_key_file // "") == "")) | "gate_app_client_id and gate_app_key_file go together: only one has a value"),
           identity_errors,
+          (select(has("author_sandbox")) | [.] | sandbox_read | .sandbox_error // empty),
           (strs[] as $k | select(has($k) and (.[$k] | type) != "string") | "\($k) must be a string"),
           (bools[] as $k | select(has($k) and (.[$k] | type) != "boolean") | "\($k) must be true or false"),
           (strs[] as $k | select(has($k) and (.[$k] | type) == "string" and (.[$k] | test("[[:cntrl:]\u2028\u2029]"))) | "\($k) has a control character"),
@@ -418,7 +433,7 @@ if [ "$profiled" = 1 ]; then
     done
   done
   if [ -n "$profile" ]; then
-    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, standing_decisions: (.standing_decisions // false), context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // ""), gate_app_client_id: (.gate_app_client_id // ""), gate_app_key_file: (.gate_app_key_file // ""), author_login: (.author_login // ""), author_app_client_id: (.author_app_client_id // ""), author_app_key_file: (.author_app_key_file // ""), push_app_client_id: (.push_app_client_id // ""), push_app_key_file: (.push_app_key_file // ""), fork_owner: (.fork_owner // ""), owner_login: (.owner_login // "")} + {profile: $p}') \
+    pvalues=$(printf '%s' "$own_content" | jq -c --arg p "$profile" '{author_repos, intake_repos, gate_status, standing_merge, standing_triage, bot_logins, tracker_repo, standing_decisions: (.standing_decisions // false), context_budget_tokens: (.context_budget_tokens // 400000), end_check: (.end_check // ""), gate_app_client_id: (.gate_app_client_id // ""), gate_app_key_file: (.gate_app_key_file // ""), author_login: (.author_login // ""), author_app_client_id: (.author_app_client_id // ""), author_app_key_file: (.author_app_key_file // ""), push_app_client_id: (.push_app_client_id // ""), push_app_key_file: (.push_app_key_file // ""), fork_owner: (.fork_owner // ""), owner_login: (.owner_login // ""), author_sandbox: (.author_sandbox // "")} + {profile: $p}') \
       || die "can't read profile $profile"
   fi
 fi
@@ -432,7 +447,97 @@ if [ "$manual" = 0 ]; then
 fi
 
 # The author identity: read where the session itself will read it, and checked with GitHub.
-identity=0 pi="$(cd -P "$here" && pwd)/pr-identity"
+identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
+# sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
+sandbox_check() {
+  local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
+  no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
+  [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
+  [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
+  command -v realpath >/dev/null 2>&1 || no "realpath not found"
+  sb_load "$ID_author_sandbox" || no "the sandbox file $ID_author_sandbox: $SB_ERROR"
+  sb_review "${PR_SESSION_CLAUDE:-claude}" "$dir" || no "$SB_ERROR"
+  # real PATH: where it leads, into SB_REAL, or no start.
+  real() { sb_real "$1" || no "$SB_STOP"; }
+  real "$HOME"; home=$SB_REAL
+  sb_places strict || no "$SB_ERROR"
+  for p in "${SB_PLACES[@]}"; do sb_plain "$p" || no "the path of a protected place holds a character that a rule would read as a pattern: $p"; done
+  # From inside, a key that is denied and one that isn't there look the same, so it is looked at here.
+  for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"}; do { [ -f "$p" ] && [ -r "$p" ]; } || no "can't read the key file $p, so nobody could tell whether it is protected"; done
+  # What the sandbox rests on, besides the protected places: commands and the Edit tool must not change it. The code
+  # that runs outside (this plugin's and the container script's) also gets a deny rule (sb_settings).
+  real "$here/.."; SB_CODE=("$SB_REAL"); real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
+  for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
+  rests=() hops=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
+  for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
+  # The Edit tool isn't held by the sandbox, so these get a deny rule too (sb_settings), with a profile or without.
+  SB_KEEP=(); for p in "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow"; do
+    real "$p"; sb_plain "$SB_REAL" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $SB_REAL"; SB_KEEP+=("$SB_REAL")
+  done
+  # The folders of PATH: what runs outside the sandbox (the container script, hooks, this machine's own shell) looks up
+  # its tools there. A tool there can be a link to one
+  # elsewhere, so `ways` are the folders that these links lead to or pass, and those with a link on the way to PATH's own.
+  # A link that leads nowhere counts too: what it names could be made. One that can't be followed can't be run either. One that isn't absolute means the current folder.
+  tools=() ways=() w="$PATH:"
+  way() { local h; for h; do case "$met" in *":$h:"*) ;; *) met="$met$h:"; ways+=("$h") ;; esac; done; }
+  while [ -n "$w" ]; do
+    p=${w%%:*} w=${w#*:}
+    case "$p" in /*) ;; *) no "PATH holds an entry that is empty or isn't an absolute path ('$p'), so tools would be looked up in the folder a session works in" ;; esac
+    case "$seen" in *":$p:"*) continue ;; esac
+    seen="$seen$p:"; sb_real "$p" || no "an entry of PATH: $SB_STOP"; tools+=("$SB_REAL"); way ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}
+    [ -d "$p" ] || continue
+    [ -r "$p" ] || no "the folder $p on PATH can't be listed, so nobody can tell where the tools in it are"
+    links=() texts=() i=0
+    while IFS= read -r -d '' l; do links+=("$l"); done < <(find "$p/" -maxdepth 1 -type l -print0 2>/dev/null)
+    [ ${#links[@]} -gt 0 ] || continue
+    way "$SB_REAL"
+    # There can be hundreds, so all are read at once. When that doesn't give one line for each, each is walked from itself.
+    while IFS= read -r l; do texts+=("$l"); done < <(readlink "${links[@]}" 2>/dev/null)
+    for l in "${links[@]}"; do
+      if [ ${#texts[@]} = ${#links[@]} ]; then case "${texts[$i]}" in /*) l=${texts[$i]} ;; *) l="$p/${texts[$i]}" ;; esac; fi
+      i=$((i + 1)); sb_walk "$l"; way ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}; case "$SB_END" in /*/*) way "${SB_END%/*}" ;; esac
+    done
+  done
+  # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them. Its real path goes into
+  # `checked`, and only that one is used from here on.
+  apart() {
+    local w
+    ! id_hidden "$1" || no "$2 $1 can't be told apart from a missing folder (a link that leads nowhere, or a folder above it that can't be opened)"
+    real "$1"; w=$SB_REAL
+    sb_plain "$w" || no "$2 $1 leads to a path with a character that a rule would read as a pattern, or a line break"
+    ! sb_in "$home" "$w" || no "$2 $1 is too wide"
+    for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
+    for p in ${hops[@]+"${hops[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which commands must not change: a link in it leads to a protected place"; done
+    for p in "${tools[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which is on PATH: what runs outside the sandbox looks up its tools there"; done
+    for p in ${ways[@]+"${ways[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, where a tool on PATH is, or a link on the way to it: what runs outside the sandbox looks up its tools there"; done
+    ! sb_swapped || no "$2 $1 is reached through the link $SB_LINK, and a command in the sandbox could have put it there. If you didn't make that link, remove it and put the folder back; if you did, write the real path instead: $w"
+    checked+=("$w")
+  }
+  checked=(); for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
+  SB_WRITE=(${checked[@]+"${checked[@]}"})
+  checked=(); apart "$dir" "the start folder"; dir=${checked[0]}
+  for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do ! sb_in "$dir" "$p" || no "the start folder $dir lies in the sandbox file's write entry $p, where another author could put a link in its place"; done
+  checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
+  folders=(${checked[@]+"${checked[@]}"})
+  [ -z "$checkout" ] || checkout=${folders[0]} # the session is told the name that it is granted
+  # The workspace's text for its sessions is read out here, where a link in its place would show the session any file.
+  preamble=""; p="$dir/.claude/pr-workflow/preamble.md"
+  if [ -e "$p" ] || [ -L "$p" ]; then sb_read "$p" || no "$p must be a regular file with no link on its way, because the session gets to read it"; preamble=$SB_TEXT; fi
+  # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
+  # those of the main checkout, where Claude Code reads and saves the local ones.
+  ! sb_loosens "$user_settings" "your user settings" || no "$SB_ERROR, which would loosen it"
+  tops=("$dir"); real "$dir"; p=$SB_REAL
+  while [ ! -e "$p/.git" ] && [ "$p" != / ]; do p=$(dirname "$p"); done
+  if [ -e "$p/.git" ]; then
+    tops+=("$p")
+    p=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$dir" worktree list --porcelain 2>/dev/null) && [ "${p#worktree /}" != "$p" ] || no "git can't say which repository the start folder is in"
+    p=${p%%$'\n'*}; tops+=("${p#worktree }")
+  fi
+  for f in "${tops[@]}"; do
+    for w in settings.json settings.local.json; do ! sb_loosens "$f/.claude/$w" "the start folder's settings" || no "$SB_ERROR, which would loosen it"; done
+  done
+  sandbox=1
+}
 if [ "$role" = author ]; then
   identity_load "$profile"
   case $? in
@@ -440,6 +545,7 @@ if [ "$role" = author ]; then
     2) ;;
     *) die "can't tell whether the author identity is configured: $ID_ERROR" ;;
   esac
+  [ -z "$ID_author_sandbox$ID_SANDBOX_ERROR" ] || sandbox_check
   if [ "$identity" = 1 ]; then
     PR_WORKFLOW_PROFILE=$profile bash "$pi" check >&2 || die "the author identity's check failed, so no author is started (README, pr-identity)"
   fi
@@ -482,10 +588,11 @@ fi
 
 # The settings.
 settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
-# The lean set (#89), the same for every role: today's settings above plus what no role
-# uses. This is its only copy; the flag that goes with it is --no-chrome, below.
+# The lean set (#89), the same for every role: today's settings above, plus what no role
+# uses turned off, plus short descriptions for the skills that stay (#123). This is its only
+# copy; the flag that goes with it is --no-chrome, below.
 if [ "$full" = 0 ]; then
-  settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)","ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]},"disableClaudeAiConnectors":true,"enableArtifact":false,"disableWorkflows":true,"skillOverrides":{"dataviz":"off","claude-api":"off","update-config":"off","keybindings-help":"off","loop":"off","schedule":"off","run":"off","eval-builder":"off","plugin-authoring":"off","fewer-permission-prompts":"off","claude-approvals":"off","claude-in-chrome":"off","ship-local":"off","steward":"off","init":"off","workflow-authoring":"off"}}'
+  settings='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)","ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]},"disableClaudeAiConnectors":true,"enableArtifact":false,"disableWorkflows":true,"skillListingMaxDescChars":100,"skillOverrides":{"dataviz":"off","claude-api":"off","update-config":"off","keybindings-help":"off","loop":"off","schedule":"off","run":"off","eval-builder":"off","plugin-authoring":"off","fewer-permission-prompts":"off","claude-approvals":"off","claude-in-chrome":"off","ship-local":"off","steward":"off","init":"off","workflow-authoring":"off"}}'
 fi
 if [ ${#folders[@]} -gt 0 ]; then
   settings=$(jq -nc --argjson base "$settings" '$base | .permissions.additionalDirectories = $ARGS.positional' --args "${folders[@]}") \
@@ -511,6 +618,8 @@ if [ "$profiled" = 1 ]; then
   fi
 fi
 
+if [ "$sandbox" = 1 ]; then settings=$(sb_settings "$settings") && [ -n "$settings" ] || die "can't build the sandbox's settings"; fi
+
 # The session's own ID (a version 4 UUID), which a resumed session keeps.
 sid=""
 if [ "$manual" = 0 ]; then
@@ -525,7 +634,8 @@ fi
 run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
 prompt="$run_dir/prompt.md"
 {
-  if [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
+  if [ "$sandbox" = 1 ]; then [ -z "$preamble" ] || printf '%s\n' "$preamble"
+  elif [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
   echo "Load the \`pr-workflow:pr-$role\` skill and follow it."
   echo
   echo "role: $role"
@@ -540,6 +650,11 @@ prompt="$run_dir/prompt.md"
   if [ "$cont" = 1 ]; then echo "continue: yes"; fi
   if [ -n "$watch" ]; then echo "predecessor-watch: $watch"; fi
 } > "$prompt" || die "can't write $prompt"
+# What was protected, for `pr-identity whoami` in the session, which can't see all of it.
+if [ "$sandbox" = 1 ]; then
+  PR_WORKFLOW_SANDBOX_PLACES="$run_dir/protected"
+  printf '%s\n' "${SB_PLACES[@]}" > "$PR_WORKFLOW_SANDBOX_PLACES" || die "can't write $PR_WORKFLOW_SANDBOX_PLACES"
+fi
 
 args=()
 [ "$identity" = 1 ] && args=(bash "$pi" run --)
@@ -551,7 +666,7 @@ if [ "$role" = author ]; then
   # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
   # this one's, so what decides which settings are read is written down, set or unset.
   unsets="" sets=""
-  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE; do
+  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE $([ "$sandbox" = 0 ] || echo PR_WORKFLOW_SANDBOX_PLACES); do
     case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=${!k:-}; case "$v" in ''|/*) ;; *) v="$PWD/$v" ;; esac ;; esac
     if [ -n "$v" ]; then
       v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
@@ -563,8 +678,13 @@ elif [ -n "$profile" ]; then
   envp="PR_WORKFLOW_PROFILE=$(printf '%q' "$profile") " envl="export PR_WORKFLOW_PROFILE=$(printf '%q' "$profile")"$'\n'
 fi
 
+# The start folder is looked up by its name again when the session starts. In the sandbox it has to be the one that was
+# checked, or its commands could write wherever a link leads that came there since. `env pwd` asks the system where the
+# session really is; the shell's own only looks up the name that it remembers.
+here_ok=""
+[ "$sandbox" = 0 ] || printf -v here_ok '{ { [ "$(env pwd -P)" = %q ] && [ . -ef %q ]; } || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; false; }; }' "$dir" "$dir"
 if [ "$manual" = 1 ]; then
-  printf 'cd %q && %s%s -- "$(cat %q)"%s\n' "$dir" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
+  printf 'cd %q && %s%s%s -- "$(cat %q)"%s\n' "$dir" "${here_ok:+$here_ok && }" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
   exit 2
 fi
 
@@ -573,6 +693,21 @@ launcher="$run_dir/launcher.sh"
   echo '#!/bin/bash'
   # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
   printf '%s' "$envl"
+  # The caller's plugin folders go (#132); Claude Code adds those of the versions it loads. Other entries stay as they are.
+  cat <<'EOS'
+clean_path() {
+  local re='/plugins/cache/[^/]+/[^/]+/[^/]+/bin/?$' rest="$PATH:" kept="" entry
+  while [ -n "$rest" ]; do
+    entry=${rest%%:*} rest=${rest#*:}
+    [[ $entry =~ $re ]] || kept="$kept:$entry"
+  done
+  # No entry left at all: an empty PATH would mean the current folder, which the caller's didn't have.
+  [ -n "$kept" ] || { echo "pr-session: PATH holds nothing but plugin folders" >&2; exit 1; }
+  PATH=${kept#:}
+}
+clean_path
+EOS
+  [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
@@ -609,7 +744,7 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")$([ "$sandbox" = 0 ] || printf 'is the start folder no longer the one that was checked, a link for example? ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then

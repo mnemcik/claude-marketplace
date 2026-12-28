@@ -158,7 +158,7 @@ setting() { awk 'p{print; exit} $0=="--settings"{p=1}' "$1"; }
 today='{"crossSessionInbound":"accept","permissions":{"deny":["Agent(pr-workflow:pr-author)","Agent(pr-workflow:pr-intake)","Agent(pr-workflow:pr-orchestrator)","Agent(pr-author)","Agent(pr-intake)","Agent(pr-orchestrator)"]}}'
 # The lean set (#89), written out here on its own: a change of the set must change this too.
 lean=$(jq -nc --argjson t "$today" '$t | .permissions.deny += ["ScheduleWakeup","ReportFindings","ShareOnboardingGuide"]
-  | . + {disableClaudeAiConnectors: true, enableArtifact: false, disableWorkflows: true, skillOverrides:
+  | . + {disableClaudeAiConnectors: true, enableArtifact: false, disableWorkflows: true, skillListingMaxDescChars: 100, skillOverrides:
     (["dataviz","claude-api","update-config","keybindings-help","loop","schedule","run","eval-builder","plugin-authoring",
       "fewer-permission-prompts","claude-approvals","claude-in-chrome","ship-local","steward","init","workflow-authoring"]
      | map({(.): "off"}) | add)}')
@@ -371,15 +371,25 @@ export TMUX=fake; : > "$LOG"
 out=$(pa --profile a "${pid[@]}" --window a-w1 --orchestrator a-orchestrator); rc=$?
 check "[1] profiled full start" 0 $rc "$out" "started @9 a-w1"
 launch a-w1; s=$(setting "$tmp/args-a-w1")
-check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {standing_decisions:false, context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", author_login:"", author_app_client_id:"", author_app_key_file:"", push_app_client_id:"", push_app_key_file:"", fork_owner:"", owner_login:"", profile:"a"}')"
+check "[1] pluginConfigs = a's values + the default budget + an empty end check + profile" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs["pr-workflow@m"].options')" "$(printf '%s' "$A" | jq -c '. + {standing_decisions:false, context_budget_tokens:400000, end_check:"", gate_app_client_id:"", gate_app_key_file:"", author_login:"", author_app_client_id:"", author_app_key_file:"", push_app_client_id:"", push_app_key_file:"", fork_owner:"", owner_login:"", author_sandbox:"", profile:"a"}')"
 check "[1] only the plugin's key" 0 0 "$(printf '%s' "$s" | jq -c '.pluginConfigs | keys')" '["pr-workflow@m"]'
 check "[1] deny on the profiles folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$pres/**)"
 check "[1] deny on the state folder" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[]')" "Edit(/$sres/**)"
-check "[1] a profiled start is lean too (#89)" 0 0 "$(printf '%s' "$s" | jq -c '[.disableClaudeAiConnectors, .enableArtifact, .disableWorkflows, (.skillOverrides | length), (.permissions.deny | index("ScheduleWakeup") != null)]')" "[true,false,true,16,true]"
+check "[1] a profiled start is lean too (#89)" 0 0 "$(printf '%s' "$s" | jq -c '[.disableClaudeAiConnectors, .enableArtifact, .disableWorkflows, .skillListingMaxDescChars, (.skillOverrides | length), (.permissions.deny | index("ScheduleWakeup") != null)]')" "[true,false,true,100,16,true]"
 check "[1] deny keeps the agent rules" 0 0 "$(printf '%s' "$s" | jq -r '.permissions.deny[0]')" "Agent(pr-workflow:pr-author)"
 check "[1] launcher exports the variable" 0 0 "$(cat "$(pl)")" "export PR_WORKFLOW_PROFILE=a"
 check "[1] the session gets the variable" 0 0 "$(cat "$tmp/args-a-w1.env")" "a"
 check "[1] profile line after orchestrator" 0 0 "$(grep -A1 '^orchestrator:' "$(plp)")" "profile: a"
+# A profiled start's launcher cleans PATH too (#132; the other cases are at the end).
+cat > "$tmp/bin/path-stub" <<'EOF2'
+#!/bin/bash
+printf '%s' "$PATH" > "$PATH_OUT"
+EOF2
+chmod +x "$tmp/bin/path-stub"
+out=$(PR_SESSION_CLAUDE="$tmp/bin/path-stub" pa --profile a "${pid[@]}" --window a-path --orchestrator a-orchestrator); check "[132] profiled start" 0 $? "$out" "started @9 a-path"
+base="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"   # not this shell's PATH: in a session it may hold plugin folders itself
+PATH_OUT="$tmp/path-a" PATH="$base:/c/plugins/cache/m/pr-workflow/0.21.0/bin" bash "$(pl)" </dev/null >/dev/null 2>&1
+ok "[132] profiled: the plugin folder is gone, the rest is the same" [ "$(cat "$tmp/path-a")" = "$base" ]
 check "[1] no tmux set-environment" 0 0 "$(grep -c set-environment "$LOG")" "0"
 # [2] manual mode.
 unset TMUX
@@ -741,6 +751,42 @@ for m in tmux print; do
   no "[117] manual ($m): no session ID in the command" grep -q -- --session-id <<< "$out"
   no "[117] manual ($m): no ID recorded" [ -e "$(dirname "$(pm "$out")")/session" ]
 done
+
+# The launcher removes the plugin folders that the caller's PATH hands on (#132).
+c=/c/plugins/cache
+# through ROLE PATH: the PATH that the command of a new full-mode start gets when its window has PATH.
+through() {
+  local more=() o
+  [ "$1" = author ] && more=(--item "$I" --stop spec)
+  o=$(PR_SESSION_CLAUDE="$tmp/bin/path-stub" run --role "$1" --window "s-path-$1" --dir "$tmp/ws" --orchestrator o ${more[@]+"${more[@]}"}) || { echo "no start: $o"; return; }
+  rm -f "$tmp/path"
+  PATH_OUT="$tmp/path" PATH="$2" bash "$(pl)" </dev/null >/dev/null 2>&1
+  cat "$tmp/path" 2>/dev/null || echo "not run"
+}
+export TMUX=fake
+for r in author intake orchestrator; do
+  got=$(through $r "$c/m/pr-workflow/0.21.0/bin:$base:$c/m/pr-workflow/0.22.0/bin:/last:$c/m/other/1.0.0/bin/:$c/m/pr-workflow/0.29.0/bin")
+  ok "[132] $r: every plugin's folders go, the rest stays in order" [ "$got" = "$base:/last" ]
+done
+like="$base:$c/x/bin:$c/m/p/1/bin/more:$c/m/p/1/x/bin:$c/m/p/1:/a folder/bin:/my/bin:/last"
+ok "[132] similar entries stay" [ "$(through intake "$like")" = "$like" ]
+ok "[132] a plugin folder below a path with a space goes" [ "$(through intake "$base:/a b/plugins/cache/m/p/1/bin:/last")" = "$base:/last" ]
+ok "[132] nothing to remove: unchanged, empty entries too" [ "$(through intake ":$base::/last:")" = ":$base::/last:" ]
+cat > "$tmp/bin/env-stub" <<'EOF2'
+#!/bin/bash
+printf '%s,%s,%s,%s' "$re" "$rest" "$kept" "$entry" > "$PATH_OUT"
+EOF2
+chmod +x "$tmp/bin/env-stub"
+out=$(PR_SESSION_CLAUDE="$tmp/bin/env-stub" run --role intake --window s-env --dir "$tmp/ws" --orchestrator o); check "[132] start for the variables" 0 $? "$out"
+re=1 rest=2 kept=3 entry=4 PATH_OUT="$tmp/vars" PATH="$base:$c/m/p/1/bin" bash "$(pl)" </dev/null >/dev/null 2>&1
+ok "[132] the session's own variables stay as they were" [ "$(cat "$tmp/vars" 2>/dev/null)" = "1,2,3,4" ]
+b=$(command -v bash); out=$(PATH="$c/m/p/1/bin" "$b" "$(pl)" 2>&1 </dev/null); check "[132] nothing but plugin folders: no start with an empty PATH" 1 $? "$out" "nothing but plugin folders"
+# Manual mode prints the same command whatever PATH holds (only the start's own folder differs).
+m1=$(unset TMUX; run --role intake --window s-pm --dir "$tmp/ws" --orchestrator o)
+m2=$(unset TMUX; PATH="$PATH:$c/m/pr-workflow/0.21.0/bin" run --role intake --window s-pm --dir "$tmp/ws" --orchestrator o)
+plain() { printf '%s' "$1" | sed 's/s-pm\.[A-Za-z0-9]*/s-pm.X/g'; }
+ok "[132] manual mode: the command doesn't depend on PATH" [ "$(plain "$m1")" = "$(plain "$m2")" ]
+no "[132] manual mode: the command doesn't touch PATH" grep -Eq '(^|[^_A-Z])PATH=|plugins/cache' <<< "$m2"
 
 echo "pr-session tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

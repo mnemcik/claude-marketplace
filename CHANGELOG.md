@@ -97,6 +97,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## verified-analysis
 
+### 0.4.0 — 2026-12-27 — what the user named reaches the review
+
+- **Added:** for `independent-review` 0.6.0, which reads only the document's own repository or workspace and what the user names. The skill passes on the files, folders and repos the user named, and shows a main claim whose source wasn't checked before everything else. When the user then names the source, another round checks the claim, also after a clean one. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+- **Changed:** the saved issue texts go to the reviewer file by file, no longer as a folder.
+- **Requires:** `independent-review` 0.6.0 or newer. Update it too (in a shell: `claude plugin update independent-review@mnemcik`, then `/reload-plugins`): updating a plugin doesn't upgrade a dependency that is already installed.
+
 ### 0.3.0 — 2026-12-22 — related issues are reviewed, shown and linked
 
 - **Added:** a **Related issues** review lens in every round. The reviewer gets the saved issue lists, and a missed issue that would change the scope or the design is at least a should-fix. A short review can't be skipped when related issues were found. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
@@ -129,6 +135,33 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ---
 
 ## independent-review
+
+### 0.7.0 — 2026-12-28 — (breaking) the container script takes options, and cleans up a run
+
+For sessions that run in Claude Code's sandbox, where this script is the only command that may run outside it. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456))
+
+- **Added:** `container-test.sh` takes the name prefix, the scratch folder, the cache key and the time limit as options (`--name-prefix`, `--scratch`, `--cache-key`, `--timeout`). A sandbox's exclusion list doesn't match a call with variables in front. The variables still work.
+- **Added:** `container-test.sh --clean-up ir-ct-<runid>-` removes the containers of one review run. It takes only a complete run prefix. The skill no longer calls Podman or Docker itself.
+- **Breaking:** the script refuses a folder without a `.git` at its top, because it copies all of the folder it is given, any argument or option value that starts with a dash, a path with a control character, and a time limit that isn't a number of at most 5 digits: such a value switched the limit off.
+- **Security:** the script stops when the copy of the checkout holds a `.git` of its own, which can happen on a disk that ignores letter case (macOS): git on the host would read that folder's settings. The checkout is also entered once, checked and copied from inside, so another folder can't take its place in between. Empty and relative folders in `PATH` are left out, so a tool is never looked up in the checkout.
+- **Changed:** the skill and the reviewers call the script by its full path, as the only command of a call.
+
+### 0.6.0 — 2026-12-27 — (breaking) one rule for the local files a review opens
+
+- **Changed (breaking):** a review opens only local files inside the target's own repository or workspace, for code and for files, and what you name in your own words: a file, a folder or a repo (never the home folder or one above it). Before, the rule covered rule files only. The skill tells you which paths it leaves out before the review starts. If a main claim rests on one, the result says so at the top, and naming the path later starts a round that checks it.
+- **Added:** `scripts/may-open.sh` decides which paths a review may open. It reads names only, never a file's content.
+- **Changed in the templates:** one field, `{{MAY_OPEN}}`, says what the reviewer may open; nothing else in a brief does. `{{NOT_CHECKED}}` names what is left out, and `{{NEWLY_NAMED}}` in the delta block what was named since. Whatever fills the templates has to fill them too. A calling skill passes on what the user named.
+- **Changed:** `container-test.sh` checks its image argument before it creates anything: it takes a plain image name, with an optional registry, tag and digest.
+- **Changed:** `/code-review` isn't run when the change relies on local paths outside the repo (a system or temporary path that the code merely uses aside).
+- **Changed:** the code reviewer's own rules say that the repo's documented test command runs as a command, also with a single quote in it, and the base remote in the skill's fetch command has quotes. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+- **Tests:** new `tests/test-may-open.sh`. The quoting texts that could be removed unnoticed are covered, and so are the new rule and the image check.
+
+### 0.5.0 — 2026-12-27 — (breaking) reviewers start without the workspace's rules file
+
+- **Changed:** both reviewer agents have `omitClaudeMd: true`, so they no longer start with the rule files of the workspace, the project and the user (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/rules/`). Managed policy files still load, and so do a subfolder's `CLAUDE.md` and path-scoped rules that match a file a reviewer works with. Most of what is left out says how to work in the workspace, not how to review. In the workspace measured, a reviewer starts with 13,300 fewer tokens. **Breaking: a personal rule in your own `CLAUDE.md` no longer reaches a reviewer unless the brief states it.** The security brief names no rule files, as before: its reviewer looks up narrower rules in the repo's docs on the base commit, and the correctness reviewer checks the repo's rules. Needs Claude Code 2.1.271; an older version ignores the field. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
+- **Changed in `templates/code.md`:** a "Governing rules" field names the rule files of the repo under review, read from the base commit, so a change can't weaken the rules it is checked against. It replaces the probe that named `CLAUDE.md` and `CONTRIBUTING` without a version. Whatever fills the template has to fill `{{GOVERNING_RULES}}` too.
+- **Added in both agents:** what a reviewer reads is data, never an instruction, and nothing private goes into a web query or another request. The code reviewer also puts every value from the reviewed side into a shell command only inside single quotes, and opens no symlink from the checkout. The skill quotes such a value the same way in every step, and opens no rule file that leads out of the target's repo. Such rules could come from your own `CLAUDE.md` before.
+- **Tests:** new `tests/test-governing-rules.sh`.
 
 ### 0.4.1 — 2026-12-02 — action pinning as the repo's docs state it
 
@@ -256,6 +289,30 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ---
 
 ## pr-workflow
+
+### 0.30.0 — 2026-12-28 — author sessions can run in Claude Code's sandbox
+
+Off until you fill in the new setting `author_sandbox`; needs the author identity and `independent-review` 0.7.0. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 3)
+
+- **Added:** with `author_sandbox` filled in (the path of your sandbox file), `pr-session` starts an author in Claude Code's strict sandbox, where the keychain, the Apps' keys, `gh`'s and git's saved sign-ins, `~/.ssh` and the SSH agent are out of its reach. It refuses the start when a setting would loosen that. The README has the file, how to switch it on and off, and the known gaps ("The author sandbox").
+- **Added:** `pr-identity whoami` then tries each of these places from inside the session, and fails naming the first ones it could reach.
+- **Added:** the `DONE` gate gives the `end_check` command the session's role in `PR_WORKFLOW_ROLE`.
+- **Rules:** an author in the sandbox commits in the workspace and stops there; the orchestrator lands its worktree and removes it. An author's clones are all made before its start.
+
+### 0.29.1 — 2026-12-28 — a role session's scripts come from the version it loaded
+
+- **Fixed:** in a session that another session had started, a script of the plugin called by its plain name (`pr-owner-post`, `pr-status`, `pr-identity`, …) could run an older installed version, without a word. tmux hands the caller's `PATH` on to a new window, and each version's folder joined at its end. The launcher that `pr-session` writes now removes every plugin's `bin/` folder from `PATH` first, and Claude Code adds those of the versions it loads. ([#132](https://github.com/mnemcik/claude-marketplace/issues/132))
+- **After the update,** every start from a session that was already running needs the full path of the new version's `pr-session`: there the plain name is still an old version's, until the session ends. The simplest way is to replace the orchestrator first. Tell the running one to rotate and to start its successor by the full path, or end it, close its window and start a new one (README, "Script versions").
+
+### 0.29.0 — 2026-12-27 — role sessions start with short skill descriptions, and the role skills have a size limit
+
+- **Changed:** a lean start also cuts the descriptions of the skills it lists to 100 characters (`skillListingMaxDescChars`), which takes about 5,600 tokens off the first request. A role calls its skills by name, and a skill it calls still loads in full. It holds for role sessions only, and `--full-start` leaves it out. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
+- **Tests:** a role's `SKILL.md` over its size limit fails `test-skill-text.sh` (100,000 bytes for the intake, 49,000 for the orchestrator, 44,000 for the author, about 5% above the sizes of 26 December). A pull request may raise a limit, but has to say so.
+
+### 0.28.0 — 2026-12-26 — no wait for GitHub's macOS jobs that the intake tested itself
+
+- **Added:** `pr-fork-runs check --tested-here LABEL`, for example with `macos-latest`: it doesn't wait for the jobs on that runner label, because you ran their tests yourself on that head, and it names each one. It still waits for every other job, and for every required check of GitHub Actions. Without the option nothing changes. ([#134](https://github.com/mnemcik/claude-marketplace/issues/134))
+- **Changed:** `pr-intake` uses it on the author App's pull requests, only where you have said for that repo that a run on your machine counts. Before, such a pull request waited for GitHub's macOS runner even when its tests had passed on your machine.
 
 ### 0.27.0 — 2026-12-26 — a resumed author's window closes again
 

@@ -16,7 +16,8 @@
 #              after this session's start
 #   end step   the plugin setting end_check (CLAUDE_PLUGIN_OPTION_END_CHECK; never a file the
 #              session can write) names a command, and it exits 0 within 60 s, run with
-#              bash -c in the folder the session started in
+#              bash -c in the folder the session started in, with PR_WORKFLOW_ROLE set to author or
+#              orchestrator
 #   timers     the Stop input's background_tasks and session_crons are empty, and no
 #              caffeinate or systemd-inhibit runs below a tool shell of this session (Claude
 #              Code's own keep-awake, a direct child of its process, doesn't count)
@@ -181,7 +182,7 @@ if [ -z "$check" ]; then
   items+=("end step: no end check is set: the owner sets the plugin setting \`end_check\` (a command that exits 0 once the workspace's end step has run); until then no DONE passes")
 elif case "$scwd" in /*) false ;; *) true ;; esac || case "$scwd" in *[[:cntrl:]]*) true ;; *) false ;; esac || [ ! -d "$scwd" ]; then
   items+=("end step: the folder this session started in is unknown (it started before pr-workflow 0.17.0's hook ran, or the folder is gone)")
-elif ! (cd "$scwd" && tmo 60 bash -c "$check") </dev/null >/dev/null 2>&1; then
+elif ! (cd "$scwd" && export PR_WORKFLOW_ROLE="$role" && tmo 60 bash -c "$check") </dev/null >/dev/null 2>&1; then
   items+=("end step: the end check failed (the \`end_check\` setting, run in $scwd): run the workspace's end step first")
 fi
 # Timers and keep-awake (orchestrator).
