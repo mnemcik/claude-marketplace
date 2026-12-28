@@ -56,7 +56,7 @@ au() { local w=$1 n=$2; shift 2; start author "$w" --item "$I$n" --stop spec "$@
 live() { local id=$1 w=$2; shift 2; "$tmp/bin/claude" -c 'while :; do sleep 1; done' ${PRE:-claude} --agent pr-workflow:pr-author --name "$w" "$@" --session-id "$id" -- text & PID=$!; pids+=("$PID"); }
 # helper ID WINDOW [more]: the same as `pr-identity run` has it, beside a session.
 printf '%s\n' '#!/bin/bash' 'while :; do sleep 1; done' > "$tmp/bin/pr-identity"
-helper() { local id=$1 w=$2; shift 2; bash "$tmp/bin/pr-identity" run -- claude --agent pr-workflow:pr-author --name "$w" "$@" --session-id "$id" -- text & PID=$!; pids+=("$PID"); }
+helper() { local id=$1 w=$2; shift 2; ${BY:-bash} "$tmp/bin/pr-identity" run -- claude --agent pr-workflow:pr-author --name "$w" "$@" --session-id "$id" -- text & PID=$!; pids+=("$PID"); }
 # ref NAME WANT-EXIT WANT-TEXT ARGS…: a refusal: the exit, the text, no window, and the folder as it was.
 state() { (cd "$st/prompts" && find . -exec ls -ld {} + | awk '{print $1, $NF}' | sort; ls -l ./*/prompt.md ./*/launcher.sh; find . -type f -exec cksum {} + | sort) | cksum; }
 ref() { local n=$1 want=$2 text=$3 b o rc; shift 3; b=$(state); : > "$LOG"
@@ -165,8 +165,9 @@ FORMS
 is "all forms were tried" 7 "$n"
 helper "$S" a-old; sleep 0.3
 is "the identity's helper alone isn't the session" 0 "$(P --resume a-old >/dev/null; echo $?)"; kill "$PID"; wait "$PID" 2>/dev/null
-for x in "x/pr-identity run -- claude" "claude x/pr-identity run y"; do PRE="$x" live "$S" a-old; sleep 0.3
-  ref "the helper's words elsewhere: $x" 4 "runs already" a-old; kill "$PID"; wait "$PID" 2>/dev/null; done
+BY="$tmp/bin/claude" helper "$S" a-old; sleep 0.3; ref "the helper's words, but not run by bash" 4 "runs already" a-old; kill "$PID"; wait "$PID" 2>/dev/null
+bash -c 'while :; do sleep 1; done' "$tmp/x/pr-identity" run -- claude --agent pr-workflow:pr-author --session-id "$S" & PID=$!; pids+=("$PID"); sleep 0.3
+ref "the helper's words after an option" 4 "runs already" a-old; kill "$PID"; wait "$PID" 2>/dev/null
 # Not now.
 grounds() { # OPTION…: the refusals that --check gives too
   touch -t 203001010000 "$D/prompt.md"; ref "a newer start for the item $*" 1 "newer start replaced a-3: a-4" a-3 "$@"; touch -t 200001010000 "$D/prompt.md"
