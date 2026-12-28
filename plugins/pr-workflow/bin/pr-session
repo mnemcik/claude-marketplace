@@ -588,7 +588,7 @@ clean_path() {
     entry=${rest%%:*} rest=${rest#*:}
     [[ $entry =~ $re ]] || kept="$kept:$entry"
   done
-  # An empty PATH would mean the current folder.
+  # No entry left at all: an empty PATH would mean the current folder, which the caller's didn't have.
   [ -n "$kept" ] || { echo "pr-session: PATH holds nothing but plugin folders" >&2; exit 1; }
   PATH=${kept#:}
 }
