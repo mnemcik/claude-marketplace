@@ -67,7 +67,7 @@ part_gets() {
   is "writing" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$HOME/Library/Caches/go-build\",\"/opt/x\"]"
   h=$(j '.sandbox.network.allowedDomains[]'); for x in github.com api.github.com productionresultssa0.blob.core.windows.net productionresultssa199.blob.core.windows.net proxy.golang.org '*.example.com:443'; do grep -Fxq -- "$x" <<< "$h" && ok || no "host $x is missing"; done
   is "no other host" "$(wc -l <<< "$h" | tr -d ' ')" 144
-  places="$tmp/keys/gate.pem $tmp/keys/au.pem $tmp/dot/real.pem $tmp/keys/pu.pem $HOME/.ssh $tmp/dot/id $HOME/.config/gh $tmp/xdg/gh $HOME/.netrc $HOME/.git-credentials $HOME/.config/git/credentials $tmp/xdg/git/credentials $HOME/notes"
+  places="$tmp/keys/gate.pem $tmp/keys/au.pem $tmp/dot/real.pem $tmp/keys/pu.pem $HOME/.ssh $tmp/dot/id $HOME/.config/gh $tmp/xdg/gh $HOME/.netrc $HOME/.git-credentials $HOME/.config/git/credentials $tmp/xdg/git/credentials $HOME/.local/share/containers/podman/machine $HOME/notes"
   [ "$(uname -s)" != Darwin ] || places="$places $HOME/Library/Keychains"
   for p in $places; do
     is "$p is closed to commands" "$(j ".sandbox.filesystem.denyRead | index(\"$p\") != null")" true
@@ -80,7 +80,18 @@ part_gets() {
   l=$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_SANDBOX_PLACES=\([^ ]*\) .*/\1/p'); is "the session gets the list" "$(sort "$l")" "$(j '.sandbox.filesystem.denyRead[]' | sort)"
   reset; s "${A[@]}"; c=$(conf); is "an empty sandbox file" "$(j '[.sandbox.filesystem.allowWrite, .sandbox.network.allowLocalBinding, (.sandbox.network.allowedDomains | length)] | tojson')" "[[],false,142]"
   s "${A[@]}" --full-start; is "a full start" "$rc" 2; has "a full start has it too" "$out" "failIfUnavailable"
+  XDG_DATA_HOME="$tmp/data" s "${A[@]}"; has "a moved folder of Podman's" "$out" "$tmp/data/containers/podman/machine"
   GH_CONFIG_DIR="$tmp/mygh" s "${A[@]}"; has "a moved gh folder" "$out" "$tmp/mygh"
+  # What a folder is follows from the setting that names it, not from how its path looks.
+  GH_CONFIG_DIR="$tmp/pr-workflow/identity/s.own/gh" s "${A[@]}"; has "a gh folder that looks like a session's" "$out" "$tmp/pr-workflow/identity/s.own/gh"
+  PR_IDENTITY_DIR="$tmp/s.1" GH_CONFIG_DIR="$tmp/s.1/gh" s "${A[@]}"; hasnt "a session's own isn't protected" "$out" "$tmp/s.1/gh"
+  for x in "$tmp/profiles/c" "$tmp/pr-workflow/profiles/x.json"; do
+    mkdir -p "$x"; cp "$tmp/cfg/settings.json" "$x/"; CLAUDE_CONFIG_DIR=$x s "${A[@]}"; is "the config folder $x: $out" "$rc" 2; c=$(conf)
+    is "its keys are closed" "$(j "[\"$tmp/keys/gate.pem\", \"$tmp/keys/au.pem\", \"$tmp/keys/pu.pem\"] - .sandbox.filesystem.denyRead | length")" 0
+  done
+  is "a key of the identity that wasn't found" "$(. "$here/lib/author-sandbox.sh"; ID_push_app_key_file=/x/pu.pem; sb_keys || echo "$SB_ERROR" | grep -c /x/pu.pem)" 1
+  s "${A[@]}"; c=$(conf); mkdir -p "$tmp/state"; for p in "$tmp/xdg/pr-workflow/profiles" "$tmp/ss" "$tmp/state/pr-workflow"; do is "can't be edited, also without a profile: $p" "$(j ".permissions.deny | map(select(. == \"Edit(/$p/**)\")) | length")" 1; done
+  if [ "$(uname -s)" = Darwin ] && [ -d "/System/Volumes/Data$tmp/co" ]; then s "${A[@]}" --checkout "/System/Volumes/Data$tmp/co"; c=$(conf); x=$(cat "$(printf '%s\n' "$out" | tail -n 1 | sed 's/.*"$(cat \(.*\))".*/\1/')"); has "a second name: the session is told the name it is granted" "$x" "checkout: $(j '.permissions.additionalDirectories[0]')"$'\n'; fi
 
   if [ -L /tmp ]; then echo '{"write":["/tmp"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder behind a link that root owns, by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" '["/private/tmp"]'; reset; fi
   ln -s "$tmp/later" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "what a link that leads nowhere names" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later\") != null")" true
@@ -93,6 +104,7 @@ part_gets() {
   for r in intake orchestrator; do s --role $r; is "$r starts" "$rc" 2; hasnt "$r has no sandbox" "$out" andbox; a=$out; user "$(with 'del(.author_sandbox)')"; s --role $r; is "$r starts the same without the setting" "$(same "$out")" "$(same "$a")"; reset; done
   user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; is "an author without the setting" "$rc" 2; hasnt "no sandbox" "$out" andbox; hasnt "no allow rule" "$out" '"allow'
   user "$(with '.author_sandbox = ""')"; echo '{"sandbox":{}}' > "$tmp/ws/.claude/settings.json"; rm "$STUB/plugins"; s "${A[@]}"; is "nothing of it is checked then" "$rc" 2; hasnt "empty: no sandbox" "$out" andbox; reset
+  : > "$tmp/cfg/settings.json"; s "${A[@]}"; is "empty user settings: $out" "$rc" 2; hasnt "empty user settings: no sandbox" "$out" andbox; reset
   user "$(with '.author_sandbox = 5')"; s --role intake; is "a wrong value stops authors only" "$rc" 2
 }
 
@@ -153,6 +165,15 @@ part_paths() {
   rm -f "$STUB/ran"; (cd "$tmp/sd" && bash "$STUB/launcher") >/dev/null 2>&1; is "the launcher in the checked folder" "$(cat "$STUB/ran" 2>/dev/null)" ran
   rm -f "$STUB/ran"; x=$(cd "$tmp/sd2" && bash "$STUB/launcher" 2>&1); is "the launcher in another" "$?" 1; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
   mkdir "$tmp/wide"; mkdir "$tmp/wide/start"; echo "{\"write\":[\"$tmp/wide\"]}" > "$sbf"; s "${A[@]}" --dir "$tmp/wide/start"; is "a start folder in a write folder" "$rc" 1; has "it says why" "$out" "lies in the sandbox file's write entry"; reset
+  # The folders of PATH: the container script and the hooks look up their tools there.
+  mkdir -p "$tmp/tl/bin" "$tmp/tl/other" "$tmp/tl2"; ln -s "$tmp/tl/bin" "$tmp/tl2/link"
+  onpath() { local PATH=$PATH; PATH="$1"; refuses "$2" "$3"; }
+  for x in "$tmp/tl/bin" "$tmp/tl" "$tmp/tl/bin/sub"; do jq -nc --arg w "$x" '{write: [$w]}' > "$sbf"; onpath "$PATH:$tmp/tl/bin" "write $x with a folder on PATH" "meets $tmp/tl/bin, which is on PATH"; done
+  jq -nc --arg w "$tmp/tl2" '{write: [$w]}' > "$sbf"; onpath "$tmp/tl2/link:$PATH" "a link on the way to one" "which is on the way to a folder on PATH, through a link"
+  jq -nc --arg w "$tmp/later" '{write: [$w]}' > "$sbf"; onpath "$PATH:$tmp/later/bin" "one that isn't there yet" "which is on PATH"
+  for x in "$PATH:" ":$PATH" "$PATH::/usr/bin" "bin:$PATH" "$PATH:."; do onpath "$x" "PATH with an entry that isn't absolute" "PATH holds an entry"; done
+  jq -nc --arg w "$tmp/tl/other" '{write: [$w]}' > "$sbf"; x=$PATH; PATH="$PATH:$tmp/tl/bin:$tmp/tl/bin"; s "${A[@]}"; PATH=$x; is "a folder next to one: $out" "$rc" 2; reset
+  mkdir "$tmp/ws/bin"; onpath "$PATH:$tmp/ws/bin" "the start folder holds one" "the start folder $tmp/ws meets $tmp/ws/bin"
   # The workspace's text: an author could commit a link in its place, and the next session would be shown any file.
   first() { cat "$(printf '%s\n' "$out" | tail -n 1 | sed 's/.*"$(cat \(.*\))".*/\1/')"; }
   mkdir "$tmp/ws/.claude/pr-workflow"; printf 'line one\n\nlast\n' > "$tmp/ws/.claude/pr-workflow/preamble.md"; s "${A[@]}"; is "the workspace's text" "$(first | sed -n '1,5p')" $'line one\n\nlast\n\nLoad the `pr-workflow:pr-author` skill and follow it.'
@@ -279,7 +300,7 @@ part_whoami() {
   held; w; has "nothing reached: it goes on to GitHub" "$out" "$past"
   mkdir "$HOME/.ssh"; ln -s /dev/null "$HOME/.netrc"; w; has "how Linux shows a denied folder and file" "$out" "$past"; rm "$HOME/.netrc"; echo k > "$HOME/.ssh/id"; w; has "a folder" "$out" "reached from here: $HOME/.ssh"; hasnt "only that" "$out" ".ssh;"; chmod 000 "$HOME/.ssh"; w; has "a folder that can't be listed" "$out" "$past"; chmod 700 "$HOME/.ssh"; rm -r "${HOME:?}/.ssh"
   for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
-  for x in .netrc .git-credentials .config/gh .config/git/credentials; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
+  for x in .netrc .git-credentials .config/gh .config/git/credentials .local/share/containers/podman/machine; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
   echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
   mkdir "$HOME/notes"; : > "$HOME/notes/"$'\n'"q"; w; has "a folder whose first name starts with a line break" "$out" "$HOME/notes"; rm -r "${HOME:?}/notes"
   mkdir "$HOME/notes"; (cd "$HOME/notes" && seq 1 5000 | xargs touch); w; has "a folder with many files" "$out" "$HOME/notes"; rm -r "${HOME:?}/notes"

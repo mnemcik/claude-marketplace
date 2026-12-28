@@ -247,13 +247,13 @@ The setting is the absolute path of your **sandbox file**, for example `~/.confi
 | Key | Adds |
 |---|---|
 | `hosts` | hosts that commands may reach, besides `github.com`, `api.github.com` and the hosts GitHub serves CI logs from |
-| `write` | folders that commands may write, besides the session's working folders and Claude Code's own temporary folder |
-| `local_ports` | `true` lets tests start a local web server |
+| `write` | folders that commands may write, besides the session's working folders and Claude Code's own temporary folder. Not one that is on your `PATH`, or holds or lies in one that is (refused), and not one that holds a shell's start-up file such as `~/.zshrc` (not checked): both decide what runs outside the sandbox |
+| `local_ports` | `true` lets tests start a local web server. On a Mac it also lets every command connect to all services that listen on this machine: leave it off while one runs there that asks for no sign-in |
 | `protect` | more places that nobody in the session may read |
 
 Any other key refuses the start. The file must be yours, no link, and writable by nobody else, like a profile. A `write` folder and the session's own folders must not hold, or lie in, a protected place, the profiles, the sandbox file, Claude Code's config, the plugin's state folder, or the folder of this plugin or of `independent-review`. They are compared as what they are on the disk, not only by name, so a second name of a protected folder is refused too. So is a folder that holds a link through which one of these is reached, and a folder that isn't there yet when its name can't be told apart from a protected one's. The start is also refused when the way to a protected place, or a link in one, can't be followed to its end: links in a circle, or a folder that can't be opened. A link on the way to a folder that commands can write is accepted only when root owns it, such as `/tmp` on a Mac: a session can put a link in the place of such a folder, and the next start would follow it. The message names the link and where it leads. If you didn't make that link, remove it and put the folder back; if you did, write the real path instead. The start folder's `.claude/pr-workflow/preamble.md` must be a regular file with no link on its way, because the launcher reads it out to the session. The paths in `author_sandbox` and in the settings that name a key file must not hold `..`.
 
-**Always protected:** the Mac's keychain folder, every key file that this plugin's settings and profiles name, your `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials` and git's `credentials` file in the config folder. Each counts as written and by its real path. What a link in a protected folder leads to is protected too, so don't protect a folder that links to something the session needs, such as a virtual environment with its link to Python.
+**Always protected:** the Mac's keychain folder, every key file that this plugin's settings and profiles name, your `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, git's `credentials` file in the config folder, and Podman's machine folder (`~/.local/share/containers/podman/machine`): with the key in it, a session that has `local_ports` could log in to Podman's virtual machine, where your folders are mounted, and read a protected file there (tried). Each counts as written and by its real path. What a link in a protected folder leads to is protected too, so don't protect a folder that links to something the session needs, such as a virtual environment with its link to Python.
 
 **What stops a start:**
 - the sandbox isn't available (Claude Code itself then ends), or the identity isn't configured;
@@ -263,7 +263,7 @@ Any other key refuses the start. The file must be yours, no link, and writable b
 
 **The author checks the result.** `pr-identity whoami`, which it runs at its start and after a compaction, tries to open each protected place, to get at the saved sign-ins, to reach the SSH agent and to write into the plugin's state folder. If one attempt works, it fails and names it, and the author stops. `whoami` prints how many places it tried.
 
-**An author started by hand** needs the command that `pr-session --print` prints. A plain `pr-identity run -- claude` has no sandbox, and `whoami` stops it.
+**An author started by hand** needs the command that `pr-session --print` prints. Run it in a shell with the same `PATH`, because that one was checked. A plain `pr-identity run -- claude` has no sandbox, and `whoami` stops it.
 
 #### Switching it on and off
 
@@ -287,6 +287,10 @@ It holds against mistakes and misled sessions. It isn't a wall.
 6. **Data can still leave** through the allowed hosts, and through the service that `enableWeakerNetworkIsolation` opens (`gh` needs it on a Mac to check certificates).
 7. **The keychain rule** rests on how macOS works today. `whoami` tries it at every start, so a change shows at once.
 8. **The launcher looks once, at the start.** It doesn't search a folder to write in for hard links to a protected file, nor notice that the start folder's `preamble.md` is one, and what changes later is up to the sandbox. When another author swaps a shared folder for a link after that look, the new session can't write through it (tried with Claude Code 2.1.358). The start folder must not lie in a `write` folder (refused) or in another author's working folder (not checked), and the start stops when it is no longer the folder that was checked; between that last look and Claude Code's own start some seconds remain, because the session signs in then. On Linux, a protected folder that is mounted a second time elsewhere can probably still be read there (not tried); on a Mac the sandbox refused a key under each second name that was tried.
+9. **Services on this machine.** With `local_ports` on, a Mac lets commands connect to everything that listens there, not only to what a test started. A service without a sign-in (a debugger's port, a local web app) can then do things for the session outside the sandbox. So can one whose key the session can read: Podman's is protected, but if another tool runs a virtual machine with your folders in it (Lima, Colima, OrbStack; not tried), add the folder of its SSH key to `protect`.
+10. **Authors that run side by side** can read each other's App tokens in the state folder, which end within an hour. Within one setup they have the same rights; another profile's may have others.
+11. **Settings managed for the whole machine** can widen the sandbox like your own settings, and the launcher doesn't look at them.
+12. **`independent-review` is known by its name.** A plugin of that name from another marketplace gets the same exclusion when it is the only one installed.
 
 ### pr-fork-runs
 

@@ -450,7 +450,7 @@ fi
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p home rests hops tops checked
+  local f w p home rests hops tops checked tools ways seen=:
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -470,6 +470,19 @@ sandbox_check() {
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
   rests=() hops=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
   for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
+  # The Edit tool isn't held by the sandbox, so these get a deny rule too (sb_settings), with a profile or without.
+  SB_KEEP=(); for p in "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow"; do
+    real "$p"; sb_plain "$SB_REAL" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $SB_REAL"; SB_KEEP+=("$SB_REAL")
+  done
+  # The folders of PATH: what runs outside the sandbox (the container script, hooks, this machine's own shell) looks up
+  # its tools there. `ways` are the folders that hold a link on the way to them. One that isn't absolute means the current folder.
+  tools=() ways=() w="$PATH:"
+  while [ -n "$w" ]; do
+    p=${w%%:*} w=${w#*:}
+    case "$p" in /*) ;; *) no "PATH holds an entry that is empty or isn't an absolute path ('$p'), so tools would be looked up in the folder a session works in" ;; esac
+    case "$seen" in *":$p:"*) continue ;; esac
+    seen="$seen$p:"; real "$p"; tools+=("$SB_REAL"); ways+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
+  done
   # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them. Its real path goes into
   # `checked`, and only that one is used from here on.
   apart() {
@@ -480,6 +493,8 @@ sandbox_check() {
     ! sb_in "$home" "$w" || no "$2 $1 is too wide"
     for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
     for p in ${hops[@]+"${hops[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which commands must not change: a link in it leads to a protected place"; done
+    for p in "${tools[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which is on PATH: what runs outside the sandbox looks up its tools there"; done
+    for p in ${ways[@]+"${ways[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which is on the way to a folder on PATH, through a link: what runs outside the sandbox looks up its tools there"; done
     ! sb_swapped || no "$2 $1 is reached through the link $SB_LINK, and a command in the sandbox could have put it there. If you didn't make that link, remove it and put the folder back; if you did, write the real path instead: $w"
     checked+=("$w")
   }
@@ -489,6 +504,7 @@ sandbox_check() {
   for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do ! sb_in "$dir" "$p" || no "the start folder $dir lies in the sandbox file's write entry $p, where another author could put a link in its place"; done
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
+  [ -z "$checkout" ] || checkout=${folders[0]} # the session is told the name that it is granted
   # The workspace's text for its sessions is read out here, where a link in its place would show the session any file.
   preamble=""; p="$dir/.claude/pr-workflow/preamble.md"
   if [ -e "$p" ] || [ -L "$p" ]; then sb_read "$p" || no "$p must be a regular file with no link on its way, because the session gets to read it"; preamble=$SB_TEXT; fi

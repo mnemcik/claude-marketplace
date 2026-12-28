@@ -89,7 +89,7 @@ id_safe_dir() {
 
 # identity_load [PROFILE]: the settings of that profile, or without one of the user settings.
 # Returns 0 configured (sets ID_<setting> and the array ID_REPOS), 2 not configured, 1 with the reason in ID_ERROR.
-# With 0 and 2 also ID_author_sandbox, or what is wrong with that setting in ID_SANDBOX_ERROR.
+# With 0 and 2 also ID_author_sandbox (empty for an empty settings file), or what is wrong with that setting in ID_SANDBOX_ERROR.
 # ID_* are read by the scripts that source this file.
 # shellcheck disable=SC2034
 identity_load() {
@@ -117,7 +117,7 @@ identity_load() {
       end' "$f" 2>/dev/null) || { ID_ERROR="the user settings $f can't be read as JSON"; return 1; }
   fi
   case "$out" in '{"none":true'*|'{"values":'*)
-    { IFS= read -r ID_author_sandbox; IFS= read -r ID_SANDBOX_ERROR; } < <(printf '%s' "$out" | jq -r '.sandbox, .sandbox_error // ""') \
+    { IFS= read -r ID_author_sandbox; IFS= read -r ID_SANDBOX_ERROR; } < <(printf '%s' "$out" | jq -r '.sandbox // "", .sandbox_error // ""') \
       || { ID_ERROR="the settings couldn't be read"; return 1; } ;;
   esac
   case "$out" in

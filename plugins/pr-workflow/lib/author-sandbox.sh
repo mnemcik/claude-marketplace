@@ -124,25 +124,31 @@ sb_add() {
   return $rc
 }
 # sb_keys: every key file that a pr-workflow setting names (`…_key_file`), of every profile and of the user settings,
-# into SB_KEYS. Returns 1 with the reason in SB_ERROR.
+# into SB_KEYS. Which of the two a file is follows from where it is looked for, never from its path: a config folder can
+# have any name. The key files that the identity loaded have to be among them. Returns 1 with the reason in SB_ERROR.
 sb_keys() {
-  local f out k l pick
+  local f out k l pick user=1 x
   pick='to_entries[] | select(.key | endswith("_key_file")) | .key as $k | .value | select(. != null and . != "") | if type != "string" or test("[[:cntrl:]]") or (startswith("/") | not) then error("bad") else "\($k)\t\(.)" end'
   SB_KEYS=()
   for f in "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" "${XDG_CONFIG_HOME:-${HOME:-}/.config}"/pr-workflow/profiles/*.json; do
+    if [ "$user" = 1 ]; then l="(.pluginConfigs // {}) | to_entries[] | select(.key | startswith(\"pr-workflow@\")) | .value.options // {} | $pick"; else l=$pick; fi
+    user=0 # the first one is the user settings
     [ -e "$f" ] || [ -L "$f" ] || continue
-    case "$f" in
-      */profiles/*.json) out=$(jq -r "$pick" "$f" 2>/dev/null) ;;
-      *) out=$(jq -r "(.pluginConfigs // {}) | to_entries[] | select(.key | startswith(\"pr-workflow@\")) | .value.options // {} | $pick" "$f" 2>/dev/null) ;;
-    esac || { SB_ERROR="can't read which key files $f names"; return 1; }
+    out=$(jq -r "$l" "$f" 2>/dev/null) || { SB_ERROR="can't read which key files $f names"; return 1; }
     while IFS=$'\t' read -r k l; do
       [ -n "$l" ] || continue
       ! sb_dots "$l" || { SB_ERROR="the setting $k in $f holds \`..\`: $l"; return 1; }
       SB_KEYS+=("$l")
     done <<< "$out"
   done
+  for k in ID_author_app_key_file ID_push_app_key_file; do
+    l=${!k:-}; [ -n "$l" ] || continue
+    for x in ${SB_KEYS[@]+"${SB_KEYS[@]}"}; do [ "$x" != "$l" ] || continue 2; done
+    SB_ERROR="the identity uses the key file $l, but it isn't among the key files found in the settings, so it wouldn't be protected"; return 1
+  done
 }
-# sb_places [strict]: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and
+# sb_places [strict]: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, the
+# key to Podman's virtual machine (it has your folders mounted, and a session with local_ports reaches its SSH port), and
 # SB_PROTECT. "strict", from outside: a place that holds the home folder is an error, because the session works in there,
 # and so is a protected folder that can't be searched for links, or a way that can't be followed to its end; from inside,
 # none can be. SB_HOPS gets what sb_walk passes on the way out of a protected folder. Returns 1 with the reason in SB_ERROR.
@@ -154,9 +160,10 @@ sb_places() {
   sb_keys || return 1
   [ "$(uname -s)" != Darwin ] || add "$HOME/Library/Keychains" || return 1
   for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"} "$HOME/.config/gh" "$c/gh" "$HOME/.ssh" "$HOME/.netrc" "$HOME/.git-credentials" \
-           "$HOME/.config/git/credentials" "$c/git/credentials" ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do add "$p" || return 1; done
+           "$HOME/.config/git/credentials" "$c/git/credentials" \
+           "$HOME/.local/share/containers/podman/machine" "${XDG_DATA_HOME:-$HOME/.local/share}/containers/podman/machine" ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do add "$p" || return 1; done
   # The owner's own gh folder, where they moved it. In a session of `pr-identity run` the variable names the App's.
-  case "${GH_CONFIG_DIR:-}" in ''|*/pr-workflow/identity/s.*) ;; *) add "$GH_CONFIG_DIR" || return 1 ;; esac
+  [ -z "${GH_CONFIG_DIR:-}" ] || { [ -n "${PR_IDENTITY_DIR:-}" ] && [ "$GH_CONFIG_DIR" = "$PR_IDENTITY_DIR/gh" ]; } || add "$GH_CONFIG_DIR" || return 1
   # A file that is only linked into a protected folder can be read by its real path too, and so on from there: the
   # list grows while it is gone through. Only what isn't in a place already is added, so it ends.
   i=0; sb_real "$HOME"; home=$SB_REAL
@@ -267,12 +274,12 @@ sb_review() {
 # real paths. They aren't looked up again, because a link could have changed since.
 sb_settings() {
   jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
-    --argjson code "$(printf '%s\n' "${SB_CODE[@]}" | jq -Rn '[inputs]')" \
+    --argjson code "$(printf '%s\n' "${SB_CODE[@]}" "${SB_KEEP[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
     --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
     --argjson write "$(printf '%s\n' ${SB_WRITE[@]+"${SB_WRITE[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
     $base
-    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given] | unique | map("Edit(/\(.))")) + ($code | unique | map("Edit(/\(.)/**)")))
+    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given] | unique | map("Edit(/\(.))")) + (($code | unique | map("Edit(/\(.)/**)")) - $base.permissions.deny))
     | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)"])
     | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
         excludedCommands: ["\($script) *"],
