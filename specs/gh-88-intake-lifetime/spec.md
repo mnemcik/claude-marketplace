@@ -6,6 +6,8 @@
   changed by https://github.com/mnemcik/claude-marketplace/issues/88#issuecomment-8048630612. Reasons and evidence:
   [analysis.md](analysis.md). The condition for building it is met: 25 intakes with the lean start averaged 1.48 review
   rounds, and the limit was 1.8 (https://github.com/mnemcik/claude-marketplace/issues/123#issuecomment-8103732616).
+- **Amended** in R2 (the row `not clean`), R4.5 (merged meanwhile) and criteria 4 and 11 by
+  https://github.com/mnemcik/claude-marketplace/pull/150#issuecomment-8159613032.
 - **Version:** `pr-workflow`, the next free minor; not breaking. `independent-review` doesn't change.
 - **Based on:** `main` at `ad7f050` (0.27.0). Paths are under `plugins/pr-workflow/`.
 
@@ -71,7 +73,7 @@ due follows from the newest result:
 |---|---|
 | none | always |
 | `clean` | the pull request's own diff has changed since that result's head. An update from the default branch alone leaves it unchanged (`git patch-id --verbatim`), so it needs no round, as today. If the two can't be compared, a round is due |
-| `not clean` | the author handed back after it: a newer "head ready" line, also for the same head; for an outside contributor an answer in every thread and a push, as today; for a bot a head other than the result's |
+| `not clean` | the author handed back after it: a newer "head ready" line, also for the same head; for an outside contributor an answer in every thread and a push, as today; for a bot a head other than the result's. Also when the owner has answered a question about that result since, and either the pull request is a bot's or a release, or the result names no finding that blocks. The round's brief carries that answer, like his other answers |
 
 "Handed over" is what the status words say, with one change: a `not ready:` reply takes back every hand-over before it,
 also that of the head a pull request was opened with. Today it takes back only a "head ready" line. The status words in
@@ -139,7 +141,9 @@ hand-over` line and doesn't keep the wake from being marked handled.
      answered, the round is due again.
    - **The lens isn't confirmed or didn't finish, and there are findings that block:** the question that today's rule
      asks, if there is one, and the `not clean` result with those findings.
-   - **Closed or merged meanwhile:** only the advisories.
+   - **Closed or merged meanwhile:** only the advisories. For a merged pull request, security findings that block are treated
+     like findings in released code: a private draft advisory, and the question there. Nothing about them goes on the pull
+     request.
    - **The head moved:** the result is posted for the head it names, and covers no other.
 6. **It checks each text,** because the worker has read other people's text: nothing private, no reproduction or exploit,
    nothing from point 3, no `@` mention, and no line that the flow's rules read as something else (`merge it`, `Answers:`,
@@ -204,7 +208,8 @@ these states for its status message. It stays an option if the rule turns out to
    context.
 3. WHEN a worker finishes, THEN its result has the form of R4.1 and at most 600 words.
 4. WHEN a finding is about code already on the default branch, THEN it is in no text posted on the pull request, and it goes
-   to a draft advisory.
+   to a draft advisory. WHEN a pull request was merged during its review, THEN the same holds for a security finding that
+   blocks.
 5. WHEN the impact analysis finds a deviation the owner hasn't accepted, THEN no review starts, except on a release pull
    request. WHEN he accepts it, THEN the round is due again and the next worker reviews. WHEN he refuses it, THEN the
    author gets a `not ready:` reply, no round starts before the next hand-over, that one reviews the whole pull request,
@@ -222,7 +227,9 @@ these states for its status message. It stays an option if the rule turns out to
     rotates.
 11. WHEN a session is cut off at any point before the result is posted, THEN the next intake finds the round due from
     GitHub alone, runs it, and no finding, question or advisory of it is lost. WHEN the result is posted, THEN the same
-    head isn't reviewed again unless the author hands it back after a `not clean`. WHEN someone else posts a text in a
+    head isn't reviewed again unless, after a `not clean`, the author hands it back, or the owner answers a question about that
+    result and the pull request is a bot's or a release or the result names no finding that blocks; each answer gives one
+    round at most. WHEN someone else posts a text in a
     result's form, THEN it changes nothing.
 12. WHEN two workers run for one intake, THEN neither removes the other's checkout, container or files. WHEN one is
     stopped, THEN nothing of it stays on the machine.
