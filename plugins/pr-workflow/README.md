@@ -34,6 +34,7 @@ Each review round of a pull request runs in a helper of its own, the subagent `p
 - **When a worker fails,** or gives no result within an hour, the intake runs that round itself, as before 0.31.0.
 - **It needs nested helpers:** the worker starts the reviewers. With `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` at 1 it can't, and every round runs in the intake.
 - **That the worker changes nothing on GitHub is a rule, not a lock:** it has a shell and the intake's sign-in. The command with which the intake posts a review always posts a comment on the reviewed commit, so a worker's file can't approve anything.
+- **It needs `git` 2.39 or newer** to see that a pull request only took an update from the default branch. With an older one, each such update costs a full review round.
 - Two reviews at once need more disk space for their checkouts and containers.
 
 ## Standing decisions

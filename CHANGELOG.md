@@ -299,7 +299,7 @@ The intake was replaced after about one and a half reviews, because every review
 - **Changed:** a review whose security check couldn't be confirmed by running, with nothing else that blocks, gets no result: you get the question, as before, and the round runs again after your answer. Until the check has been confirmed once on a pull request that needs it, no result there is clean.
 - **Changed:** a `not ready:` reply also takes back the head a pull request was opened with; `pr-status` shows the author's step as next. Before, it only took back a "head ready" line.
 - **Changed:** `pr-usage` also counts the reviewers and rounds that a session's helpers started.
-- **Moved:** the rules for the impact analysis, the review, the security lens and the standing decisions' conditions are in the worker's file now, and no longer in `pr-intake`. The size limit for `pr-intake` goes from 100,000 to 99,000 bytes, and the worker's file gets one of 21,000.
+- **Moved:** the rules for the impact analysis, the review, the security lens and the standing decisions' conditions are in the worker's file now, and no longer in `pr-intake`. The size limit for `pr-intake` goes from 100,000 to 99,900 bytes, and the worker's file gets one of 21,000.
 
 ### 0.30.0 — 2026-12-28 — author sessions can run in Claude Code's sandbox
 
