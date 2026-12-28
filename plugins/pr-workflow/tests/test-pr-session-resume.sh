@@ -251,7 +251,15 @@ o=$(unset TMUX; P --role author --window o-6 --dir "$tmp/up/../w" --orchestrator
 au u-1 61; mv "$D/session" "$D/later"; : > "$D/opened"; for x in "" --check; do ref "a start of that name under way $x" 1 "a start of u-1 is under way" u-1 $x; done
 o=$(FINISH="$D" P --resume u-1); is "one that gets done meanwhile" 1 $?; is "then it can be resumed" 0 "$(P --resume u-1 >/dev/null; echo $?)"
 A2=$D; au u-1 62; mv "$D/session" "$D/later"; : > "$D/opened"; touch -t 203001010000 "$D/prompt.md"; ref "a later start of that name, for another item" 1 "a start of u-1 is under way" u-1
-touch -t 200001010000 "$D/prompt.md"; is "an earlier one doesn't count" 0 "$(P --resume u-1 >/dev/null; echo $?)"; rm -r "$D" "$A2"
+touch -t 200001010000 "$D/prompt.md"; is "an earlier one doesn't count" 0 "$(P --resume u-1 >/dev/null; echo $?)"
+touch "$A2/done"; ref "but it does before exit 7" 1 "a start of u-1 is under way" u-1; rm "$A2/done"; mv "$A2/start" "$A2/kept"; ref "and before exit 3" 1 "a start of u-1 is under way" u-1; mv "$A2/kept" "$A2/start"; rm -r "$D"
+touch "$A2/done"; : > "$A2/opened"; is "its own file doesn't" 7 "$(P --resume u-1 >/dev/null; echo $?)"; rm -r "$A2"
+# One that gets its ID while the resume looks, beside an older record of that name: neither exit 3 nor the older session.
+au u-3 64; A2=$D; au u-3 65; mv "$D/session" "$D/later"; : > "$D/opened"; o=$(FINISH="$D" P --resume u-3); is "it gets its ID, beside an older session ($o)" 1 $?
+mv "$D/session" "$D/later"; : > "$D/opened"; rm "$A2/start"; o=$(FINISH="$D" P --resume u-3); is "beside one of an older version ($o)" 1 $?; rm -r "$D" "$A2"
+# A window name with a dot in front: its folder is a hidden one.
+au .u-2 63; A2=$S; is "a name with a dot in front" 0 "$(P --resume .u-2 >/dev/null; echo $?)"; au .u-2 63; ref "a newer start of it" 1 "a newer start replaced" "$A2"
+mv "$D/session" "$D/later"; : > "$D/opened"; ref "one under way" 1 "a start of .u-2 is under way" .u-2; rm -r "$D"
 # One that the shell's own pwd spells in another way than the system's.
 rm -f "$ARGS"; o=$(P --role author --window o-3 --dir "/$tmp/ws" --orchestrator o --item "${I}53" --stop spec); is "a start folder with two slashes" 0 $?
 bash "$st"/prompts/o-3.*/launcher.sh </dev/null >/dev/null 2>&1; ok "its launcher starts the session" [ -f "$ARGS" ]

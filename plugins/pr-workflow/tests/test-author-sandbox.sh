@@ -211,7 +211,7 @@ part_paths() {
     bad "{\"write\":[\"$tmp/one\"]}" "through the link $tmp/one, and"; bad "{\"write\":[\"$tmp/one\"]}" "write the real path instead: $tmp/else"
     bad "{\"write\":[\"$tmp/one/sub\"]}" "instead: $tmp/else/sub"; bad "{\"write\":[\"$tmp/one/later\"]}" "instead: $tmp/else/later"
     via() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "through the link $tmp/one, and"; hasnt "$*: no command" "$out" "--settings"; reset; }
-    via --checkout "$tmp/one"; via --add-dir "$tmp/one/sub"; via --dir "$tmp/one"
+    via --checkout "$tmp/one"; via --add-dir "$tmp/one/sub"; via --dir "$tmp/one"; via --dir "$tmp/one/sub/.."
     user "$(with 'del(.author_sandbox)')"; s "${A[@]}" --checkout "$tmp/one"; is "without the sandbox a linked folder is as before: $out" "$rc" 2; reset; rm "$tmp/one"
   fi
   # `..` after a folder that isn't there, on the way of a link.

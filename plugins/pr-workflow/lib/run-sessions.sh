@@ -10,7 +10,7 @@ rs_mine() { [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
 # rs_folder PATH: true for a start folder of the user's own. By its whole name, also the ending: a tool's own error prints
 # it as it is, and a session can make such a folder.
 rs_folder() {
-  case "${1##*/}" in .*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  case "${1##*/}" in *[!A-Za-z0-9._-]*) return 1 ;; esac
   [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && rs_mine "$1/prompt.md"
 }
 
@@ -20,7 +20,7 @@ rs_records() {
   local d f l i p try seen
   RS_DIR=() RS_ID=() RS_PROFILE=() RS_FILE=()
   [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 0
-  for d in "$1"/*.??????; do
+  for d in "$1"/*.?????? "$1"/.*.??????; do
     rs_folder "$d" || continue
     # Again when there is no such file: it can be renamed between the look for the names and the look at the file. A
     # start that opened no window has none.
@@ -111,7 +111,7 @@ rs_pane() {
 # before it removes `opened`, so `opened` is looked for first and the IDs are read again after it: none falls in between.
 rs_newer() {
   local i d RS_DIR RS_ID RS_PROFILE RS_FILE
-  for d in "$1"/*.??????; do
+  for d in "$1"/*.?????? "$1"/.*.??????; do
     rs_folder "$d" && rs_mine "$d/opened" && rs_mine "$d/start" || continue
     [ "$(sed -n 's/^profile=//p' "$d/start" | head -1)" = "$3" ] && rs_later "$d" "$2" "$4" "$5" && return 0
   done
@@ -126,16 +126,21 @@ rs_later() { # NEW OLD ROLE ITEM
   [ "$3" != author ] || [ "$(start_field "$1/prompt.md" item)" = "$4" ] || return 1
   RS_BY=$(rs_window "$1")
 }
-# rs_opening PROMPTS NAME FOLDER: true when a start of that name, later than the one in FOLDER if that is given, has opened
-# its window and has no ID yet. Without a FOLDER also one that got its ID since the records were read.
+# rs_opening PROMPTS NAME FOLDER later|any: true when another start of that name than the one in FOLDER has opened its window
+# and has no ID yet (later: only one that is newer than FOLDER, if that isn't empty), or got its ID since rs_records read
+# RS_DIR. `opened` first, then the IDs, as in rs_newer.
 rs_opening() {
-  local i d
+  local d i known=$'\n'
+  for d in ${RS_DIR[@]+"${RS_DIR[@]}"}; do known="$known$d"$'\n'; done
+  local RS_DIR RS_ID RS_PROFILE RS_FILE
   for d in "$1/$2".??????; do
-    rs_folder "$d" && rs_mine "$d/opened" || continue
-    if [ -z "$3" ] || [ "$d/prompt.md" -nt "$3/prompt.md" ]; then return 0; fi
+    [ "$d" != "$3" ] && rs_folder "$d" && rs_mine "$d/opened" || continue
+    if [ "$4" = any ] || [ -z "$3" ] || [ "$d/prompt.md" -nt "$3/prompt.md" ]; then return 0; fi
   done
-  [ -z "$3" ] || return 1
   rs_records "$1"
-  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do [ "$(rs_window "${RS_DIR[$i]}")" != "$2" ] || return 0; done
+  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
+    [ "$(rs_window "${RS_DIR[$i]}")" = "$2" ] || continue
+    case "$known" in *$'\n'"${RS_DIR[$i]}"$'\n'*) ;; *) return 0 ;; esac
+  done
   return 1
 }

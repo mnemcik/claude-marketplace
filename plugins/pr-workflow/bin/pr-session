@@ -249,6 +249,12 @@ at_exit() {
   [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || msg "can't put $run_dir/session back; rename $held"
 }
 trap at_exit EXIT
+# After exit 3 and 7 another session may take over, so neither is given while any start of that name isn't done yet, however
+# old it says it is: a session can make a folder that looks newer.
+under_way() { # later|any
+  [ -n "$name" ] && rs_opening "$state_dir/prompts" "$name" "$run_dir" "$1" || return 0
+  die "a start of $name is under way, or was ended right after its window opened"
+}
 over="" gone=0 sid="" # over: why it can't be resumed any more; gone: its start folder isn't there, looked up once
 record=""
 got() { sed -n "s/^$1=//p" <<< "$record"; } # KEY: a value of the record that load_record read
@@ -306,8 +312,9 @@ load_record() {
     fi
   fi
   # Its sign-in isn't found as a running session, so a start of that name that isn't done yet is never "no record".
-  if [ -n "$name" ] && rs_opening "$state_dir/prompts" "$name" "$run_dir"; then die "a start of $name is under way, or was ended right after its window opened"; fi
+  under_way later
   [ -n "$at" ] || quit 3 "no session $target that pr-session started"
+  rs_mine "$run_dir/start" || under_way any
   rs_mine "$run_dir/start" || quit 3 "$name was started by an older version, which didn't record what a resume needs"
   # Only the user may be able to change what is read, and written, below.
   for v in "$state_dir/prompts" "$run_dir"; do
@@ -370,6 +377,8 @@ case "$dir" in -*) dir="./$dir" ;; esac # never an option of a command that gets
 [ "$gone" = 1 ] || [ -d "$dir" ] || die "--dir $dir is not a directory"
 # Resolved once, before every check, and only this value is used below: by the checks, the preamble, the record, the printed
 # command and the launcher. As the system follows it (a `..` after a link), and in the spelling that the launcher gets.
+# Only the author sandbox also looks at the path as it was given: it refuses a link that a session could have put there.
+dir_given=$dir
 if [ "$gone" = 0 ]; then
   f=$(unset CDPATH; cd -P "$dir" 2>/dev/null && env pwd -P && echo .) || die "can't open --dir $dir"
   f=${f%.}; f=${f%$'\n'}
@@ -425,8 +434,7 @@ if [ ${#folders[@]} -gt 0 ]; then
     resolve "$HOME" || die "can't resolve the home folder $HOME"
     home_r=$RESOLVED
   fi
-  if [ "$gone" = 0 ]; then resolve "$dir" || die "can't resolve --dir $dir"; dir_r=$RESOLVED
-  else dir_r=/; fi # gone, and refused for that below
+  if [ "$gone" = 0 ]; then dir_r=$dir; else dir_r=/; fi # resolved above; gone: refused for that below
 fi
 resolved=()
 for f in ${folders[@]+"${folders[@]}"}; do
@@ -741,7 +749,9 @@ sandbox_check() {
   }
   checked=(); for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
   SB_WRITE=(${checked[@]+"${checked[@]}"})
-  checked=(); apart "$dir" "the start folder"; dir=${checked[0]}
+  checked=(); apart "$dir_given" "the start folder"; real "$dir"
+  [ "${checked[0]}" = "$SB_REAL" ] || no "the start folder $dir_given leads to another folder now: ${checked[0]}"
+  dir=$SB_REAL
   for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do ! sb_in "$dir" "$p" || no "the start folder $dir lies in the sandbox file's write entry $p, where another author could put a link in its place"; done
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
@@ -784,7 +794,7 @@ if [ "$manual" = 0 ]; then
   done
 fi
 
-if [ -n "$over" ]; then quit 7 "$window can't be resumed: $over"; fi
+if [ -n "$over" ]; then under_way any; quit 7 "$window can't be resumed: $over"; fi
 if [ "$check" = 1 ]; then echo "$window ($sid) can be resumed once it doesn't run"; exit 0; fi
 
 # Every check is done; from here on files are written.
