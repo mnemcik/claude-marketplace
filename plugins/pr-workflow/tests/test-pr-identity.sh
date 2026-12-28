@@ -444,6 +444,13 @@ EOS
   mkdir -p "$HOME/.claude"; cp "$tmp/cfg/settings.json" "$HOME/.claude/"
   out=$(unset CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(cat "$GH/window")"; is "the window: unset as checked ($out)" "$(cat "$OUT")" "$tmp/home unset unset unset"
   out=$(cd "$tmp" && CLAUDE_CONFIG_DIR=cfg "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "${a[@]}" 2>&1); rm -f "$OUT"; other "$(printf '%s\n' "$out" | tail -n 1)"; is "a relative folder" "$(cat "$OUT")" "$tmp/home $tmp/cfg $tmp/xdg unset"
+  # A resumed author (#117) has the identity too: the launcher is the start's but for the ID's option and the message.
+  reset; printf '#!/bin/bash\n[ "$1" = agents ] && echo "[]"\n' > "$tmp/bin/claude-stub"; rm -rf "$tmp/ss"
+  TMUX=x PR_SESSION_WAIT=0 s "${a[@]}"; v=$(ls -d "$tmp/ss/prompts"/w.*); cp "$v/launcher.sh" "$tmp/first"
+  res() { out=$(TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/ss" --resume w 2>&1 </dev/null); rc=$?; }
+  : > "$GH/calls"; res; t "resumed with the identity" 0 "started @9 w"; has "after a check" "$out" "ok: au-app[bot]"
+  is "the same launcher" "$(cat "$v/launcher.sh")" "$(sed 's/ --session-id / --resume /; s/prompt\.md/resume.md/' "$tmp/first")"; has "with the identity" "$(cat "$v/launcher.sh")" "pr-identity run --"
+  echo '{"slug":"other","permissions":{}}' > "$GH/app.au"; res; t "a failed check resumes no author" 1 "no author is started"; is "its ID stays recorded" "$(ls "$v")" "$(printf '%s\n' launcher.sh prompt.md resume.md session start)"
   unset PR_SESSION_CLAUDE; rm "$tmp/bin/tmux"
   # A profile carries the seven, empty when it has none.
   reset; user '{}'; mkdir -p "$tmp/xdg/pr-workflow/profiles"; chmod 700 "$tmp/xdg" "$tmp/xdg/pr-workflow" "$tmp/xdg/pr-workflow/profiles"; rm -f "$tmp"/xdg/pr-workflow/profiles/*

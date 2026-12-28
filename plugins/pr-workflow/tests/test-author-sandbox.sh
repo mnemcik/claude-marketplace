@@ -166,6 +166,14 @@ part_paths() {
   has "a window that closed at once" "$out" "start folder no longer the one that was checked"
   rm -f "$STUB/ran"; (cd "$tmp/sd" && bash "$STUB/launcher") >/dev/null 2>&1; is "the launcher in the checked folder" "$(cat "$STUB/ran" 2>/dev/null)" ran
   rm -f "$STUB/ran"; x=$(cd "$tmp/sd2" && bash "$STUB/launcher" 2>&1); is "the launcher in another" "$?" 1; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
+  # A resumed author (#117) has the sandbox too: the launcher is the start's but for the ID's option and the message.
+  mkdir "$tmp/tr" "$tmp/sr"; printf '#!/bin/bash\ncase "$1 $*" in new-window*|list-windows*window_id*) echo @9 ;; display*pane_id*) echo "%%7 4242" ;; display*) echo sess ;; esac\n' > "$tmp/tr/tmux"
+  printf '#!/bin/bash\n[ "$1" = agents ] && { echo "[]"; exit; }\nexec "%s" "$@"\n' "$tmp/bin/claude" > "$tmp/tr/claude"; chmod +x "$tmp/tr/tmux" "$tmp/tr/claude"
+  tr_() { out=$(PATH="$tmp/tr:$PATH" TMUX=x PR_SESSION_WAIT=0 "$BASH" "$ps" --state-dir "$tmp/sr" "$@" 2>&1 </dev/null); rc=$?; }
+  tr_ --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}"; is "a start to resume: $out" "$rc" 0; x=$(ls -d "$tmp/sr/prompts"/w.*); cp "$x/launcher.sh" "$tmp/first"; cp "$x/protected" "$tmp/first.p"
+  tr_ --resume w; is "resumed in the sandbox: $out" "$rc" 0; has "it has the sandbox" "$(cat "$x/launcher.sh")" failIfUnavailable
+  is "the same launcher" "$(cat "$x/launcher.sh")" "$(sed 's/ --session-id / --resume /; s/prompt\.md/resume.md/' "$tmp/first")"; is "the same protected places" "$(cat "$x/protected")" "$(cat "$tmp/first.p")"
+  echo '{"sandbox":{"enabled":false}}' > "$tmp/ws/.claude/settings.json"; tr_ --resume w; is "a loosened sandbox: no resume: $out" "$rc" 1; has "it says why" "$out" "would loosen it"; reset
   mkdir "$tmp/wide"; mkdir "$tmp/wide/start"; echo "{\"write\":[\"$tmp/wide\"]}" > "$sbf"; s "${A[@]}" --dir "$tmp/wide/start"; is "a start folder in a write folder" "$rc" 1; has "it says why" "$out" "lies in the sandbox file's write entry"; reset
   # The folders of PATH: the container script and the hooks look up their tools there.
   mkdir -p "$tmp/tl/bin" "$tmp/tl/other" "$tmp/tl2"; ln -s "$tmp/tl/bin" "$tmp/tl2/link"
