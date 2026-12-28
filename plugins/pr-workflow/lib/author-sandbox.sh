@@ -43,13 +43,14 @@ sb_link() {
 }
 # sb_walk PATH: follows PATH from its start, one part at a time: the only place here that works out where a path leads.
 # SB_END is where the way ends, without links, `.` or `..`; a part that isn't there counts as a plain folder, which may
-# appear later. SB_TRAIL gets every folder where a change could lead the way elsewhere: that of each link, and that of
-# each folder which `..` leaves again. The folder and not the link, because a test of a link looks at what it leads to.
+# appear later. SB_TRAIL gets every folder where a change could lead the way elsewhere: that of each link, and each folder
+# which `..` leaves again, with the one above it. The folder and not the link, because a test of a link looks at what it
+# leads to. SB_LINKS gets the links themselves.
 # Returns 1 with the reason in SB_STOP when the way has no end (SB_END is empty then) or a folder on it can't be opened,
 # so that what follows only looks missing. It starts a process only per link, as there can be thousands of them.
 sb_walk() {
   local todo=$1 cur="" c n=0 links=0
-  SB_TRAIL=() SB_END="" SB_STOP=""
+  SB_TRAIL=() SB_LINKS=() SB_END="" SB_STOP=""
   case "$todo" in /*) ;; *) todo="$PWD/$todo" ;; esac
   while [ -n "$todo" ]; do
     n=$((n + 1))
@@ -58,10 +59,10 @@ sb_walk() {
     case "$todo" in */*) todo="/${todo#*/}" ;; *) todo="" ;; esac
     case "$c" in
       ''|.) continue ;;
-      ..) [ -z "$cur" ] || { cur=${cur%/*}; SB_TRAIL+=("${cur:-/}"); }; continue ;;
+      ..) [ -z "$cur" ] || { SB_TRAIL+=("$cur"); cur=${cur%/*}; SB_TRAIL+=("${cur:-/}"); }; continue ;;
     esac
     [ -n "$SB_STOP" ] || [ ! -d "${cur:-/}" ] || [ -x "${cur:-/}" ] || SB_STOP="the folder ${cur:-/} can't be opened, so nobody can tell where $1 leads"
-    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then links=$((links + 1)); SB_TRAIL+=("${cur:-/}"); todo="$SB_LINK$todo"; cur=""
+    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then links=$((links + 1)); SB_TRAIL+=("${cur:-/}"); SB_LINKS+=("$cur/$c"); todo="$SB_LINK$todo"; cur=""
     else [ ! -L "$cur/$c" ] || SB_STOP="the link $cur/$c can't be read"; cur="$cur/$c"; fi
   done
   SB_END=${cur:-/}
@@ -85,6 +86,9 @@ sb_real() {
   [ -n "$SB_REAL" ] || SB_REAL=/
   return $rc
 }
+# sb_swapped: after sb_walk, the first link on the way that isn't root's, into SB_LINK. A command in the sandbox can put a
+# link in the place of a folder it may write to, and the next start would follow it; root's (a Mac's /tmp) it can't make.
+sb_swapped() { for SB_LINK in ${SB_LINKS[@]+"${SB_LINKS[@]}"}; do [ -n "$(find "$SB_LINK" -prune -user 0 -print 2>/dev/null)" ] || return 0; done; return 1; }
 # sb_dots PATH: true when a part of PATH is `..`.
 sb_dots() { case "/$1/" in */../*) return 0 ;; esac; return 1; }
 # sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern. Nor a hidden

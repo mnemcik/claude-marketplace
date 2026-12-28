@@ -82,7 +82,7 @@ part_gets() {
   s "${A[@]}" --full-start; is "a full start" "$rc" 2; has "a full start has it too" "$out" "failIfUnavailable"
   GH_CONFIG_DIR="$tmp/mygh" s "${A[@]}"; has "a moved gh folder" "$out" "$tmp/mygh"
 
-  mkdir "$tmp/real"; ln -s "$tmp/real" "$HOME/w"; echo '{"write":["~/w"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder to write in, by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/real\"]"
+  if [ -L /tmp ]; then echo '{"write":["/tmp"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder behind a link that root owns, by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" '["/private/tmp"]'; reset; fi
   ln -s "$tmp/later" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "what a link that leads nowhere names" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later\") != null")" true
   mkdir -p "$HOME/.ssh" "$tmp/n1" "$tmp/n2"; echo k > "$tmp/n2/key"; ln -s "$tmp/n1" "$HOME/.ssh/d"; ln -s "$tmp/n2/key" "$tmp/n1/k"; s "${A[@]}"; c=$(conf); is "a link behind a link" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/n2/key\") != null")" true
   ln -s "$tmp/xdg/pr-workflow" "$HOME/cf"; user "$(with ".author_sandbox = \"$HOME/cf/sandbox.json\"")"; s "${A[@]}"; c=$(conf); is "a sandbox file behind a linked folder is denied both ways" "$(j "[\"Edit(/$HOME/cf/sandbox.json)\", \"Edit(/$sbf)\"] - .permissions.deny | length")" 0; reset
@@ -138,11 +138,21 @@ part_paths() {
   # Neither is there yet: the missing rest is compared without letter case, and what can't be told apart is refused.
   bad '{"write":["~/.NETRC"]}' "must not change"; bad '{"write":["~/.netrc/x"]}' "must not change"; bad '{"write":["~/zväzok"]}' "must not change"
   echo '{"write":["~/.netrc2"]}' > "$sbf"; s "${A[@]}"; is "another missing name in the same folder: $out" "$rc" 2; reset
-  # The path that was checked is the one that is used, also when a link changes during GitHub's check.
-  mkdir "$tmp/one"; ln -s "$tmp/one" "$tmp/lw"; ln -s "$tmp/ws" "$tmp/ld"; echo "{\"write\":[\"$tmp/lw\"]}" > "$sbf"
-  printf 'rm %q %q; ln -s %q %q; ln -s %q %q\n' "$tmp/lw" "$tmp/ld" "$tmp/keys" "$tmp/lw" "$tmp/keys" "$tmp/ld" > "$STUB/swap"
-  s "${A[@]}" --dir "$tmp/ld"; is "links that change during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\"]"
-  has "the checked start folder" "$out" "cd $tmp/ws "; reset
+  # The path that was checked is the one that is used, also when it becomes a link during GitHub's check.
+  mkdir "$tmp/one"; echo "{\"write\":[\"$tmp/one\"]}" > "$sbf"
+  printf 'rmdir %q; ln -s %q %q\n' "$tmp/one" "$tmp/keys" "$tmp/one" > "$STUB/swap"
+  s "${A[@]}"; is "a folder that is swapped during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\"]"
+  # A command in the sandbox can swap a folder it may write to for a link; the next start must not follow it.
+  reset
+  bad "{\"write\":[\"$tmp/one\"]}" "must not change"; rm "$tmp/one"
+  if [ "$(id -u)" != 0 ]; then
+    mkdir "$tmp/else" "$tmp/else/sub"; ln -s "$tmp/else" "$tmp/one"
+    bad "{\"write\":[\"$tmp/one\"]}" "through the link $tmp/one,"; bad "{\"write\":[\"$tmp/one\"]}" "write the real path instead, $tmp/else"
+    bad "{\"write\":[\"$tmp/one/sub\"]}" "instead, $tmp/else/sub"; bad "{\"write\":[\"$tmp/one/later\"]}" "instead, $tmp/else/later"
+    via() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "through the link $tmp/one,"; hasnt "$*: no command" "$out" "--settings"; reset; }
+    via --checkout "$tmp/one"; via --add-dir "$tmp/one/sub"; via --dir "$tmp/one"
+    user "$(with 'del(.author_sandbox)')"; s "${A[@]}" --checkout "$tmp/one"; is "without the sandbox a linked folder is as before: $out" "$rc" 2; reset; rm "$tmp/one"
+  fi
   # `..` after a folder that isn't there, on the way of a link.
   ln -s "$tmp/nosuch/../later2" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "a link through a missing folder and back" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later2\") != null")" true; reset
   mkdir "$HOME/.ssh"; echo k > "$tmp/nl"; ln -s "$tmp/nl" "$HOME/.ssh/a"$'\n'"b"; s "${A[@]}"; is "a line break in a link's name" "$rc" 2; c=$(conf); is "what it leads to is closed" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/nl\") != null")" true; reset
@@ -158,6 +168,7 @@ part_paths() {
   user "$(with ".author_sandbox = \"$tmp/ws/../xdg/pr-workflow/sandbox.json\"")"; refuses "a sandbox file with .." 'the setting author_sandbox holds `..`'
   user "$(with ".gate_app_key_file = \"$tmp/ws/../keys/gate.pem\"")"; refuses "a key file with .." 'the setting gate_app_key_file in'
   mkdir -p "$HOME/.ssh" "$tmp/v/a/b"; echo k > "$tmp/v/key"; ln -s "$tmp/v/a/b/../../key" "$HOME/.ssh/id"; bad "{\"write\":[\"$tmp/v/a\"]}" "a link in it leads to"
+  mkdir -p "$HOME/.ssh"; ln -s "$tmp/v/a/../key" "$HOME/.ssh/id"; bad "{\"write\":[\"$tmp/v/a\"]}" "a link in it leads to"
   # Links that go round, and many of them.
   mkdir "$HOME/.ssh"; ln -s . "$HOME/.ssh/a"; ln -s .. "$HOME/.ssh/b"; s "${A[@]}"; is "a link to the folder above" "$rc" 1; has "it is too wide" "$out" "is too wide"; rm "$HOME/.ssh/b"
   ln -s . "$HOME/.ssh/b"; mkdir "$HOME/.ssh/k"; for x in 1 2 3; do ln -s ../k "$HOME/.ssh/k/$x"; done; s "${A[@]}"; is "links that go round: $out" "$rc" 2

@@ -159,6 +159,7 @@ for f in ${folders[@]+"${folders[@]}"}; do
   case "$f" in /*) ;; *) die "not an absolute path: $f" ;; esac
   [ -d "$f" ] || die "not a directory: $f"
 done
+given=(${folders[@]+"${folders[@]}"}) # as given, for the author sandbox's look at the links on the way
 # Each folder is resolved once (links, ..) and the resolved path is granted; too-wide
 # folders are refused: /, the home folder, an ancestor of it, an ancestor of --dir.
 resolve() { # sets RESOLVED; no command substitution around it, so no newline is lost
@@ -479,12 +480,13 @@ sandbox_check() {
     ! sb_in "$home" "$w" || no "$2 $1 is too wide"
     for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
     for p in ${hops[@]+"${hops[@]}"}; do ! sb_in "$p" "$w" || no "$2 $1 meets $p, which commands must not change: a link in it leads to a protected place"; done
+    ! sb_swapped || no "$2 $1 is reached through the link $SB_LINK, which a command in the sandbox could have put there: write the real path instead, $w"
     checked+=("$w")
   }
   checked=(); for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
   SB_WRITE=(${checked[@]+"${checked[@]}"})
   checked=(); apart "$dir" "the start folder"; dir=${checked[0]}
-  checked=(); for f in ${folders[@]+"${folders[@]}"}; do apart "$f" "the working folder"; done
+  checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
   # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
   # those of the main checkout, where Claude Code reads and saves the local ones.
