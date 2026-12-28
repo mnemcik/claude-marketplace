@@ -101,7 +101,7 @@ grep -qF "(inside the container command's test argument, write it as \`'\\''\`)"
 [ "$(grep -oF "pull/<n>/head 'refs/heads/<baseRefName>'" "$skill/SKILL.md" | wc -l | tr -d ' ')" = 2 ] && ok || no "SKILL.md's two fetches don't quote the base branch as a full ref"
 
 # A placeholder for a value from the reviewed side never stands bare in the skill's commands.
-[ "$(grep -cE "(CT_CACHE_KEY=|--cache-key |-R )\"?<|container-test\.sh [^`]*checkout> \"?<|gh api (--paginate )?\"?repos/<|fetch \"?(https:|<)" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
+[ "$(grep -cE "(CT_CACHE_KEY=|--cache-key |-R )\"?<|container-test\.sh [^\`]*checkout> \"?<|gh api (--paginate )?\"?repos/<|fetch \"?(https:|<)" "$skill/SKILL.md")" = 0 ] && ok || no "SKILL.md shows a command with an unquoted value"
 brief "$skill/templates/security.md" | grep -qF "git show '{{BASE_SHA}}:<doc>'" && ok || no "security brief doesn't read the docs as one quoted argument"
 
 # Rules like these came from the reader's own CLAUDE.md before, so the agents carry them.

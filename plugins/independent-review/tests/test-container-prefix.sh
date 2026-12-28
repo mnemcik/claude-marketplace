@@ -9,6 +9,7 @@ ok() { pass=$((pass+1)); }
 no() { fail=$((fail+1)); echo "FAIL: $1"; }
 
 t=$(mktemp -d "${TMPDIR:-/tmp}/ir-prefix-test.XXXXXX")
+t=$(cd "$t" && pwd) # without the double slash of a TMPDIR that ends in one
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/src" "$t/tmp"
 printf 'x\n' > "$t/src/file"; mkdir "$t/src/.git"
