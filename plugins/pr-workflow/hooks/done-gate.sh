@@ -291,10 +291,10 @@ if [ "$event" = Stop ] && [ "$role" = author ] && [ -n "${TMUX_PANE:-}" ] && [ -
 list=$(printf -- '- %s\n' ${items[@]+"${items[@]}"})
 if [ ${#items[@]} -eq 0 ]; then
   if [ "$event" = Stop ]; then
+    over # first: the watch's `done` closes the pane, and this hook with it
     for d in ${watches[@]+"${watches[@]}"}; do
       [ "$(sed -n 's/^name=//p' "$d/target" | head -1)" = "$done_name" ] && put "$d/done" "$(date +%s) $session"
     done
-    over
   fi
   exit 0
 fi

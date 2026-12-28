@@ -181,7 +181,7 @@ check "existing window refused" 1 $rc "$out" "already exists"
 : > "$LOG"
 out=$(run --role author --window a-2 --dir "$tmp/ws" --orchestrator o --item "$I" --stop implementation --take-over https://github.com/o/r/pull/2); rc=$?
 check "full mode starts" 0 $rc "$out" "started @9 a-2"
-check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window -d -P -F #{window_id} -t sess: -n a-2 -c $tmp/ws"
+check "window in the current session, detached" 0 0 "$(cat "$LOG")" "new-window -d -P -F #{window_id} -t sess: -n a-2 -c /"
 check "never new-session" 0 0 "$(grep -c new-session "$LOG")" "0"
 check "launcher runs the agent" 0 0 "$(cat "$(pl)")" "--agent pr-workflow:pr-author"
 out=$(FAKE_PANE='Quick safety check: Is this a project you created or one you trust?' run --role author --window a-3 --dir "$tmp/ws" --orchestrator o --item "$I" --stop spec); rc=$?
@@ -739,7 +739,7 @@ export XDG_CONFIG_HOME=$xdg0
 # The file can't be written: the start still counts.
 mkdir -p "$tmp/nomv"; printf '#!/bin/bash\ncase "$*" in */session) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$tmp/nomv/mv"; chmod +x "$tmp/nomv/mv"
 out=$(PATH="$tmp/nomv:$PATH" au117 s-nomv); check "[117] the ID can't be recorded" 0 $? "$out" "can't record the session ID of s-nomv; if its pane watch is lost, the owner closes its window"
-ok "[117] and nothing is left behind" [ "$(ls -A "$(dirname "$(pl)")" | tr '\n' ' ')" = "launcher.sh prompt.md start " ]
+ok "[117] and nothing is left behind" [ "$(ls -A "$(dirname "$(pl)")" | tr '\n' ' ')" = "launcher.sh opened prompt.md start " ]
 # No random bytes: no start.
 mkdir -p "$tmp/nood"; printf '#!/bin/bash\nexit 1\n' > "$tmp/nood/od"; chmod +x "$tmp/nood/od"
 out=$(PATH="$tmp/nood:$PATH" au117 s-nood); check "[117] no ID can be made" 1 $? "$out" "can't make a session ID"
@@ -787,6 +787,17 @@ if [ -n "$u" ]; then
   export LC_ALL=$u; got=$(through intake "$base:$c/m/p"$'\xff'"/1/bin:/last"); unset LC_ALL
   ok "[145] a plugin folder with invalid UTF-8 goes ($u)" [ "$got" = "$base:/last" ]
 fi
+# The start folder is passed on exactly as it is, also with odd characters in its name (#117).
+odd="$tmp/odd #{q:x} #S \$(x) 'y"; mkdir "$odd"; : > "$LOG"
+out=$(PR_SESSION_CLAUDE="$tmp/bin/pwd-stub" run --role intake --window s-odd --dir "$odd" --orchestrator o); check "[117] an odd start folder" 0 $? "$out"
+printf '#!/bin/bash\npwd > "$PATH_OUT"\n' > "$tmp/bin/pwd-stub"; chmod +x "$tmp/bin/pwd-stub"
+no "[117] the folder is only in the launcher" grep -qF "odd #" <(grep new-window "$LOG"); ok "[117] the window opens in /" grep -q -- ' -c / bash ' "$LOG"
+(cd / && PATH_OUT="$tmp/pwd" bash "$(pl)" </dev/null >/dev/null 2>&1); ok "[117] the session runs in it" [ "$(cat "$tmp/pwd")" = "$odd" ]
+rmdir "$odd"; rm "$tmp/pwd"; (cd / && PATH_OUT="$tmp/pwd" bash "$(pl)" </dev/null >/dev/null 2>&1); no "[117] gone: nothing starts elsewhere" [ -e "$tmp/pwd" ]
+for v in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; do
+  out=$(export "$v=$tmp/x"$'\n'"role=intake"; run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break in $v" 1 $? "$out" "holds a control character"
+done
+mkdir "$tmp/n"$'\n'"l"; out=$(cd "$tmp/n"$'\n'"l" && run --role intake --window s-nl --dir . --orchestrator o); check "[117] a line break in the folder that --dir . means" 1 $? "$out" "holds a control character"
 # The launcher writes down the folders that decide which settings are read, for every role (#117).
 cat > "$tmp/bin/dirs-stub" <<'EOF2'
 #!/bin/bash

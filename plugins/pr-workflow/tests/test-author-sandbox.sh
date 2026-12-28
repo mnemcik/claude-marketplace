@@ -165,7 +165,7 @@ part_paths() {
   mkdir "$tmp/sd"; out=$(PATH="$tmp/tb:$PATH" TMUX=x TMUX_PANE=%1 PR_SESSION_CLAUDE_PID=none "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/sd" --orchestrator orch "${A[@]}" 2>&1 </dev/null)
   has "a window that closed at once" "$out" "start folder no longer the one that was checked"
   rm -f "$STUB/ran"; (cd "$tmp/sd" && bash "$STUB/launcher") >/dev/null 2>&1; is "the launcher in the checked folder" "$(cat "$STUB/ran" 2>/dev/null)" ran
-  rm -f "$STUB/ran"; x=$(cd "$tmp/sd2" && bash "$STUB/launcher" 2>&1); is "the launcher in another" "$?" 1; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
+  rm -f "$STUB/ran"; rmdir "$tmp/sd"; ln -s "$tmp/sd2" "$tmp/sd"; x=$(bash "$STUB/launcher" 2>&1); is "the launcher when the folder is another" "$?" 1; rm "$tmp/sd"; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
   # A resumed author (#117) has the sandbox too: the launcher is the start's but for the ID's option and the message.
   mkdir "$tmp/tr" "$tmp/sr"; printf '#!/bin/bash\ncase "$1 $*" in new-window*|list-windows*window_id*) echo @9 ;; display*pane_id*) echo "%%7 4242" ;; display*) echo sess ;; esac\n' > "$tmp/tr/tmux"
   printf '#!/bin/bash\n[ "$1" = agents ] && { echo "[]"; exit; }\nexec "%s" "$@"\n' "$tmp/bin/claude" > "$tmp/tr/claude"; chmod +x "$tmp/tr/tmux" "$tmp/tr/claude"

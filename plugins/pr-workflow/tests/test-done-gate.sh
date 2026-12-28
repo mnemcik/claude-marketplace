@@ -78,8 +78,9 @@ mv "$prompts/w-1.abcdef/session" "$prompts/w-1.abcdef/session.resuming.1"
 gate_in "$(stop "$G1" "$A" "DONE w-1")" >/dev/null; ok "[117] while a resume works on it: done all the same" 'grep -q "$G1" "$dn"'; rm -f "$dn"
 G2=12345678-2222-4111-a111-111111111111; printf 'id=%s\nprofile=\n' "$G2" > "$prompts/w-1.abcdef/session"; rm "$prompts/w-1.abcdef/session.resuming.1"
 printf '%s' "$(ev SessionStart "$G2" "$O")" | "$BASH" "$gate"
-GH_COMMENTS=$(handover "$((now + 5))") gate_in "$(stop "$G2" "$O" "DONE w-1")" >/dev/null; ok "[117] orchestrator, passed: done" 'grep -q "$G2" "$dn"'
+GH_COMMENTS=$(handover "$(($(date +%s) + 5))") gate_in "$(stop "$G2" "$O" "DONE w-1")" >/dev/null; ok "[117] orchestrator, passed: done" 'grep -q "$G2" "$dn"'
 rm -rf "$prompts" "$tmp/ws/done-marker"
+ok "[117] the start folder's done is written before the watch's" '[ "$(grep -n "^    over " "$gate" | cut -d: -f1)" -lt "$(grep -n "put \"\$d/done\"" "$gate" | cut -d: -f1)" ]'
 
 # Not a DONE line: nothing.
 ok "no DONE line: allowed silently" '[ -z "$(gate_in "$(stop s1 "$O" "all done for now")")" ]'

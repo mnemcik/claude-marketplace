@@ -468,6 +468,10 @@ done <<'RESUME'
 When it fails, tell the owner, and resume or replace nothing.
 `pr-session --resume intake --check` (with a profile, `<p>-intake`) exits 0: a restart cut it off
 cold-start steps 2–6
+Only comments by the owner's account (`gh api user`) count here, with an author identity only once `pr-owner-post trusted` passes on them
+and a window name only when it matches `[A-Za-z0-9._-]+`
+author resumed: window; stop point reached;
+its "item started", "author resumed" and hand-over comments
 that comment is older than this tmux server** (`tmux display -p '#{start_time}'`)
 Run `pr-session --resume <window> --orchestrator <this session's name>` without asking, and tell the owner which ones
 **It refuses:** exit 3, 6 or 7: "Fallback continuation".

@@ -92,6 +92,7 @@ au a-full 2 --full-start; W=a-full; same "full start" --full-start
 mkdir -p "$tmp/xdg/pr-workflow/profiles"
 echo '{"author_repos":"o/z","intake_repos":"o/z","gate_status":"","standing_merge":false,"standing_triage":false,"bot_logins":"","tracker_repo":"o/zt"}' > "$tmp/xdg/pr-workflow/profiles/pz.json"
 O=pz-o au pz-a 3 --profile pz --plugin-id pr-workflow@m; W=pz-a; same "with a profile"
+ok "another profile: named once" grep -q 'was started with profile pz$' <<< "$(P --resume pz-a --profile other)"
 ref "another profile" 1 "was started with profile pz" pz-a --profile other
 ref "an inherited profile" 1 "" a-1 --profile pz
 is "a missing profile file refuses" 1 "$(mv "$tmp/xdg/pr-workflow/profiles/pz.json" "$tmp/pz"; P --resume pz-a >/dev/null; echo $?; mv "$tmp/pz" "$tmp/xdg/pr-workflow/profiles/pz.json")"
@@ -143,6 +144,20 @@ ref "runs at a dialog, and its DONE passed" 4 "starting" a-old
 is "--check passes over running" 7 "$(P --resume a-old --check >/dev/null; echo $?)"
 rm "$D/done"; is "--check of a running one" 0 "$(FAKE_WINDOWS=a-old P --resume a-old --check >/dev/null; echo $?)"
 kill "$LP"; wait "$LP" 2>/dev/null
+# The options in any order and form, and settings and messages that hold such words: the session is always found.
+raw() { "$tmp/bin/claude" -c 'while :; do sleep 1; done' claude "$@" & PID=$!; pids+=("$PID"); sleep 0.3; }
+other="99999999-2222-4333-a444-555555555555"; n=0
+while IFS= read -r x; do
+  n=$((n + 1)); eval "raw $x"; ref "found: $x" 4 "runs already" a-old; kill "$PID"; wait "$PID" 2>/dev/null
+done <<'FORMS'
+--resume "$S" --agent pr-workflow:pr-author
+--agent=pr-workflow:pr-author --resume="$S"
+--session-id="$S" --agent pr-workflow:pr-author -- x
+-r "$S" --agent pr-workflow:pr-author
+--agent pr-workflow:pr-author --name w --settings '{"end_check":"x --resume '"$other"' -- --agent pr-workflow:pr-intake y"}' --session-id "$S" -- text
+--agent pr-workflow:pr-author --settings '{"end_check":"x --session-id y -- z"}' --resume "$S" -- text
+FORMS
+is "all forms were tried" 6 "$n"
 PRE="pr-identity run -- claude" live "$S" a-old; sleep 0.3
 is "the identity's helper alone isn't the session" 0 "$(P --resume a-old >/dev/null; echo $?)"; kill "$PID"; wait "$PID" 2>/dev/null
 # Not now.
@@ -156,6 +171,9 @@ grounds() { # OPTION…: the refusals that --check gives too
   HOME="$tmp" ref "another HOME $*" 1 "with HOME" a-3 "$@"
   rec stop=nonsense stop=spec; ref "a value that a start refuses $*" 1 "unknown --stop" a-3 "$@"; rec stop=spec stop=nonsense
   rec "checkout=/" "checkout="; ref "a too wide folder $*" 1 "too wide" a-3 "$@"; rec "checkout=" "checkout=/"
+  echo "stop=spec" >> "$A/start"; ref "a key twice $*" 1 "stop is there twice" a-3 "$@"; sed -i.b '$d' "$A/start"; echo "x" >> "$A/start"; ref "a line of its own $*" 1 "a line that a start doesn't write" a-3 "$@"; sed -i.b '$d' "$A/start"
+  sed -i.b '/^tracker=/d' "$A/start"; ref "a key is missing $*" 1 "a value is missing" a-3 "$@"; echo "tracker=" >> "$A/start"; rm "$A/start.b"
+  mkdir "${A%/prompts/*}/real"; ln -s "${A%/prompts/*}/real" "${A%/prompts/*}/link"; rec "checkout=${A%/prompts/*}/link" "checkout="; ref "a folder that leads elsewhere now $*" 1 "leads to another folder now" a-3 "$@"; rec "checkout=" "checkout=${A%/prompts/*}/link"; rm -r "${A%/prompts/*}/link" "${A%/prompts/*}/real"
   rec "window=a-9" "window=a-3"; ref "a record of another window $*" 1 "names another window" a-3 "$@"; rec "window=a-3" "window=a-9"
   rec "orchestrator=--x" "orchestrator=o"; ref "a value that starts with -- $*" 1 "starts with --" a-3 "$@"; rec "orchestrator=o" "orchestrator=--x"
   rec "checkout=/no"$'\033'"x" "checkout="; ref "a control character $*" 1 "control character" a-3 "$@"; rec "checkout=" "checkout=/no"$'\033'"x"
@@ -180,6 +198,14 @@ rm "$D/session"; is "one that opened no window doesn't count" 0 "$(P --resume t-
 # An ID file in upper case isn't one of ours. A window name that starts with a dash is still compared.
 mkdir -m 700 "$st/prompts/zz.abcdef"; echo "role: author" > "$st/prompts/zz.abcdef/prompt.md"; echo "id=$(up "$U")" > "$st/prompts/zz.abcdef/session"; ref "an ID file in upper case" 3 "no session" zz; rm -r "$st/prompts/zz.abcdef"
 FAKE_WINDOWS="-e" ref "a name with a dash" 1 "already exists" -e
+# A newer start counts from its window on: while its call still watches it, and when that call was killed then.
+: > "$tmp/hold"; : > "$LOG"; HOLD="$tmp/hold" P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null & late=$!; pids+=("$late")
+for ((i = 0; i < 100; i++)); do grep -q new-window "$LOG" && break; sleep 0.1; done; D=$(ls -d "$st"/prompts/a-6.*); touch -t 203001010000 "$D/prompt.md"
+no "a newer start under way has no ID yet" [ -e "$D/session" ]; o=$(P --resume a-3); is "a newer start under way" 1 $?; ok "a newer start under way: says which" grep -q "replaced a-3: a-6" <<< "$o"
+rm "$tmp/hold"; wait "$late"; no "started: opened is gone" [ -e "$D/opened" ]; ok "started: its ID is there" [ -f "$D/session" ]
+rm "$D/session"; : > "$D/opened"; is "a newer start that was killed" 1 "$(P --resume a-3 >/dev/null; echo $?)"; rm -r "$D"
+o=$(FAKE_GONE=1 P --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start whose window closed" 6 $?; no "it doesn't count" ls "$st"/prompts/a-7.*/opened 2>/dev/null
+o=$(NO_WINDOW=1 P --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start without a window" 1 $?; no "it doesn't count either" ls "$st"/prompts/a-8.*/opened 2>/dev/null
 # Folders and files that aren't the session's own are passed over.
 mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
 mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"
@@ -241,6 +267,10 @@ is "list" "$(printf '%s\n' "window=l-1 role=author session=$S1 pid=$P1 pane=%1 s
 is "list: nothing on standard error" "" "$(cat "$tmp/err")"
 is "list: of a profile" "" "$(P --list --profile pq)"
 is "list: another profile's session" 1 "$(PR_WORKFLOW_PROFILE=pq P --list >/dev/null; echo $?)"
+kill "$P3"; wait "$P3" 2>/dev/null; raw --agent pr-workflow:pr-author --name l-3 --settings '{"end_check":"x --resume 1 -- y"}' --resume "$S3" -- text
+ok "list: settings that hold such words" grep -q "session=$S3 pid=$PID pane=- status=starting settings=yes" <(P --list)
+kill "$PID"; wait "$PID" 2>/dev/null; raw --agent pr-workflow:pr-author --resume "$S3" -- 'a message with --settings in it'
+ok "list: a message that names --settings" grep -q "session=$S3 pid=$PID .* settings=no" <(P --list)
 sed -i.b "s|^config-dir=.*|config-dir=/else|" "$D1/start"
 o=$("$BASH" "$ps" --state-dir "$st" --list 2>"$tmp/err"); is "list: another config folder isn't looked at" 2 "$(wc -l <<< "$o" | tr -d ' ')"; ok "list: but counted" grep -q '1 session(s).*/else' "$tmp/err"
 for x in "AGENTS_FAIL=1" "AGENTS=$tmp/not-json" "AGENTS=/dev/null" "PATH=$tmp/nops:$PATH"; do

@@ -49,15 +49,19 @@ rs_look() {
     || { RS_ERROR="Claude Code doesn't say which sessions run (claude agents --json)"; return 1; }
   RS_PS=$(ps -U "$(id -u)" -ww -o pid=,ppid=,args= 2>/dev/null) && [ -n "$RS_PS" ] || { RS_ERROR="ps doesn't list the processes"; return 1; }
   # `pr-identity run` has the session's words too: as the helper beside it, or before it turns into the session.
+# An option can stand in any order, and the settings and the first message are free text that can hold such words too.
+  # So every ID that follows an ID option anywhere counts: a wrong hit refuses a resume, a missed one opens a second session.
   RS_ARGS=$(printf '%s\n' "$RS_PS" | awk '
     $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ {next}
-    { i = index($0, " --agent pr-workflow:pr-"); if (!i || index(substr($0, 1, i), "pr-identity run ")) next
-      t = substr($0, i) " "; id = ""
-      if (j = index(t, " --session-id ")) id = substr(t, j + 14, 37); else if (j = index(t, " --resume ")) id = substr(t, j + 10, 37)
-      if (id !~ /^[0-9A-Fa-f-]+ $/ || length(id) != 37) next
-      e = index(t, " -- "); if (e) t = substr(t, 1, e)
-      name = ""; if (j = index(t, " --name ")) { name = substr(t, j + 8); sub(/ .*/, "", name) }
-      print tolower(id) $1 " " (index(t, " --settings ") ? "yes" : "no") " " name }')
+    { t = $0 " "; if (t !~ / --agent[ =]pr-workflow:pr-/) next
+      match(t, / (--agent|--session-id|--resume|-r|--settings|--name)[ =]/); if (index(substr(t, 1, RSTART), "pr-identity run ")) next
+      o = t; e = index(o, " -- "); if (e) o = substr(o, 1, e)
+      name = "-"; if (match(o, / --name[ =][^ ]+/)) name = substr(o, RSTART + 8, RLENGTH - 8)
+      split("", had)
+      while (match(t, / (--session-id|--resume|-r)[ =][0-9A-Fa-f-]+ /)) {
+        id = tolower(substr(t, RSTART + 1, RLENGTH - 2)); sub(/^[^ =]*[ =]/, "", id); t = substr(t, RSTART + RLENGTH - 1)
+        if (length(id) != 36 || id in had) continue
+        had[id] = 1; print id " " $1 " " (o ~ / --settings[ =]/ ? "yes" : "no") " " name } }')
 }
 # rs_line LIST FIELD VALUE: the first line of LIST whose field 1 or 2 is VALUE.
 rs_line() { printf '%s\n' "$1" | awk -v f="$2" -v v="$3" '$f == v {print; exit}'; }
@@ -96,16 +100,22 @@ rs_pane() {
     $0 == "=" {on = 1; next} !on {pane[$2] = $1; next} $1 ~ /^[0-9]+$/ {up[$1] = $2}
     END {for (i = 0; i < 30 && p > 1; i++) {if (p in pane) {print pane[p]; exit} p = up[p]} print "-"}'
 }
-# rs_newer INDEX ROLE ITEM: true when a later start replaced that session: for an author one for the same item, for the
-# other roles one of that role. By the time of prompt.md, which a resume leaves alone.
+# rs_newer PROMPTS FOLDER PROFILE ROLE ITEM: true when a later start replaced the one in FOLDER: for an author one for the
+# same item, for the other roles one of that role. By the time of prompt.md, which a resume leaves alone. A start counts
+# from the moment it opens its window (`opened`), also when it was killed before it wrote its ID.
 rs_newer() {
-  local i f
+  local i d
   for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
-    f="${RS_DIR[$i]}/prompt.md"
-    [ "$i" != "$1" ] && [ "${RS_PROFILE[$i]}" = "${RS_PROFILE[$1]}" ] && [ "$f" -nt "${RS_DIR[$1]}/prompt.md" ] || continue
-    [ "$(start_field "$f" role)" = "$2" ] || continue
-    if [ "$2" = author ] && [ "$(start_field "$f" item)" != "$3" ]; then continue; fi
-    RS_BY=$(rs_window "${RS_DIR[$i]}"); return 0
+    [ "${RS_PROFILE[$i]}" = "$3" ] && rs_later "${RS_DIR[$i]}" "$2" "$4" "$5" && return 0
+  done
+  for d in "$1"/*.??????; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rs_mine "$d/opened" && rs_mine "$d/prompt.md" && rs_mine "$d/start" || continue
+    [ "$(sed -n 's/^profile=//p' "$d/start" | head -1)" = "$3" ] && rs_later "$d" "$2" "$4" "$5" && return 0
   done
   return 1
+}
+rs_later() { # NEW OLD ROLE ITEM
+  [ "$1" != "$2" ] && [ "$1/prompt.md" -nt "$2/prompt.md" ] && [ "$(start_field "$1/prompt.md" role)" = "$3" ] || return 1
+  [ "$3" != author ] || [ "$(start_field "$1/prompt.md" item)" = "$4" ] || return 1
+  RS_BY=$(rs_window "$1")
 }
