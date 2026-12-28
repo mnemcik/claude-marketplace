@@ -280,6 +280,11 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## pr-workflow
 
+### 0.29.1 — 2026-12-28 — a role session's scripts come from the version it loaded
+
+- **Fixed:** in a session that another session had started, a script of the plugin called by its plain name (`pr-owner-post`, `pr-status`, `pr-identity`, …) could run an older installed version, without a word. tmux hands the caller's `PATH` on to a new window, and each version's folder joined at its end. The launcher that `pr-session` writes now removes every plugin's `bin/` folder from `PATH` first, and Claude Code adds those of the versions it loads. ([#132](https://github.com/mnemcik/claude-marketplace/issues/132))
+- **After the update,** start the first session with the new version's `pr-session` by its full path (README, "The orchestrator"): in a session that is already running, the plain name is still an old version's, which hands the old folders on. Running sessions keep their `PATH` until they end.
+
 ### 0.29.0 — 2026-12-27 — role sessions start with short skill descriptions, and the role skills have a size limit
 
 - **Changed:** a lean start also cuts the descriptions of the skills it lists to 100 characters (`skillListingMaxDescChars`), which takes about 5,600 tokens off the first request. A role calls its skills by name, and a skill it calls still loads in full. It holds for role sessions only, and `--full-start` leaves it out. ([#123](https://github.com/mnemcik/claude-marketplace/issues/123))
