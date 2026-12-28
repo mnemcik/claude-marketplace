@@ -210,6 +210,10 @@ export PR_IDENTITY_POLL=1 PR_IDENTITY_RETRY=1 PR_IDENTITY_GRACE=1
 
 part_run() {
   reset
+  # With the sandbox, the way to the owner's SSH keys and password manager isn't in the session's environment.
+  local e='printf "%s." "${SSH_AUTH_SOCK-}" "${OP_SERVICE_ACCOUNT_TOKEN-}" "${OP_CONNECT_TOKEN-}" "${OP_SESSION_a-}" "${OP_SESSION_b-}" "${OP_ACCOUNT-}"'
+  left() { SSH_AUTH_SOCK=1 OP_SERVICE_ACCOUNT_TOKEN=2 OP_CONNECT_TOKEN=3 OP_SESSION_a=4 OP_SESSION_b=5 OP_ACCOUNT=6 run run -- bash -c "$e"; }
+  left; is "without the sandbox the environment stays" "$out" 1.2.3.4.5.6.; user "$(with '.author_sandbox = "/x/sandbox.json"')"; left; is "with it these are gone" "$out" .....6.; till 10 gone; reset
   out=$(umask 022; unset LC_ALL; GH_TOKEN=owner GITHUB_TOKEN=owner "$BASH" "$pi" run -- "$tmp/probe" a "b c" 2>&1); rc=$?
   is "the command's own exit code" "$rc" 7; is "nothing printed" "$out" ""
   has "the caller's umask and locale, no token variable, the arguments" "$(cat "$OUT")" "umask=0022 lc=unset tok=unsetunset args=a b c"
@@ -366,7 +370,7 @@ part_whoami() {
   GH_TOKEN=owner run "${w[@]}"; t "the owner" 1 "gh works as me here, not as au-app[bot]"
   : > "$GH/wrapper"; : > "$GH/graphql-as-app"; run "${w[@]}"; t "a wrapper that switches per repo" 1 "does a gh wrapper switch accounts per repo? gh is $tmp/bin/gh"; rm "$GH/wrapper" "$GH/graphql-as-app"
   echo "ghs_au_x $(($(date +%s) + 99))" > "$GH/tokens"; : > "$GH/norights"; GH_TOKEN=ghs_au_x run "${w[@]}"; t "an answer without rights" 1 "can't read the rights"
-  run whoami; t "no --expect" 1 "usage"; run fork -- gh x; t "fork outside a session" 1 "only in a session"; run fork -- rm x; t "fork runs gh only" 1 "usage"; run nope; t "unknown command" 1 "unknown command"
+  run whoami; t "no --expect" 1 "usage"; PR_IDENTITY_DIR="" run fork -- gh x; t "fork outside a session" 1 "only in a session"; run fork -- rm x; t "fork runs gh only" 1 "usage"; run nope; t "unknown command" 1 "unknown command"
 }
 
 part_checkout() {

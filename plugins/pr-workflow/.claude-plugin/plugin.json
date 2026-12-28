@@ -1,6 +1,6 @@
 {
   "name": "pr-workflow",
-  "version": "0.29.1",
+  "version": "0.30.0",
   "description": "Rules for agents working on issues and pull requests: habits for any PR the session opens, the author role and the maintainer-side intake in configured repos, an orchestrator role that plans a batch and starts and watches the author and intake sessions (as role agents, with pr-session and pr-owner-post), pr-head-ready for the author's hand-over line, pr-gate to set and read the gate status through a dedicated GitHub App, pr-identity to give author sessions a GitHub identity of their own, pr-fork-runs to start the workflow runs of their pull requests, pr-status to print the orchestrator's message to the owner, pr-usage to report what the flow's sessions cost, and a hook that names the rules before the first gh call to a configured repo.",
   "author": {
     "name": "Matus Nemcik"
@@ -125,6 +125,12 @@
       "type": "string",
       "title": "Owner login",
       "description": "Your own GitHub login, an admin of those repos.",
+      "default": ""
+    },
+    "author_sandbox": {
+      "type": "string",
+      "title": "Author sandbox",
+      "description": "Absolute path of your sandbox file (README, The author sandbox). Filled in, author sessions start in Claude Code's strict sandbox, where this machine's keys and sign-ins are out of their reach; it needs the author identity. Empty: authors start without a sandbox.",
       "default": ""
     },
     "profile": {

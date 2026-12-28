@@ -201,7 +201,7 @@ With the settings filled in, `pr-session` runs `pr-identity check` before it sta
 
 `check` compares both Apps with the agreed rights, neither more nor less: the author App Pull requests and Issues write, Contents, Actions, Checks and Commit statuses read; the push App Contents, Workflows and Actions write; Metadata read for both. It also checks that each App is installed on exactly these repos, or exactly their forks, and on no other, that every author and intake repo has its fork under the same name, that `owner_login` is an admin of each repo, and that the state folder can be used. All these repos must belong to one account.
 
-**Limits:** this stops mistakes and shows who did what; it is no wall. Your own sign-ins are still on the machine, so a session could go round its identity on purpose, for example with git over SSH, which is unchanged. `run` refuses while `~/.netrc` has a login for github.com, or git's settings lead past the identity: it asks git which address it would use for each repo and fork and whether it would send a header of its own. `whoami` asks again, with a clone's own settings. A header that git's settings hold for another github.com address than those is still sent there. The identity's git settings are in the session's environment (`GIT_CONFIG_COUNT` and its keys): a script that clears git's variables, as some git hooks do, clears them too, and its git then uses the machine's own sign-ins. A login that someone writes into a clone's own settings as part of an address (`https://name:password@github.com/…`) is a way round too, like SSH: git uses it before it asks for the App's. Both commands find one in a named remote or a rewritten short name, but git takes such an address in more places; `checkout` never writes one. The checks of the key files, the profile and the state folder look a path up again when it is used, so they don't hold against another program of yours that swaps it in between. Another user can't swap the profile or the state folder: every folder above them must be yours or root's, and not writable by group or others unless sticky. That check has two gaps: it reads owner and mode bits only, so an access list (ACL) that lets another account write there isn't seen, and it follows links first, so a folder above that only holds a link on the way isn't checked.
+**Limits:** this stops mistakes and shows who did what; it is no wall. Your own sign-ins are still on the machine, so a session could go round its identity on purpose, for example with git over SSH, which is unchanged; "The author sandbox" takes them out of its reach. `run` refuses while `~/.netrc` has a login for github.com, or git's settings lead past the identity: it asks git which address it would use for each repo and fork and whether it would send a header of its own. `whoami` asks again, with a clone's own settings. A header that git's settings hold for another github.com address than those is still sent there. The identity's git settings are in the session's environment (`GIT_CONFIG_COUNT` and its keys): a script that clears git's variables, as some git hooks do, clears them too, and its git then uses the machine's own sign-ins. A login that someone writes into a clone's own settings as part of an address (`https://name:password@github.com/…`) is a way round too, like SSH: git uses it before it asks for the App's. Both commands find one in a named remote or a rewritten short name, but git takes such an address in more places; `checkout` never writes one. The checks of the key files, the profile and the state folder look a path up again when it is used, so they don't hold against another program of yours that swaps it in between. Another user can't swap the profile or the state folder: every folder above them must be yours or root's, and not writable by group or others unless sticky. That check has two gaps: it reads owner and mode bits only, so an access list (ACL) that lets another account write there isn't seen, and it follows links first, so a folder above that only holds a link on the way isn't checked.
 
 A `gh` wrapper that picks the account for each repo (such as the `gh-account-resolver` extension) isn't supported together with this identity for the same repos: `whoami` fails there, and the author stops. Private repos don't work on a free organisation, which can't hold their forks.
 
@@ -228,6 +228,71 @@ An author you start by hand gets the identity with `pr-identity run -- claude �
 **Changing a key:** generate a new one in the App's settings, replace the file under the same path (mode 600 again), run `pr-identity check`, then delete the old key on GitHub. Running sessions read the file at each renewal, so they go on with the new one.
 
 **Switching it off:** let the running authors finish and their pull requests merge or close, because the intake needs the settings to start those runs and to approve. Then empty all seven settings and restart the orchestrator and the intake. To stop the Apps at once, suspend their installations on GitHub: tokens that are out stop working too.
+
+### The author sandbox
+
+With `author_sandbox` filled in, `pr-session` starts every author in Claude Code's strict sandbox. The commands of that session can't read this machine's keys and saved sign-ins or reach the SSH agent, and its Read tool is denied the same places. It needs the author identity ("pr-identity"). While it is empty, authors start as before. The intake, the orchestrator and all other sessions aren't affected.
+
+The setting is the absolute path of your **sandbox file**, for example `~/.config/pr-workflow/sandbox.json` written out in full. The file is JSON, may be just `{}`, and can only add what your machine needs:
+
+```json
+{
+  "hosts": ["proxy.golang.org", "sum.golang.org"],
+  "write": ["~/Library/Caches/go-build"],
+  "local_ports": true,
+  "protect": ["~/some/private/folder"]
+}
+```
+
+| Key | Adds |
+|---|---|
+| `hosts` | hosts that commands may reach, besides `github.com`, `api.github.com` and the hosts GitHub serves CI logs from |
+| `write` | folders that commands may write, besides the session's working folders and Claude Code's own temporary folder. Not one that is on your `PATH`, or holds or lies in one that is, or that a tool there is linked to (refused), and not one that holds a shell's start-up file such as `~/.zshrc` (not checked): both decide what runs outside the sandbox. What such a tool itself loads, such as a script's libraries, isn't followed |
+| `local_ports` | `true` lets tests start a local web server. On a Mac it also lets every command connect to all services that listen on this machine: leave it off while one runs there that asks for no sign-in |
+| `protect` | more places that nobody in the session may read |
+
+Any other key refuses the start. The file must be yours, no link, and writable by nobody else, like a profile. A `write` folder and the session's own folders must not hold, or lie in, a protected place, the profiles, the sandbox file, Claude Code's config, the plugin's state folder, or the folder of this plugin or of `independent-review`. They are compared as what they are on the disk, not only by name, so a second name of a protected folder is refused too. So is a folder that holds a link through which one of these is reached, and a folder that isn't there yet when its name can't be told apart from a protected one's. The start is also refused when the way to a protected place, or a link in one, can't be followed to its end: links in a circle, or a folder that can't be opened. A link on the way to a folder that commands can write is accepted only when root owns it, such as `/tmp` on a Mac: a session can put a link in the place of such a folder, and the next start would follow it. The message names the link and where it leads. If you didn't make that link, remove it and put the folder back; if you did, write the real path instead. The start folder's `.claude/pr-workflow/preamble.md` must be a regular file with no link on its way, because the launcher reads it out to the session. The paths in `author_sandbox` and in the settings that name a key file must not hold `..`.
+
+**Always protected:** the Mac's keychain folder, every key file that this plugin's settings and profiles name, your `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, git's `credentials` file in the config folder, and Podman's machine folder (`~/.local/share/containers/podman/machine`): with the key in it, a session that has `local_ports` could log in to Podman's virtual machine, where your folders are mounted, and read a protected file there (tried). Each counts as written and by its real path. What a link in a protected folder leads to is protected too, so don't protect a folder that links to something the session needs, such as a virtual environment with its link to Python.
+
+**What stops a start:**
+- the sandbox isn't available (Claude Code itself then ends), or the identity isn't configured;
+- `pr-session` can't read a key file: nobody could then tell whether it is protected;
+- your user settings or the start folder's (`.claude/settings.json`, `.claude/settings.local.json`, also those of its repository and, for a worktree, of the main checkout) hold a `sandbox` block, an allow rule for `Edit` or `WebFetch`, or `additionalDirectories`. Claude Code adds up the lists of all settings files, so these would widen an author's sandbox. "Don't ask again" on an edit or a web prompt can add one;
+- `PATH` holds an entry that is empty, relative or can't be followed or listed, or one that meets a folder the session may write: a `write` entry, the start folder, the checkout or an added folder (a checkout whose `node_modules/.bin` is on `PATH`, for example). Tools there that are links count by where they lead;
+- the `independent-review` plugin is missing, off, listed twice or older than 0.7.0. Its container script is the only command that runs outside the sandbox, by the exact path of the installed version. After an update of that plugin, authors that already run keep the old path.
+
+**The author checks the result.** `pr-identity whoami`, which it runs at its start and after a compaction, tries to open each protected place, to get at the saved sign-ins, to reach the SSH agent and to write into the plugin's state folder. If one attempt works, it fails and names it, and the author stops. `whoami` prints how many places it tried.
+
+**An author started by hand** needs the command that `pr-session --print` prints. Run it in a shell with the same `PATH`, because that one was checked. A plain `pr-identity run -- claude` has no sandbox, and `whoami` stops it.
+
+#### Switching it on and off
+
+1. Update `pr-workflow` and `independent-review`, then restart the orchestrator and the intake.
+2. Write the sandbox file (`chmod 600`).
+3. Change your workspace's texts: an author commits in its worktree and leaves it; the orchestrator lands it and removes it after the author's `DONE`.
+4. If your `end_check` wants an author's worktree to be gone, change it: for an author, everything has to be committed. The gate gives the command the role in `PR_WORKFLOW_ROLE` (`author` or `orchestrator`).
+5. Fill in `author_sandbox`, for a profile in its file.
+
+**To switch it off,** let the running authors end and the orchestrator land them, then empty `author_sandbox` and put the texts and the `end_check` back.
+
+#### Known gaps
+
+It holds against mistakes and misled sessions. It isn't a wall.
+
+1. **The container script** runs outside. It refuses a folder that is no checkout, but a session that sets out to can still get a protected file through it, for example by swapping a folder for a link while it runs.
+2. **Hooks and local tools** (MCP servers) run outside. An author's commands can't change the workspace's hooks, the plugin's or git's; its Edit tool is held back only by Claude Code's own protection.
+3. **What an author wrote is handled outside:** the orchestrator runs git and the landing on a worktree that the author could write to, with your sign-in. The author can also put a link in the place of a whole folder it may write to.
+4. **Other sessions** on the machine aren't in the sandbox. That an author doesn't ask one to do something for it is a rule, not a barrier.
+5. **A full start** gives an author the browser, in which you may be signed in to GitHub.
+6. **Data can still leave** through the allowed hosts, and through the service that `enableWeakerNetworkIsolation` opens (`gh` needs it on a Mac to check certificates).
+7. **The keychain rule** rests on how macOS works today. `whoami` tries it at every start, so a change shows at once.
+8. **The launcher looks once, at the start.** It doesn't search a folder to write in for hard links to a protected file, nor notice that the start folder's `preamble.md` is one, and what changes later is up to the sandbox. When another author swaps a shared folder for a link after that look, the new session can't write through it (tried with Claude Code 2.1.358). The start folder must not lie in a `write` folder (refused) or in another author's working folder (not checked), and the start stops when it is no longer the folder that was checked; between that last look and Claude Code's own start some seconds remain, because the session signs in then. On Linux, a protected folder that is mounted a second time elsewhere can probably still be read there (not tried); on a Mac the sandbox refused a key under each second name that was tried.
+9. **Services on this machine.** With `local_ports` on, a Mac lets commands connect to everything that listens there, not only to what a test started. A service without a sign-in (a debugger's port, a local web app) can then do things for the session outside the sandbox. So can one whose key the session can read: Podman's is protected, but if another tool runs a virtual machine with your folders in it (Lima, Colima, OrbStack; not tried), add the folder of its SSH key to `protect`.
+10. **Authors that run side by side** can read each other's App tokens in the state folder, which end within an hour. Within one setup they have the same rights; another profile's may have others.
+11. **Settings managed for the whole machine** can widen the sandbox like your own settings, and the launcher doesn't look at them.
+12. **`independent-review` is known by its name.** A plugin of that name from another marketplace gets the same exclusion when it is the only one installed.
+13. **The look at `PATH` has rare holes.** A `write` entry that names exactly the file a linked tool leads to, not its folder, is accepted, so name only folders there. Linked tools are also missed when listing a folder on `PATH` fails for another reason than its permissions, when a link in it can't be read while another one's target holds a line break, or when a folder on the way has a `:` in its name.
 
 ### pr-fork-runs
 
@@ -300,18 +365,19 @@ Set with `/config` or `claude plugin configure pr-workflow@mnemcik`. Repo lists 
 | `push_app_client_id`, `push_app_key_file` | the same for the App that pushes to the forks | empty |
 | `fork_owner` | organisation that holds the forks | empty |
 | `owner_login` | your own GitHub login | empty |
+| `author_sandbox` | absolute path of your sandbox file: authors then start in Claude Code's sandbox ("The author sandbox"); needs the seven settings above; optional in a profile | empty (no sandbox) |
 | `standing_merge` | merge ready PRs without asking (release PRs never) | `false` |
 | `standing_triage` | apply the intake's triage proposal without asking (the exceptions still ask) | `false` |
 | `standing_decisions` | settle gaps of the allowed kinds in an agreed spec without asking, recorded on GitHub (the exceptions still ask) ("Standing decisions") | `false` |
 | `bot_logins` | bot PR authors (API form, e.g. `dependabot[bot]`) | empty |
 | `tracker_repo` | `owner/repo` for the orchestrator's batch tracker issues | empty (the first intake repo) |
-| `end_check` | command the `DONE` gate runs (`bash -c`, in the session's start folder, 60 s) to check the workspace's end step ran ("Ending a session"); it must not depend on that folder's contents (absolute paths, no folder config); empty: no author or orchestrator `DONE` passes | empty |
+| `end_check` | command the `DONE` gate runs (`bash -c`, in the session's start folder, 60 s) to check the workspace's end step ran ("Ending a session"); it must not depend on that folder's contents (absolute paths, no folder config); it gets the session's role in `PR_WORKFLOW_ROLE`; empty: no author or orchestrator `DONE` passes | empty |
 | `context_budget_tokens` | context size the intake's and orchestrator's rotation levels are measured against: they drain from 50% and rotate by 70% of it ("Long sessions"); a whole number from 100,000 to below 10^12, anything else counts as 400,000 | `400000` |
 | `profile` | set by `pr-session --profile` for one run; leave it empty ("Separate domains") | empty |
 
 `gate_status` and the two gate App settings must not contain a `'` (the intake passes them in single quotes; `pr-session` refuses one in a profile).
 
-The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, and the Apps' client IDs and key paths), so agents are told never to change them, nor the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
+The settings carry permissions (and `end_check`, a command the `DONE` gate runs outside Claude Code's permission checks, the Apps' client IDs and key paths, and the author sandbox), so agents are told never to change them, nor the sandbox file, the profile files, `pr-session`'s state folder (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/sessions/`), the pane watches (`${XDG_STATE_HOME:-~/.local/state}/pr-workflow/panes/`) and the `DONE` gate's session records (`sessions/` in the plugin's data folder): a session that rewrote those could pass its own gate. The plugin can't enforce that; your permission mode and settings can. Claude Code reads plugin settings from user and managed settings, not from a project's `.claude/settings*.json`, and treats `~/.claude` as a protected path (checked 2026-12-18 against its settings and permission-mode docs).
 
 In a permission mode that checks each action (auto mode), these of the intake's steps can need your own authorisation, which the plugin never adds (with an author identity also the two in "Setting it up", step 7): setting the gate (`pr-gate post`; its allow rule is below), resolving answered CodeRabbit review threads (`gh api graphql` with the `resolveReviewThread` mutation) and dismissing CodeRabbit's CHANGES_REQUESTED reviews (`gh api --method PUT repos/<owner>/<repo>/pulls/<n>/reviews/<review_id>/dismissals`); the exact commands are in `pr-intake`. For the two CodeRabbit steps the choices are, from narrowest:
 - a line in the intake workspace's `CLAUDE.md` stating the standing rule (project-scoped; whether the auto-mode check accepts it as enough for these actions isn't documented, so check it);
@@ -334,6 +400,7 @@ bash plugins/pr-workflow/tests/test-pr-usage.sh
 bash plugins/pr-workflow/tests/test-pr-head-ready.sh
 bash plugins/pr-workflow/tests/test-pr-gate.sh
 bash plugins/pr-workflow/tests/test-pr-identity.sh
+bash plugins/pr-workflow/tests/test-author-sandbox.sh
 bash plugins/pr-workflow/tests/test-pr-fork-runs.sh
 bash plugins/pr-workflow/tests/test-pr-fork-runs-here.sh
 bash plugins/pr-workflow/tests/test-pr-pane-close.sh

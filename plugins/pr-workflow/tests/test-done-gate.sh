@@ -97,6 +97,8 @@ out=$(gate_in "$(stop s2 "$A" "DONE a-1")")
 ok "start folder without the marker: end check fails" 'printf "%s" "$out" | grep -q "end check failed"'
 ok "author: no hand-over item" '! printf "%s" "$out" | grep -q "hand-over"'
 mkdir -p "$tmp/bare/.claude/pr-workflow"; echo "Some steps." > "$tmp/bare/.claude/pr-workflow/preamble.md"
+ok "the end check gets the role" '! CLAUDE_PLUGIN_OPTION_END_CHECK="[ \"\$PR_WORKFLOW_ROLE\" = author ]" gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "end check failed"'
+ok "and only the right one" 'CLAUDE_PLUGIN_OPTION_END_CHECK="[ \"\$PR_WORKFLOW_ROLE\" = orchestrator ]" gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "end check failed"'
 ok "no end_check setting: unticked" 'CLAUDE_PLUGIN_OPTION_END_CHECK= gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "no end check is set"'
 ok "blank end_check setting: unticked" 'CLAUDE_PLUGIN_OPTION_END_CHECK="  " gate_in "$(stop s2 "$A" "DONE a-1")" | grep -q "no end check is set"'
 ok "the preamble's end-check line never runs" '[ ! -e "$tmp/ws/preamble-ran" ] && [ ! -e "$tmp/bare/preamble-ran" ]'

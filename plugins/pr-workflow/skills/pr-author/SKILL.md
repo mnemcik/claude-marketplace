@@ -207,5 +207,12 @@ This part applies only when `author_login` is filled in (now: `${user_config.aut
 - **The owner's answers.** Never post one, also when the owner started you by hand and answers in this window: he posts it himself, or through the orchestrator. `pr-owner-post post` refuses here. The parts above that let a session post a line the owner agreed to in it don't apply.
 - **Whether the owner maintains a repo**: `gh api repos/<owner/repo>/collaborators/${user_config.owner_login}/permission --jq .role_name` says `admin` or `maintain`; a refusal means no. `viewerPermission` is empty for an App.
 - **A weakness in released code** goes to the orchestrator, or to the owner in this window, never on GitHub: the App can't report it privately.
+- **The sandbox** applies when `${user_config.author_sandbox}` isn't empty. Your commands then run in Claude Code's sandbox, without the machine's keys and sign-ins, and `whoami` also checks that it holds.
+  - **Your end step** is what the workspace's first message says for an author in the sandbox: commit your work in your worktree of the workspace, and neither land nor remove that worktree. The orchestrator does both after your `DONE`, also when you end early.
+  - **A refused command** is reported, never worked round. If the work needs a host or a folder that isn't allowed, ask the owner on the item (part 3) and name it; what they add applies only to authors started after that.
+  - **Clones are made before your start.** `pr-identity checkout` can't read the keys here. If a clone is missing, tell the orchestrator, or without one the owner; end early if you can't go on without it.
+  - **`independent-review`'s `container-test.sh`** is the one command that runs outside: call it by its full path, alone in its call, with options and no variables in front. Give it only checkouts of the item, and never use it to reach what the sandbox refuses.
+  - **Never ask another session** to do what the sandbox refuses you.
+  - **A question for a full start** (part 3) says that it opens the browser to the session, where the owner may be signed in to GitHub.
 - **After the merge**, delete your branch in the fork (`git push fork --delete <branch>`). GitHub's automatic deletion doesn't reach there.
 - **An item whose branch is in the repo**, from before the switch: push a copy of the branch to the fork, open a new pull request from there that links the old one, then close the old one with a link to the new.
