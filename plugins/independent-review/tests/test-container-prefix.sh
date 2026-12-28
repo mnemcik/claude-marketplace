@@ -9,7 +9,7 @@ ok() { pass=$((pass+1)); }
 no() { fail=$((fail+1)); echo "FAIL: $1"; }
 
 t=$(mktemp -d "${TMPDIR:-/tmp}/ir-prefix-test.XXXXXX")
-t=$(cd "$t" && pwd) # without the double slash of a TMPDIR that ends in one
+t=$(cd "$t" && pwd -P) # as the script prints it: no link, no double slash
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/src" "$t/tmp"
 printf 'x\n' > "$t/src/file"; mkdir "$t/src/.git"
@@ -169,6 +169,7 @@ mkdir -p "$t/real/in" "$t/real/src" "$t/links/src"; echo x > "$t/real/src/f"; gi
 [ "$rc" = 0 ] && [ "$(grep -c "source=$phys/real/ir-container-test" "$t/log10")" = 2 ] && ok || no "--scratch link/..: exit $rc: $out $(cat "$t/log10")"
 : > "$t/log11"; out=$(cd "$t" && env PATH="$t/bin:$PATH" STUB_LOG="$t/log11" TMPDIR=links/l/.. bash "$script" "$t/src" img true true 2>&1); rc=$?
 [ "$rc" = 0 ] && [ "$(grep -c "source=$phys/real/ir-container-test" "$t/log11")" = 2 ] && ok || no "a relative TMPDIR: exit $rc: $out $(cat "$t/log11")"
+cp -R "$t/src" "$t/src"$'\n'
 refused "a path with a line break" "control character" "$t/src"$'\n' img true true
 
 # The skill, its briefs and the reviewer use the options: a call with a variable in front isn't matched by an exclusion.
