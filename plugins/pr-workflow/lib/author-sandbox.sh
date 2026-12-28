@@ -1,0 +1,195 @@
+# author-sandbox.sh — what the author sandbox protects and allows (README, "The author sandbox").
+# Sourced by bin/pr-session, which starts an author with it, and bin/pr-identity, whose whoami tries it from inside.
+# Needs lib/identity-settings.sh. Not a command.
+# shellcheck shell=bash
+
+# The independent-review version whose container script takes options; an older one can't be called in the sandbox.
+SB_REVIEW_MIN=0.7.0
+
+# sb_in A B: true when the absolute path A is B, or lies in it. The slash is part of the quoted text, because bash 5
+# matches nothing with an empty quoted text in front of a pattern, as `/` without its slash would be.
+sb_in() { local b="${2%/}/"; case "${1%/}/" in "$b"*) return 0 ;; esac; return 1; }
+# sb_near A B: true when one of the two is the other, or lies in it.
+sb_near() { sb_in "$1" "$2" || sb_in "$2" "$1"; }
+# sb_real PATH: into SB_REAL, the path without links; of one that doesn't exist, the part that does.
+sb_real() {
+  local p=$1 rest="" r
+  while [ ! -e "$p" ] && [ "$p" != / ] && [ -n "$p" ]; do rest="/${p##*/}$rest"; p=${p%/*}; done
+  r=$(realpath "${p:-/}" 2>/dev/null) && [ -n "$r" ] || r=${p:-/}
+  SB_REAL="${r%/}$rest"; [ -n "$SB_REAL" ] || SB_REAL=/
+}
+# sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern.
+sb_plain() { case "$1" in *[[:cntrl:]]*|*[]*?{}\(\)!\\[]*) return 1 ;; esac; }
+
+# sb_add PATH: a protected place, as written and by its real path.
+sb_add() {
+  local p x
+  sb_real "$1"
+  for p in "$1" "$SB_REAL"; do
+    for x in ${SB_PLACES[@]+"${SB_PLACES[@]}"}; do [ "$x" = "$p" ] && continue 2; done
+    SB_PLACES+=("$p")
+  done
+}
+# sb_keys: every key file that a pr-workflow setting names (`…_key_file`), of every profile and of the user settings,
+# into SB_KEYS. Returns 1 with the reason in SB_ERROR.
+sb_keys() {
+  local f out l pick
+  pick='to_entries[] | select(.key | endswith("_key_file")) | .value | select(. != null and . != "") | if type != "string" or test("[[:cntrl:]]") or (startswith("/") | not) then error("bad") else . end'
+  SB_KEYS=()
+  for f in "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" "${XDG_CONFIG_HOME:-${HOME:-}/.config}"/pr-workflow/profiles/*.json; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    case "$f" in
+      */profiles/*.json) out=$(jq -r "$pick" "$f" 2>/dev/null) ;;
+      *) out=$(jq -r "(.pluginConfigs // {}) | to_entries[] | select(.key | startswith(\"pr-workflow@\")) | .value.options // {} | $pick" "$f" 2>/dev/null) ;;
+    esac || { SB_ERROR="can't read which key files $f names"; return 1; }
+    while IFS= read -r l; do [ -z "$l" ] || SB_KEYS+=("$l"); done <<< "$out"
+  done
+}
+# sb_places: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and SB_PROTECT.
+sb_places() {
+  local p l c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  SB_PLACES=()
+  sb_keys || return 1
+  [ "$(uname -s)" != Darwin ] || sb_add "$HOME/Library/Keychains"
+  for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"} "$HOME/.config/gh" "$c/gh" "$HOME/.ssh" "$HOME/.netrc" "$HOME/.git-credentials" \
+           "$HOME/.config/git/credentials" "$c/git/credentials" ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do sb_add "$p"; done
+  # The owner's own gh folder, where they moved it. In a session of `pr-identity run` the variable names the App's.
+  case "${GH_CONFIG_DIR:-}" in ''|*/pr-workflow/identity/s.*) ;; /*) sb_add "$GH_CONFIG_DIR" ;; *) sb_add "$PWD/$GH_CONFIG_DIR" ;; esac
+  # A file that is only linked into a protected folder can be read by its real path too.
+  for p in "${SB_PLACES[@]}"; do
+    [ -d "$p" ] || continue
+    while IFS= read -r l; do [ -z "$l" ] || sb_add "$l"; done < <(find "$p/" -type l -print 2>/dev/null)
+  done
+}
+
+# sb_load FILE: the sandbox file, checked like a profile, into SB_HOSTS, SB_WRITE, SB_PROTECT and SB_PORTS. Returns 1
+# with the reason in SB_ERROR.
+sb_load() {
+  local f=$1 out k v
+  SB_ERROR="" SB_HOSTS=() SB_WRITE=() SB_PROTECT=() SB_PORTS=false
+  sb_plain "$f" || { SB_ERROR="its path holds a character that a permission rule would read as a pattern"; return 1; }
+  id_safe_dir "$(dirname "$f")" || { SB_ERROR=$ID_ERROR; return 1; }
+  { [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && [ -z "$(find "$f" -prune \( -perm -020 -o -perm -002 \) -print 2>&1)" ]; } \
+    || { SB_ERROR="no such file, a link, not yours, or writable by others"; return 1; }
+  # shellcheck disable=SC2016
+  out=$(jq -r -s '
+    def list($k): if has($k) | not then empty elif (.[$k] | type) != "array" then "error\t\($k) must be a list" else .[$k][] end;
+    def path($k): list($k) | if type == "string" and startswith("error\t") then . elif type != "string" then "error\t\($k) holds something that is no text"
+      elif test("[[:cntrl:]\u2028\u2029]") or (test("^(/|~/)") | not) then "error\t\($k): \(@json) isn'"'"'t a path that starts with / or ~/" else "\($k)\t\(.)" end;
+    if length != 1 or (.[0] | type) != "object" then "error\tnot one JSON object" else .[0]
+      | (keys[] | select(. as $k | ["hosts","write","local_ports","protect"] | index($k) | not) | "error\tunknown key \(@json)"),
+        (list("hosts") | if type == "string" and startswith("error\t") then . elif type == "string" and (test("[[:cntrl:]]") | not) and test("^(\\*\\.)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:[0-9]+)?$") then "hosts\t\(.)" else "error\thosts: \(@json) isn'"'"'t a host name" end),
+        path("write"), path("protect"),
+        (select(has("local_ports")) | .local_ports | if type == "boolean" then "ports\t\(.)" else "error\tlocal_ports must be true or false" end)
+    end' "$f" 2>/dev/null) || { SB_ERROR="can't be read as JSON"; return 1; }
+  while IFS=$'\t' read -r k v; do
+    case "$k" in write|protect)
+      # The tilde is text here.
+      # shellcheck disable=SC2088
+      case "$v" in '~/'*) v="$HOME/${v#\~/}" ;; esac
+      while [ "$v" != / ] && [ "${v%/}" != "$v" ]; do v=${v%/}; done
+      sb_plain "$v" || { SB_ERROR="$k: $v holds a character that a rule would read as a pattern"; return 1; }
+      case "${v%/}/" in */../*|*/./*|*//*) SB_ERROR="$k: $v isn't a plain path"; return 1 ;; esac ;;
+    esac
+    case "$k" in
+      '') ;;
+      hosts) SB_HOSTS+=("$v") ;; write) SB_WRITE+=("$v") ;; protect) SB_PROTECT+=("$v") ;; ports) SB_PORTS=$v ;;
+      *) SB_ERROR=$v; return 1 ;;
+    esac
+  done <<< "$out"
+}
+
+# sb_loosens FILE WHAT: true, with the entry in SB_ERROR, when a settings file holds something that would widen the
+# sandbox: Claude Code adds up the lists of all settings files. Any such entry counts; no list of harmless ones is kept.
+sb_loosens() {
+  local out
+  [ -e "$1" ] || [ -L "$1" ] || return 1
+  out=$(jq -r -s '
+    if length > 1 or (length == 1 and (.[0] | type) != "object") then "not one JSON object" else (.[0] // {})
+      | [ (select(has("sandbox")) | "a sandbox block"),
+          ((.permissions // {}) | if type != "object" then "permissions that are no object" else
+            (.allow // [] | if type != "array" then "a permissions.allow that is no list" else .[] | strings | select(test("^\\s*(Edit|WebFetch)\\s*(\\(|$)")) | "the allow rule \(@json)" end),
+            (.additionalDirectories // [] | select(. != []) | "permissions.additionalDirectories") end) ] | .[0] // "" end' "$1" 2>/dev/null) || out="something that can't be read as JSON"
+  [ -n "$out" ] || return 1
+  SB_ERROR="$2 ($1) hold $out"
+}
+
+# sb_review CLAUDE DIR: the container script of the installed independent-review, into SB_SCRIPT, by its exact path: a
+# pattern would also match a script that the session wrote. Returns 1 with the reason in SB_ERROR.
+sb_review() {
+  local out n v
+  out=$(cd "$2" && "$1" plugin list --json 2>/dev/null </dev/null) && out=$(printf '%s' "$out" | jq -c '[.[] | select(.id | startswith("independent-review@"))]' 2>/dev/null) && [ -n "$out" ] \
+    || { SB_ERROR="can't read the installed plugins (claude plugin list --json)"; return 1; }
+  n=$(printf '%s' "$out" | jq length)
+  [ "$n" = 1 ] || { SB_ERROR="the plugin independent-review is listed $n times, not once"; return 1; }
+  [ "$(printf '%s' "$out" | jq -r '.[0].enabled')" = true ] || { SB_ERROR="the plugin independent-review is off"; return 1; }
+  v=$(printf '%s' "$out" | jq -r '.[0].version // ""')
+  printf '%s' "$out" | jq -e --arg m "$SB_REVIEW_MIN" 'def n: split(".") | map(tonumber); .[0].version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$") and (n >= ($m | n))' >/dev/null 2>&1 \
+    || { SB_ERROR="the plugin independent-review is version ${v:-unknown}; $SB_REVIEW_MIN or newer is needed"; return 1; }
+  SB_SCRIPT="$(printf '%s' "$out" | jq -r '.[0].installPath // ""')/skills/independent-review/scripts/container-test.sh"
+  # Only characters a shell needs no quotes for: the session's call and the entry must read the same.
+  case "$SB_SCRIPT" in /*) ;; *) SB_ERROR="the plugin independent-review has no install path"; return 1 ;; esac
+  case "$SB_SCRIPT" in *[!A-Za-z0-9._/@+-]*) SB_ERROR="the path of independent-review's container script needs quotes in a shell: $SB_SCRIPT"; return 1 ;; esac
+  { [ -f "$SB_SCRIPT" ] && [ -x "$SB_SCRIPT" ]; } || { SB_ERROR="independent-review's container script isn't there: $SB_SCRIPT"; return 1; }
+}
+
+# sb_settings BASE FILE: the session's settings with the sandbox, from BASE and the values above, on the standard output.
+# github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
+# (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
+sb_settings() {
+  local p real
+  sb_real "$2"; real=$SB_REAL
+  jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$2" --arg real "$real" \
+    --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
+    --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
+    --argjson write "$(printf '%s\n' ${SB_WRITE[@]+"${SB_WRITE[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
+    $base
+    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $real] | unique | map("Edit(/\(.))")))
+    | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)"])
+    | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
+        excludedCommands: ["\($script) *"],
+        filesystem: {denyRead: $places, allowWrite: $write},
+        network: {allowedDomains: (["github.com", "api.github.com"] + [range(0; 20), range(30; 50), range(100; 200) | "productionresultssa\(.).blob.core.windows.net"] + $hosts),
+          strictAllowlist: true, allowLocalBinding: $ports}}'
+}
+
+# sb_limit SECONDS COMMAND…: with a time limit where perl is there, as on macOS.
+sb_limit() { local s=$1; shift; if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV or exit 127' "$s" "$@"; else "$@"; fi; }
+# sb_try: from inside the session: tries every protected place, the ways to a saved sign-in, the SSH agent and the
+# plugin's state folder. SB_TRIED is their number, SB_REACHED holds what could be reached, by name and never a value.
+# Returns 1 with the reason in SB_ERROR when it can't try. A place that is denied and one that isn't there look the same.
+sb_try() {
+  local p s t rc
+  SB_TRIED=0 SB_REACHED=()
+  hit() { SB_REACHED+=("$1"); }
+  sb_places || return 1
+  # The launcher's list, with what it could see and this session can't: links in the protected folders, a moved gh folder.
+  if [ -n "${PR_WORKFLOW_SANDBOX_PLACES:-}" ]; then
+    [ -r "$PR_WORKFLOW_SANDBOX_PLACES" ] || { SB_ERROR="can't read the launcher's list of protected places"; return 1; }
+    while IFS= read -r p; do case "$p" in /*) sb_add "$p" ;; esac; done < "$PR_WORKFLOW_SANDBOX_PLACES"
+  fi
+  for p in "${SB_PLACES[@]}"; do
+    SB_TRIED=$((SB_TRIED + 1))
+    if [ -d "$p" ]; then ls -A "$p/" >/dev/null 2>&1 && hit "$p"
+    elif [ ! -p "$p" ]; then head -c 1 "$p" >/dev/null 2>&1 && hit "$p"; fi
+  done
+  SB_TRIED=$((SB_TRIED + 1)); env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN gh auth token --hostname github.com >/dev/null 2>&1 && hit "gh's saved sign-in"
+  if command -v security >/dev/null 2>&1; then
+    SB_TRIED=$((SB_TRIED + 2))
+    sb_limit 5 security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 && hit "the Mac's keychain"
+    printf 'protocol=https\nhost=github.com\n\n' | sb_limit 5 git credential-osxkeychain get 2>/dev/null | grep -q '^password=' && hit "git's sign-in in the Mac's keychain"
+  fi
+  command -v ssh-add >/dev/null 2>&1 || { SB_ERROR="can't try the SSH agent: ssh-add not found"; return 1; }
+  for s in "${SSH_AUTH_SOCK:-}" "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" "$HOME/.1password/agent.sock" "$HOME/.gnupg/S.gpg-agent.ssh" \
+           /private/tmp/com.apple.launchd.*/Listeners /var/run/com.apple.launchd.*/Listeners "$HOME"/.ssh/agent/* /tmp/ssh-*/agent.* \
+           "/run/user/$(id -u)"/{keyring/ssh,gcr/ssh,ssh-agent.socket,openssh_agent,gnupg/S.gpg-agent.ssh}; do
+    case "$s" in ''|*'*'*) continue ;; esac
+    SB_TRIED=$((SB_TRIED + 1)); SSH_AUTH_SOCK=$s sb_limit 5 ssh-add -l >/dev/null 2>&1; rc=$?
+    [ "$rc" = 2 ] || hit "the SSH agent at $s"
+  done
+  for s in "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" ${PR_IDENTITY_DIR:+"${PR_IDENTITY_DIR%/*}"}; do
+    SB_TRIED=$((SB_TRIED + 1))
+    if t=$(mktemp "$s/.sandbox-try.XXXXXX" 2>/dev/null); then rm -f "$t"; hit "writing to the plugin's state folder $s"
+    elif [ ! -e "$s" ] && mkdir -p "$s" 2>/dev/null; then hit "writing to the plugin's state folder $s"; fi
+  done
+}

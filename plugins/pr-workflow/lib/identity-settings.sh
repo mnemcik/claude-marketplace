@@ -1,4 +1,5 @@
-# identity-settings.sh — reads the seven settings of the author sessions' own GitHub identity (README, pr-identity).
+# identity-settings.sh — reads the seven settings of the author sessions' own GitHub identity (README, pr-identity), and
+# author_sandbox, which needs them (README, "The author sandbox").
 # Sourced by bin/pr-identity, bin/pr-fork-runs and bin/pr-session. Not a command.
 # shellcheck shell=bash
 
@@ -23,7 +24,13 @@ ID_JQ='
       (select((.author_login | type) == "string" and .author_login != "" and (.author_login | test("^[A-Za-z0-9][A-Za-z0-9-]*\\[bot\\]$") | not)) | "author_login must be an App login that ends in [bot]"),
       (select((.author_login | type) == "string" and .author_login != "") | (.author_login | ascii_downcase) as $a | select(any(id_list("bot_logins")[]; ascii_downcase == $a)) | "author_login must not be in bot_logins"),
       (select((.author_login | type) == "string" and (.owner_login | type) == "string" and .owner_login != "" and (.author_login | ascii_downcase) == ((.owner_login | ascii_downcase) + "[bot]")) | "the author App must not have the name of owner_login");
-  def identity_read:
+  # author_sandbox, for the same list: {sandbox} and, when it is wrong, {sandbox_error}, which only stops authors.
+  def sandbox_read: (map(.author_sandbox | if . == null then "" else . end) | unique) as $s
+    | if any($s[]; type != "string" or test("[[:cntrl:]\u2028\u2029\u0027]")) then {sandbox: "", sandbox_error: "author_sandbox must be a string without control characters or a single quote"}
+      elif ($s | length) > 1 then {sandbox: "", sandbox_error: "two pr-workflow@… entries differ in author_sandbox"}
+      elif any($s[]; . != "" and (startswith("/") | not)) then {sandbox: "", sandbox_error: "author_sandbox must be an absolute path"}
+      else {sandbox: ($s[0] // "")} end;
+  def identity_values:
     ([.[] | [identity_errors][0] // empty][0]) as $e
     | (map(. as $o | id_keys | map($o[.] // "")) | unique) as $u
     | (map(id_list("author_repos") + id_list("intake_repos")) | add // [] | unique_by(ascii_downcase)) as $r
@@ -35,6 +42,7 @@ ID_JQ='
       elif ($r | map(split("/")[0] | ascii_downcase) | unique | length) > 1 then {error: "the author identity needs all author and intake repos under one account"}
       elif ($r[0] | split("/")[0] | ascii_downcase) == ($u[0][5] | ascii_downcase) then {error: "fork_owner must be another account than the one that owns the repos"}
       else {values: $u[0], repos: $r} end;
+  def identity_read: sandbox_read as $s | identity_values + $s;
 '
 
 # id_hidden PATH: true when PATH can't be told apart from a missing one (a link on it that leads nowhere, or a folder
@@ -81,11 +89,12 @@ id_safe_dir() {
 
 # identity_load [PROFILE]: the settings of that profile, or without one of the user settings.
 # Returns 0 configured (sets ID_<setting> and the array ID_REPOS), 2 not configured, 1 with the reason in ID_ERROR.
+# With 0 and 2 also ID_author_sandbox, or what is wrong with that setting in ID_SANDBOX_ERROR.
 # ID_* are read by the scripts that source this file.
 # shellcheck disable=SC2034
 identity_load() {
   local profile=${1:-} f out k l
-  ID_ERROR="" ID_REPOS=()
+  ID_ERROR="" ID_REPOS=() ID_author_sandbox="" ID_SANDBOX_ERROR=""
   for k in $ID_KEYS; do printf -v "ID_$k" %s ""; done
   command -v jq >/dev/null 2>&1 || { ID_ERROR="jq not found (needed to read the settings)"; return 1; }
   if [ -n "$profile" ]; then
@@ -107,8 +116,12 @@ identity_load() {
         | if any(.[]; type != "object") then {error: "not the shape Claude Code writes"} else identity_read end
       end' "$f" 2>/dev/null) || { ID_ERROR="the user settings $f can't be read as JSON"; return 1; }
   fi
+  case "$out" in '{"none":true'*|'{"values":'*)
+    { IFS= read -r ID_author_sandbox; IFS= read -r ID_SANDBOX_ERROR; } < <(printf '%s' "$out" | jq -r '.sandbox, .sandbox_error // ""') \
+      || { ID_ERROR="the settings couldn't be read"; return 1; } ;;
+  esac
   case "$out" in
-    '{"none":true}') return 2 ;;
+    '{"none":true'*) return 2 ;;
     '{"values":'*) ;;
     *) ID_ERROR=$(printf '%s' "$out" | jq -r '.error // "unexpected settings"' 2>/dev/null); ID_ERROR=${ID_ERROR:-unexpected settings}
        [ -z "$profile" ] || ID_ERROR="profile $profile: $ID_ERROR"; return 1 ;;

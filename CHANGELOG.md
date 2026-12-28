@@ -290,6 +290,15 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 
 ## pr-workflow
 
+### 0.30.0 — 2026-12-28 — author sessions can run in Claude Code's sandbox
+
+Off until you fill in the new setting `author_sandbox`; needs the author identity and `independent-review` 0.7.0. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 3)
+
+- **Added:** with `author_sandbox` filled in (the path of your sandbox file), `pr-session` starts an author in Claude Code's strict sandbox, where the keychain, the Apps' keys, `gh`'s and git's saved sign-ins, `~/.ssh` and the SSH agent are out of its reach. It refuses the start when a setting would loosen that. The README has the file, how to switch it on and off, and the known gaps ("The author sandbox").
+- **Added:** `pr-identity whoami` then tries each of these places from inside the session, and fails naming the first ones it could reach.
+- **Added:** the `DONE` gate gives the `end_check` command the session's role in `PR_WORKFLOW_ROLE`.
+- **Rules:** an author in the sandbox commits in the workspace and stops there; the orchestrator lands its worktree and removes it. An author's clones are all made before its start.
+
 ### 0.29.1 — 2026-12-28 — a role session's scripts come from the version it loaded
 
 - **Fixed:** in a session that another session had started, a script of the plugin called by its plain name (`pr-owner-post`, `pr-status`, `pr-identity`, …) could run an older installed version, without a word. tmux hands the caller's `PATH` on to a new window, and each version's folder joined at its end. The launcher that `pr-session` writes now removes every plugin's `bin/` folder from `PATH` first, and Claude Code adds those of the versions it loads. ([#132](https://github.com/mnemcik/claude-marketplace/issues/132))

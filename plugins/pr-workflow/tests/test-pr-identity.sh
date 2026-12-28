@@ -366,7 +366,7 @@ part_whoami() {
   GH_TOKEN=owner run "${w[@]}"; t "the owner" 1 "gh works as me here, not as au-app[bot]"
   : > "$GH/wrapper"; : > "$GH/graphql-as-app"; run "${w[@]}"; t "a wrapper that switches per repo" 1 "does a gh wrapper switch accounts per repo? gh is $tmp/bin/gh"; rm "$GH/wrapper" "$GH/graphql-as-app"
   echo "ghs_au_x $(($(date +%s) + 99))" > "$GH/tokens"; : > "$GH/norights"; GH_TOKEN=ghs_au_x run "${w[@]}"; t "an answer without rights" 1 "can't read the rights"
-  run whoami; t "no --expect" 1 "usage"; run fork -- gh x; t "fork outside a session" 1 "only in a session"; run fork -- rm x; t "fork runs gh only" 1 "usage"; run nope; t "unknown command" 1 "unknown command"
+  run whoami; t "no --expect" 1 "usage"; PR_IDENTITY_DIR="" run fork -- gh x; t "fork outside a session" 1 "only in a session"; run fork -- rm x; t "fork runs gh only" 1 "usage"; run nope; t "unknown command" 1 "unknown command"
 }
 
 part_checkout() {

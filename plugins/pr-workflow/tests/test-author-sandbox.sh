@@ -1,0 +1,193 @@
+#!/bin/bash
+# Offline tests of the author sandbox: the settings pr-session makes and what it refuses, and whoami's own try from
+# inside. Claude Code's sandbox itself isn't here: "denied" is a file nobody can read.
+# Run: bash plugins/pr-workflow/tests/test-author-sandbox.sh
+# shellcheck disable=SC2015,SC2016
+set -u
+export LC_ALL=C
+umask 022
+here=$(cd "$(dirname "$0")/.." && pwd)
+pi="$here/bin/pr-identity"
+tmp=$(cd -P "$(mktemp -d)" && pwd) && [ -n "$tmp" ] || exit 1
+trap 'chmod -R u+rwX "${tmp:?}"; rm -rf "${tmp:?}"' EXIT
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg" "$tmp/ws/.claude" "$tmp/xdg/pr-workflow" "$tmp/keys" "$tmp/co"
+export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/cfg" XDG_CONFIG_HOME="$tmp/xdg" XDG_STATE_HOME="$tmp/state" STUB="$tmp/stub" GIT_CONFIG_NOSYSTEM=1
+unset PR_WORKFLOW_PROFILE GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR TMUX PR_IDENTITY_DIR SSH_AUTH_SOCK PR_WORKFLOW_SANDBOX_PLACES GIT_CONFIG_COUNT
+pass=0 fail=0
+ok() { pass=$((pass+1)); }
+no() { fail=$((fail+1)); echo "FAIL: $1"; }
+is() { [ "$2" = "$3" ] && ok || no "$1: got '$2', want '$3'"; }
+has() { case "$2" in *"$3"*) ok ;; *) no "$1: no '$3' in: $2" ;; esac; }
+hasnt() { case "$2" in *"$3"*) no "$1: '$3' in: $2" ;; *) ok ;; esac; }
+
+# A copy of the plugin whose `pr-identity check` passes: GitHub isn't here.
+cp -R "$here" "$tmp/plugin"
+printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
+ps="$tmp/plugin/bin/pr-session"
+# claude: only the plugin list.
+rv="$tmp/cache/m/independent-review/0.7.0"; mkdir -p "$rv/skills/independent-review/scripts"
+script="$rv/skills/independent-review/scripts/container-test.sh"; printf '#!/bin/bash\n' > "$script"; chmod +x "$script"
+printf '#!/bin/bash\n[ "$*" = "plugin list --json" ] || exit 9\n[ ! -e "$STUB/nolist" ] || exit 1\ncat "$STUB/plugins"\n' > "$tmp/bin/claude"
+# ssh-add: no agent, unless the stub's file names the socket. security, git's keychain helper and gh: refused, unless told.
+printf '#!/bin/bash\ngrep -Fxq -- "$SSH_AUTH_SOCK" "$STUB/agents" 2>/dev/null && exit 1\nexit 2\n' > "$tmp/bin/ssh-add"
+printf '#!/bin/bash\n[ -e "$STUB/keychain" ]\n' > "$tmp/bin/security"
+printf '#!/bin/bash\n[ -e "$STUB/helper" ] && printf "username=x\\npassword=s3cret\\n"\n' > "$tmp/bin/git-credential-osxkeychain"
+printf '#!/bin/bash\ncase "$*" in *"auth token"*) [ -e "$STUB/ghtoken" ] && echo s3cret ;; *) echo "no GitHub here" >&2; exit 1 ;; esac\n' > "$tmp/bin/gh"
+chmod +x "$tmp"/bin/*; export PATH="$tmp/bin:$PATH"
+
+sbf="$tmp/xdg/pr-workflow/sandbox.json"
+S=$(jq -nc --arg t "$tmp" '{author_repos:"o/r", intake_repos:"o/r", gate_app_client_id:"Iv1.g", gate_app_key_file:($t + "/keys/gate.pem"), author_login:"au-app[bot]", author_app_client_id:"Iv1.au", author_app_key_file:($t + "/keys/au.pem"),
+  push_app_client_id:"Iv1.pu", push_app_key_file:($t + "/keys/pu.pem"), fork_owner:"forks", owner_login:"me", author_sandbox:($t + "/xdg/pr-workflow/sandbox.json")}')
+user() { jq -nc --argjson o "$1" '{pluginConfigs: {"pr-workflow@m": {options: $o}}}' > "$tmp/cfg/settings.json"; }
+with() { printf '%s' "$S" | jq -c "$1"; }
+plugins() { jq -nc --arg p "$rv" "[{id:\"pr-workflow@m\",version:\"9\",enabled:true}, {id:\"independent-review@m\",version:\"0.7.0\",enabled:true,installPath:\$p}] | $1" > "$STUB/plugins"; }
+reset() {
+  local k
+  rm -rf "${tmp:?}/stub" "${tmp:?}/state" "${tmp:?}/home" "${tmp:?}/ws/.claude" "${tmp:?}/keys"; mkdir -p "$STUB" "$HOME" "$tmp/ws/.claude" "$tmp/keys"
+  for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; chmod 600 "$tmp/keys/$k.pem"; done
+  user "$S"; plugins .; rm -f "$sbf"; echo '{}' > "$sbf"; chmod 600 "$sbf"
+}
+s() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "$@" 2>&1 </dev/null); rc=$?; }
+A=(--role author --item https://github.com/o/r/issues/1 --stop spec)
+# conf: the settings of the printed command, as JSON.
+conf() { local q; q=$(printf '%s\n' "$out" | tail -n 1 | sed 's/.*--settings \(.*\) --no-chrome.*/\1/'); eval "printf '%s' $q"; }
+j() { printf '%s' "$c" | jq -r "$1"; }
+refuses() { s "${A[@]}"; is "$1 (exit): $out" "$rc" 1; has "$1" "$out" "$2"; hasnt "$1: no command" "$out" "--settings"; [ ! -e "$STUB/check" ] && ok || no "$1: GitHub was asked first"; reset; }
+
+# --- What an author gets.
+part_gets() {
+  local x h p places l r a c
+  reset; mkdir -p "$HOME/.ssh" "$HOME/.config/gh" "$tmp/dot"; echo k > "$tmp/dot/id"; ln -s "$tmp/dot/id" "$HOME/.ssh/id"
+  mv "$tmp/keys/au.pem" "$tmp/dot/real.pem"; ln -s "$tmp/dot/real.pem" "$tmp/keys/au.pem"
+  echo '{"hosts":["proxy.golang.org","*.example.com:443"],"write":["~/Library/Caches/go-build","/opt/x/"],"local_ports":true,"protect":["~/notes"]}' > "$sbf"
+  s "${A[@]}" --checkout "$tmp/co"; is "it starts: $out" "$rc" 2; c=$(conf)
+  is "the sandbox's switches" "$(j '.sandbox | [.enabled, .failIfUnavailable, .allowUnsandboxedCommands, .enableWeakerNetworkIsolation, .network.strictAllowlist, .network.allowLocalBinding] | map(tostring) | join(" ")')" "true true false true true true"
+  is "the one exclusion" "$(j '.sandbox.excludedCommands | tojson')" "[\"$script *\"]"
+  is "its allow rule, the only one" "$(j '.permissions.allow | tojson')" "[\"Bash($script *)\"]"
+  is "writing" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$HOME/Library/Caches/go-build\",\"/opt/x\"]"
+  h=$(j '.sandbox.network.allowedDomains[]'); for x in github.com api.github.com productionresultssa0.blob.core.windows.net productionresultssa199.blob.core.windows.net proxy.golang.org '*.example.com:443'; do grep -Fxq -- "$x" <<< "$h" && ok || no "host $x is missing"; done
+  is "no other host" "$(wc -l <<< "$h" | tr -d ' ')" 144
+  places="$tmp/keys/gate.pem $tmp/keys/au.pem $tmp/dot/real.pem $tmp/keys/pu.pem $HOME/.ssh $tmp/dot/id $HOME/.config/gh $tmp/xdg/gh $HOME/.netrc $HOME/.git-credentials $HOME/.config/git/credentials $tmp/xdg/git/credentials $HOME/notes"
+  [ "$(uname -s)" != Darwin ] || places="$places $HOME/Library/Keychains"
+  for p in $places; do
+    is "$p is closed to commands" "$(j ".sandbox.filesystem.denyRead | index(\"$p\") != null")" true
+    is "$p is closed to the Read tool" "$(j "[\"Read(/$p)\", \"Read(/$p/**)\"] - .permissions.deny | length")" 0
+  done
+  is "the sandbox file can't be edited" "$(j ".permissions.deny | index(\"Edit(/$sbf)\") != null")" true
+  is "what was denied before still is" "$(j '.permissions.deny | index("Agent(pr-intake)") != null')" true
+  is "the checkout is a working folder" "$(j '.permissions.additionalDirectories | tojson')" "[\"$tmp/co\"]"
+  l=$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_SANDBOX_PLACES=\([^ ]*\) .*/\1/p'); is "the session gets the list" "$(sort "$l")" "$(j '.sandbox.filesystem.denyRead[]' | sort)"
+  reset; s "${A[@]}"; c=$(conf); is "an empty sandbox file" "$(j '[.sandbox.filesystem.allowWrite, .sandbox.network.allowLocalBinding, (.sandbox.network.allowedDomains | length)] | tojson')" "[[],false,142]"
+  s "${A[@]}" --full-start; is "a full start" "$rc" 2; has "a full start has it too" "$out" "failIfUnavailable"
+  GH_CONFIG_DIR="$tmp/mygh" s "${A[@]}"; has "a moved gh folder" "$out" "$tmp/mygh"
+
+  # Who isn't affected. A start's own folder has a random name.
+  same() { sed 's/w\.[A-Za-z0-9]*/w/g' <<< "$1"; }
+  for r in intake orchestrator; do s --role $r; is "$r starts" "$rc" 2; hasnt "$r has no sandbox" "$out" andbox; a=$out; user "$(with 'del(.author_sandbox)')"; s --role $r; is "$r starts the same without the setting" "$(same "$out")" "$(same "$a")"; reset; done
+  user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; is "an author without the setting" "$rc" 2; hasnt "no sandbox" "$out" andbox; hasnt "no allow rule" "$out" '"allow'
+  user "$(with '.author_sandbox = ""')"; echo '{"sandbox":{}}' > "$tmp/ws/.claude/settings.json"; rm "$STUB/plugins"; s "${A[@]}"; is "nothing of it is checked then" "$rc" 2; hasnt "empty: no sandbox" "$out" andbox; reset
+  user "$(with '.author_sandbox = 5')"; s --role intake; is "a wrong value stops authors only" "$rc" 2
+}
+
+# --- What refuses the start.
+part_file() {
+  reset
+  user "$(with '.author_sandbox = 5')"; refuses "a value that is no text" "must be a string"
+  user "$(with '.author_sandbox = "x.json"')"; refuses "a relative path" "must be an absolute path"
+  user "$(with 'del(.author_login, .author_app_client_id, .author_app_key_file, .push_app_client_id, .push_app_key_file, .fork_owner, .owner_login)')"; refuses "without the identity" "needs the author identity"
+  jq -nc --argjson o "$S" '{pluginConfigs: {"pr-workflow@m": {options: $o}, "pr-workflow@n": {options: ($o + {author_sandbox:""})}}}' > "$tmp/cfg/settings.json"; refuses "two entries that differ" "differ in author_sandbox"
+  rm "$sbf"; refuses "no sandbox file" "no such file"
+  rm "$sbf"; echo '{}' > "$tmp/other.json"; ln -s "$tmp/other.json" "$sbf"; refuses "a linked one" "a link"
+  chmod 620 "$sbf"; refuses "one that others can write" "writable by others"
+  chmod 777 "$tmp/xdg"; s "${A[@]}"; is "a folder above that others can write" "$rc" 1; has "it says which" "$out" "$tmp/xdg"; chmod 755 "$tmp/xdg"; reset
+  bad() { printf '%s' "$1" > "$sbf"; refuses "sandbox file $1" "$2"; }
+  bad '{' "can't be read as JSON"; bad '' "not one JSON object"; bad '[]' "not one JSON object"; bad '{} {}' "not one JSON object"
+  bad '{"host":[]}' 'unknown key "host"'; bad '{"hosts":"x.y"}' "hosts must be a list"; bad '{"hosts":["*"]}' "isn't a host name"; bad '{"hosts":["a b.c"]}' "isn't a host name"; bad '{"hosts":[5]}' "isn't a host name"; bad '{"hosts":["localhost"]}' "isn't a host name"; bad '{"hosts":["a.b\nc.d"]}' "isn't a host name"; bad '{"hosts":["a.b\n"]}' "isn't a host name"
+  bad '{"local_ports":"yes"}' "local_ports must be true or false"
+}
+part_paths() {
+  reset
+  bad() { printf '%s' "$1" > "$sbf"; refuses "sandbox file $1" "$2"; }
+  bad '{"write":["x"]}' "starts with / or ~/"; bad '{"protect":[5]}' "is no text"; bad '{"write":["/a/../b"]}' "isn't a plain path"; bad '{"write":["/a*"]}' "as a pattern"; bad '{"protect":["/a[b"]}' "as a pattern"; bad '{"protect":["/a\tb"]}' "starts with / or ~/"; bad '{"protect":["/a\n"]}' "starts with / or ~/"
+  bad '{"write":["/"]}' "too wide"; bad '{"write":["~/"]}' "too wide"; bad "{\"write\":[\"$tmp\"]}" "too wide"
+  bad '{"protect":["/"]}' "protect entry / is too wide"; bad '{"protect":["~/"]}' "too wide"
+  bad '{"write":["~/.ssh/x"]}' "must not change"; bad '{"write":["~/.config"]}' "must not change"; bad "{\"write\":[\"$tmp/xdg/pr-workflow\"]}" "must not change"; bad "{\"write\":[\"$tmp/state\"]}" "must not change"; bad "{\"write\":[\"$tmp/cfg/x\"]}" "must not change"; bad '{"write":["~/a"],"protect":["~/a/b"]}' "must not change"
+  ln -s "$tmp/keys" "$HOME/l"; bad '{"write":["~/l"]}' "must not change"
+  rm "$tmp/keys/gate.pem"; refuses "a key that isn't there" "can't read the key file $tmp/keys/gate.pem"
+  if [ "$(id -u)" != 0 ]; then chmod 000 "$tmp/keys/gate.pem"; refuses "a key the launcher can't read" "can't read the key file"; fi
+  user "$(with '.gate_app_key_file = "/a(b).pem"')"; refuses "a key path that a rule would misread" "as a pattern"
+}
+# Settings that would loosen it.
+part_loose() {
+  local f v; reset
+  for f in "$tmp/ws/.claude/settings.json" "$tmp/ws/.claude/settings.local.json" "$tmp/cfg/settings.json"; do
+    for v in '{"sandbox":{}}=a sandbox block' '{"sandbox":{"enabled":true}}=a sandbox block' '{"permissions":{"allow":["Bash(x)","Edit(//a/**)"]}}=allow rule "Edit(//a/**)"' '{"permissions":{"allow":["Edit"]}}=allow rule "Edit"' '{"permissions":{"allow":["WebFetch(domain:x.y)"]}}=allow rule "WebFetch' '{"permissions":{"additionalDirectories":["/a"]}}=additionalDirectories' '{"permissions":{"allow":5}}=no list'; do
+      [ -s "$f" ] || echo '{}' > "$f"
+      jq -c --argjson x "${v%%=*}" '. + $x' "$f" > "$tmp/x" && cat "$tmp/x" > "$f"; refuses "${f#"$tmp/"}: ${v%%=*}" "${v#*=}"
+    done
+  done
+  echo '{' > "$tmp/ws/.claude/settings.json"; refuses "start folder settings that can't be read" "can't be read as JSON"
+  echo '{"permissions":{"allow":["Bash(git *)","Read","EditX(a)"],"deny":["Edit(//a)"],"additionalDirectories":[]}}' > "$tmp/ws/.claude/settings.json"; s "${A[@]}"; is "harmless settings: $out" "$rc" 2; reset
+  git -C "$tmp/ws" init -q; mkdir -p "$tmp/ws/sub"; echo '{"sandbox":{}}' > "$tmp/ws/.claude/settings.json"; out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws/sub" --orchestrator o "${A[@]}" 2>&1); is "settings at the top of the start folder's repo" "$?" 1
+}
+# The review plugin.
+part_review() {
+  local v; reset
+  plugins 'map(select(.id == "pr-workflow@m"))'; refuses "independent-review missing" "listed 0 times"
+  plugins '. + [.[1] | .id = "independent-review@n"]'; refuses "listed twice" "listed 2 times"
+  plugins '.[1].enabled = false'; refuses "switched off" "is off"
+  for v in 0.6.9 0.7 1.0.0-beta x; do plugins ".[1].version = \"$v\""; refuses "version $v" "or newer is needed"; done
+  for v in 0.7.1 0.10.0 1.0.0; do plugins ".[1].version = \"$v\""; s "${A[@]}"; is "version $v" "$rc" 2; done; reset
+  plugins '.[1].installPath += "x"'; refuses "no script there" "isn't there"
+  plugins '.[1].installPath = "/a b"'; refuses "a path with a space" "needs quotes"
+  : > "$STUB/nolist"; refuses "no plugin list" "can't read the installed plugins"
+}
+part_profile() {
+  local d="$tmp/xdg/pr-workflow/profiles" f P='. + {gate_status:"", standing_merge:false, standing_triage:false, bot_logins:"", tracker_repo:"o/t"}'
+  reset; mkdir -p "$d"; chmod 700 "$d"; f="$d/p.json"
+  p() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window p-w --dir "$tmp/ws" --orchestrator p-o --profile p --plugin-id pr-workflow@m "$@" 2>&1 </dev/null); rc=$?; }
+  user '{}'; with "$P" > "$f"; chmod 600 "$f"; p "${A[@]}"; is "a profile with it: $out" "$rc" 2; has "it is in the sandbox" "$out" failIfUnavailable; has "the value is passed" "$out" 'author_sandbox\":\"/'
+  echo OTHER > "$tmp/keys/other.pem"; jq -nc --arg k "$tmp/keys/other.pem" '{author_repos:"x/y", intake_repos:"x/y", gate_status:"", standing_merge:false, standing_triage:false, bot_logins:"", tracker_repo:"", gate_app_client_id:"I", gate_app_key_file:$k}' > "$d/q.json"; chmod 600 "$d"/*
+  p "${A[@]}"; has "another profile's key is closed too" "$out" "keys/other.pem"; rm "$d/q.json"
+  with "del(.author_sandbox) | $P" > "$f"; p "${A[@]}"; is "a profile without it" "$rc" 2; hasnt "no sandbox" "$out" failIfUnavailable
+  with "$P | .author_sandbox = 5" > "$f"; p --role intake; is "a faulty profile stops every role" "$rc" 1; has "and says why" "$out" "author_sandbox must be a string"
+}
+
+# --- whoami, from inside. The real pr-identity; it stops at the sandbox before it asks GitHub.
+part_whoami() {
+  [ "$(id -u)" != 0 ] || return 0 # root reads everything
+  local k x past="can't read which account" # the step after the sandbox
+  w() { out=$("$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1 </dev/null); rc=$?; is "whoami fails" "$rc" 1; }
+  free() { chmod 700 "$tmp/state/pr-workflow"; }
+  # held: as in the sandbox: no key can be read, the state folder can't be written.
+  held() { [ ! -d "$tmp/state/pr-workflow" ] || free; reset; rm -f "$tmp"/keys/*.pem; mkdir -p "$tmp/state/pr-workflow"; chmod 500 "$tmp/state/pr-workflow"; }
+  export GIT_EXEC_PATH="$tmp/bin" # else git would run its own keychain helper, not the stub
+  held; w; has "nothing reached: it goes on to GitHub" "$out" "$past"
+  mkdir "$HOME/.ssh"; w; has "a folder" "$out" "reached from here: $HOME/.ssh"; hasnt "only that" "$out" ".ssh;"; chmod 000 "$HOME/.ssh"; w; has "a folder that can't be listed" "$out" "$past"; chmod 700 "$HOME/.ssh"; rmdir "$HOME/.ssh"
+  for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
+  for x in .netrc .git-credentials .config/gh .config/git/credentials; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
+  echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
+  echo x > "$HOME/linked"; echo "$HOME/linked" > "$tmp/list"; export PR_WORKFLOW_SANDBOX_PLACES="$tmp/list"; w; has "a place only the launcher saw" "$out" "$HOME/linked"; PR_WORKFLOW_SANDBOX_PLACES="$tmp/none"; w; has "its list is gone" "$out" "can't read the launcher's list"; unset PR_WORKFLOW_SANDBOX_PLACES
+  : > "$STUB/ghtoken"; w; has "gh's own way" "$out" "gh's saved sign-in"; hasnt "gh: no value" "$out" s3cret; rm "$STUB/ghtoken"
+  : > "$STUB/keychain"; w; has "the keychain" "$out" "the Mac's keychain"; rm "$STUB/keychain"
+  : > "$STUB/helper"; w; has "git's helper" "$out" "git's sign-in"; hasnt "git: no value" "$out" s3cret; rm "$STUB/helper"
+  echo /x/agent > "$STUB/agents"; export SSH_AUTH_SOCK=/x/agent; w; has "the SSH agent" "$out" "the SSH agent at /x/agent"; unset SSH_AUTH_SOCK
+  echo "$HOME/.1password/agent.sock" > "$STUB/agents"; w; has "an agent at a usual place" "$out" "the SSH agent at $HOME/.1password"; rm "$STUB/agents"
+  free; w; has "the state folder" "$out" "writing to the plugin's state folder"; is "the try leaves nothing there" "$(ls -A "$tmp/state/pr-workflow")" ""
+  user "$(with 'del(.author_sandbox)')"; for k in gate au pu; do echo x > "$tmp/keys/$k.pem"; done; w; has "without the setting nothing is tried" "$out" "$past"
+  held; echo '{"x":1}' > "$sbf"; w; has "a faulty sandbox file" "$out" "unknown key"
+  held; user "$(with '.author_sandbox = 5')"; w; has "a faulty setting" "$out" "must be a string"; free
+}
+
+# Each part has a folder of its own, so they run side by side.
+if [ -n "${PART:-}" ]; then "part_$PART"; echo "$pass $fail"; exit 0; fi
+res=$(mktemp -d "$tmp/res.XXXXXX")
+parts="gets file paths loose review profile whoami"
+for p in $parts; do PART=$p "$BASH" "$0" > "$res/$p" 2>&1 & done; wait
+for p in $parts; do
+  sed '$d' "$res/$p" | sed "s/^/[$p] /"; read -r a b <<< "$(tail -n 1 "$res/$p")"
+  case "$a$b" in ''|*[!0-9]*) echo "FAIL: part $p broke off: $(tail -n 1 "$res/$p")"; a=0 b=1 ;; esac
+  pass=$((pass + a)) fail=$((fail + b))
+done
+echo "author-sandbox tests: $pass passed, $fail failed"
+[ "$fail" = 0 ]

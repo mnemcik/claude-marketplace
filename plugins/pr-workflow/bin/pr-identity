@@ -5,7 +5,8 @@
 # Usage:
 #   pr-identity check                                  is the setup complete, with no more rights than agreed?
 #   pr-identity run -- COMMAND…                        start a command with the identity
-#   pr-identity whoami --expect LOGIN                  which account gh works as here; fails unless it is LOGIN
+#   pr-identity whoami --expect LOGIN                  which account gh works as here; fails unless it is LOGIN, or when
+#                                                      author_sandbox is filled in and the sandbox doesn't hold
 #   pr-identity checkout OWNER/REPO DIR [--branch B]   make an author's clone
 #   pr-identity fork -- gh …                           (inside run) one gh command as the push App, for the forks
 #
@@ -51,6 +52,8 @@ lib="$(cd -P "$(dirname "$self")/../lib" 2>/dev/null && pwd)/identity-settings.s
 # shellcheck source=../lib/identity-settings.sh
 # shellcheck disable=SC2154
 . "$lib" 2>/dev/null || die "can't read the plugin's lib/identity-settings.sh"
+# shellcheck source=../lib/author-sandbox.sh
+. "${lib%/*}/author-sandbox.sh" 2>/dev/null || die "can't read the plugin's lib/author-sandbox.sh"
 
 # What each App may do, as agreed (metadata comes with every App). `check` accepts neither more nor less.
 AUTHOR_RIGHTS='{"pull_requests":"write","issues":"write","contents":"read","actions":"read","checks":"read","statuses":"read"}'
@@ -392,6 +395,7 @@ cmd_run() {
   need jq curl openssl gh git
   command -v "$1" >/dev/null || die "no command $1"
   settings
+  [ -z "$ID_SANDBOX_ERROR" ] || die "$ID_SANDBOX_ERROR"
   netrc_names_github && die "the .netrc file (in your home folder, or the one NETRC names) has a login for github.com, which git would use instead of the identity; remove it first"
   git_bypass && die "git would go past the identity ($err); change that first"
   # git reads settings from the environment from 2.31 on; an older one would ignore the identity's without a word.
@@ -446,6 +450,8 @@ EOS
   author_token="" push_token=""
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
   export GH_CONFIG_DIR="$dir/gh" PR_IDENTITY_DIR="$dir"
+  # With the sandbox the session gets no way to your SSH keys or your password manager in its environment either.
+  if [ -n "$ID_author_sandbox" ]; then unset SSH_AUTH_SOCK OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_TOKEN; for v in "${!OP_SESSION_@}"; do unset "$v"; done; fi
   # No askpass program and no prompt: both can answer with your own login. An empty GIT_ASKPASS switches off
   # core.askPass and SSH_ASKPASS too.
   export GIT_ASKPASS="" GIT_TERMINAL_PROMPT=0
@@ -468,6 +474,12 @@ cmd_whoami() {
   need jq gh git
   settings
   local me r p
+  [ -z "$ID_SANDBOX_ERROR" ] || die "$ID_SANDBOX_ERROR"
+  if [ -n "$ID_author_sandbox" ]; then
+    sb_load "$ID_author_sandbox" || die "the sandbox file $ID_author_sandbox: $SB_ERROR"
+    sb_try || die "can't check the sandbox: $SB_ERROR"
+    [ ${#SB_REACHED[@]} = 0 ] || die "this session isn't in the sandbox, or it doesn't hold; reached from here: $(printf '%s; ' "${SB_REACHED[@]}" | sed 's/; $//')"
+  fi
   me=$(gh api --hostname github.com graphql -f query='{viewer{login}}' 2>/dev/null | jq -er '.data.viewer.login | strings' 2>/dev/null) \
     || die "can't read which account gh works as here (its sign-in fails)"
   [ "$me" = "$2" ] || die "gh works as $(safe "$me") here, not as $2"
@@ -482,6 +494,7 @@ cmd_whoami() {
   git_bypass && die "git would go past the identity here ($err)"
   git_refuses || die "git doesn't refuse a repo outside the forks here, so it could use another login than the identity's"
   echo "account: $me"; echo "owner: $ID_owner_login"
+  [ -z "$ID_author_sandbox" ] || echo "sandbox: tried $SB_TRIED places, none could be reached"
 }
 cmd_fork() {
   [ "${1:-}" = -- ] && [ "${2:-}" = gh ] || die "usage: pr-identity fork -- gh …"
