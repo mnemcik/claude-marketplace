@@ -305,6 +305,8 @@ load_record() {
       tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq -- "$name" && die "a window named $name already exists in tmux session ${session#=}"
     fi
   fi
+  # Its sign-in isn't found as a running session, so a start of that name that isn't done yet is never "no record".
+  if [ -n "$name" ] && rs_opening "$state_dir/prompts" "$name" "$run_dir"; then die "a start of $name is under way, or was ended right after its window opened"; fi
   [ -n "$at" ] || quit 3 "no session $target that pr-session started"
   rs_mine "$run_dir/start" || quit 3 "$name was started by an older version, which didn't record what a resume needs"
   # Only the user may be able to change what is read, and written, below.
@@ -319,14 +321,14 @@ load_record() {
     k=${v%%=*}
     case "$k" in
       add-dir) ;;
-      role|window|dir|dir-real|orchestrator|item|stop|contract|checkout|branch|tracker|take-over|continue|full|profile|plugin-id|home|config-dir|config-home)
+      role|window|dir|orchestrator|item|stop|contract|checkout|branch|tracker|take-over|continue|full|profile|plugin-id|home|config-dir|config-home)
         case "$f" in *"|$k|"*) die "the record of $name isn't valid: $k is there twice" ;; esac; f="$f$k|" ;;
       *) die "the record of $name isn't valid: a line that a start doesn't write" ;;
     esac
     case "$v" in *=*) ;; *) die "the record of $name isn't valid: $k has no value" ;; esac
     case "${v#*=}" in --*) die "the record of $name isn't valid: a value starts with --" ;; esac
   done <<< "$record"
-  f=${f//[!|]/}; [ "${#f}" = 20 ] || die "the record of $name isn't valid: a value is missing"
+  f=${f//[!|]/}; [ "${#f}" = 19 ] || die "the record of $name isn't valid: a value is missing"
   [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
   role=$(got role) window=$(got window) dir=$(got dir) item=$(got item) stop=$(got stop)
   contract=$(got contract) checkout=$(got checkout) branch=$(got branch) tracker=$(got tracker)
@@ -366,6 +368,14 @@ case "$role" in author|intake|orchestrator) ;; *) die "--role must be author, in
 [ -n "$window" ] && [ -n "$dir" ] && [ -n "$orch" ] || die "--window, --dir and --orchestrator are required"
 case "$dir" in -*) dir="./$dir" ;; esac # never an option of a command that gets it
 [ "$gone" = 1 ] || [ -d "$dir" ] || die "--dir $dir is not a directory"
+# Resolved once, before every check, and only this value is used below: by the checks, the preamble, the record, the printed
+# command and the launcher. As the system follows it (a `..` after a link), and in the spelling that the launcher gets.
+if [ "$gone" = 0 ]; then
+  f=$(unset CDPATH; cd -P "$dir" 2>/dev/null && env pwd -P && echo .) || die "can't open --dir $dir"
+  f=${f%.}; f=${f%$'\n'}
+  [ "$mode" = start ] || [ "$f" = "$dir" ] || die "the start folder $dir leads to another folder now: $f"
+  dir=$f
+fi
 name_ok "$window" || die "--window must match [A-Za-z0-9._-]+"
 name_ok "$orch" || die "--orchestrator must match [A-Za-z0-9._-]+"
 if [ -n "$stop" ]; then
@@ -767,17 +777,11 @@ if [ "$role" = author ]; then
   fi
 fi
 
-# The start folder as an absolute path, and the values that the launcher and the record get beside the checked ones.
-if [ "$manual" = 0 ] && [ "$gone" = 0 ]; then
-  dir_a=$(unset CDPATH; cd "$dir" && pwd && echo .) || die "can't open --dir $dir"
-  dir_a=${dir_a%.}; dir_a=${dir_a%$'\n'}
-  # As the launcher asks: the shell's own pwd can spell the same folder in another way (//tmp, another letter case).
-  dir_p=$(unset CDPATH; cd "$dir" && env pwd -P && echo .) || die "can't open --dir $dir"
-  dir_p=${dir_p%.}; dir_p=${dir_p%$'\n'}
-  for v in "$dir_a" "$dir_p" "$PWD" "${HOME:-}" "${CLAUDE_CONFIG_DIR:-}" "${XDG_CONFIG_HOME:-}"; do
-    has_ctl "$v" && die "the start folder, HOME, CLAUDE_CONFIG_DIR or XDG_CONFIG_HOME holds a control character"
+# The values that the launcher and the record get beside the checked ones.
+if [ "$manual" = 0 ]; then
+  for v in "$PWD" "${HOME:-}" "${CLAUDE_CONFIG_DIR:-}" "${XDG_CONFIG_HOME:-}"; do
+    has_ctl "$v" && die "the current folder, HOME, CLAUDE_CONFIG_DIR or XDG_CONFIG_HOME holds a control character"
   done
-  if [ "$mode" = resume ] && [ "$dir_p" != "$(got dir-real)" ]; then die "the start folder $dir leads to another folder now: $dir_p"; fi
 fi
 
 if [ -n "$over" ]; then quit 7 "$window can't be resumed: $over"; fi
@@ -946,7 +950,7 @@ fi
 # has a window, until its ID is recorded.
 if [ "$mode" = start ]; then
   {
-    printf '%s\n' "role=$role" "window=$window" "dir=$dir_a" "dir-real=$dir_p" "orchestrator=$orch" "item=$item" "stop=$stop" "contract=$contract" "checkout=$checkout" \
+    printf '%s\n' "role=$role" "window=$window" "dir=$dir" "orchestrator=$orch" "item=$item" "stop=$stop" "contract=$contract" "checkout=$checkout" \
       "branch=$branch" "tracker=$tracker" "take-over=$takeover" "continue=$cont" "full=$full" "profile=$profile" "plugin-id=$plugin_id" \
       "home=$(env_of HOME)" "config-dir=$(env_of CLAUDE_CONFIG_DIR)" "config-home=$(env_of XDG_CONFIG_HOME)"
     i=0; [ -z "$checkout" ] || i=1
@@ -975,8 +979,8 @@ clean_path() {
 clean_path
 EOS
   # The session's folder is set here, quoted, so that it is passed on exactly as it was checked; the window opens in /.
-  printf 'cd -- %q || exit 1\n' "$dir_a"
-  printf '[ "$(env pwd -P)" = %q ] || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; exit 1; }\n' "$dir_p"
+  printf 'cd -- %q || exit 1\n' "$dir"
+  printf '[ "$(env pwd -P)" = %q ] || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; exit 1; }\n' "$dir"
   [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"

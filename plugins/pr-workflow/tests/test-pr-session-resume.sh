@@ -41,6 +41,8 @@ chmod +x "$tmp/bin/tmux" "$tmp/bin/claude-stub" "$tmp/bin/ps"
 export PATH="$tmp/bin:$PATH" LOG="$tmp/log" AGENTS="$tmp/agents" ARGS="$tmp/args" PR_SESSION_WAIT=0 PR_SESSION_CLAUDE="$tmp/bin/claude-stub"
 export XDG_CONFIG_HOME="$tmp/xdg" CLAUDE_CONFIG_DIR="$tmp/cc" XDG_STATE_HOME="$tmp/xs" TMUX=fake
 unset PR_WORKFLOW_PROFILE TMUX_PANE
+# The switches of this file: none may come from the caller's environment.
+unset O PRE BY HOLD FINISH NO_LIST NO_SESSION NO_WINDOW LATE_FAIL AGENTS_FAIL FAKE_GONE FAKE_PANE FAKE_PANES FAKE_WINDOWS PR_SESSION_CLAUDE_PID
 echo '[]' > "$AGENTS"; : > "$LOG"
 st="$tmp/state"; I=https://github.com/o/r/issues/
 pass=0 fail=0
@@ -223,10 +225,11 @@ o=$(NO_LIST=1 P --role author --window a-9 --dir "$tmp/ws" --orchestrator o --it
 au a-10 6; touch -t 203001010000 "$D/prompt.md"; mv "$D/session" "$D/later"; : > "$D/opened"
 o=$(FINISH="$D" P --resume a-3); is "a newer start gets done meanwhile" 1 $?; ok "a newer start gets done meanwhile: says which" grep -q "replaced a-3: a-10" <<< "$o"
 ok "it did get done meanwhile" [ -f "$D/session" ]
-# What a message prints of a folder that a session made or linked holds no control character.
-e=$'\033'; mv "$D" "$st/prompts/a-1${e}0.zzzzzz"; D="$st/prompts/a-1${e}0.zzzzzz"; : > "$D/opened"; rm "$D/session"
-o=$(P --resume a-3); is "a newer start with a control character in its name" 1 $?; ok "it is replaced in the message" grep -qF "replaced a-3: a-1?0" <<< "$o"
-chmod 000 "$D/start"; o=$(P --resume a-3 --check); is "no tool's own error with that name (root can read the file)" "pr-session: a newer start replaced a-3: a-1?0" "$(tail -n 3 <<< "$o")"; chmod 600 "$D/start"; rm -r "$D"
+# A folder with a control character anywhere in its name isn't one of ours, and nothing prints that name.
+e=$'\033'; Q=$D
+for x in "a-1${e}0.zzzzzz" "a-10.zz${e}zzz"; do mv "$Q" "$st/prompts/$x"; Q="$st/prompts/$x"; : > "$Q/opened"; chmod 000 "$Q/start" "$Q/prompt.md"
+  o=$(P --resume a-3 --check); is "a newer start with a control character in its name isn't counted" 0 $?; is "nothing else is printed" 1 "$(wc -l <<< "$o" | tr -d ' ')"; no "nor its name" grep -qF "$e" <<< "$o"; chmod 600 "$Q/start" "$Q/prompt.md"; done; rm -r "$Q"
+# What a message prints of a folder that a link leads to holds no control character.
 mkdir "$tmp/e${e}x"; ln -s "$tmp/e${e}x" "$tmp/el"; rec "checkout=$tmp/el" "checkout="; o=$(P --resume a-3); is "a folder that leads to a name with a control character" 1 $?
 no "it isn't printed" grep -qF "$e" <<< "$o"; rec "checkout=" "checkout=$tmp/el"; rm "$tmp/el"; rmdir "$tmp/e${e}x"
 # A relative state folder: the window opens in /, so the launcher and the message are named by their full paths.
@@ -237,17 +240,30 @@ done
 # A start folder whose name looks like an option of cd.
 mkdir -p "$tmp/-P/.claude/pr-workflow"; echo "The preamble of -P." > "$tmp/-P/.claude/pr-workflow/preamble.md"; : > "$LOG"; o=$(cd "$tmp" && P --role author --window o-1 --dir -P --orchestrator o --item "${I}52" --stop spec); is "a start folder named -P ($o)" 0 $?
 is "it is the one that is used" "dir=$tmp/-P" "$(grep '^dir=' "$st"/prompts/o-1.*/start)"; ok "with its preamble" grep -q "The preamble of -P" "$st"/prompts/o-1.*/prompt.md
-o=$(unset TMUX; cd "$tmp" && P --role author --window o-2 --dir -P --orchestrator o --item "${I}52" --stop spec); ok "in the printed command too" grep -qF 'cd ./-P &&' <<< "$o"
+o=$(unset TMUX; cd "$tmp" && P --role author --window o-2 --dir -P --orchestrator o --item "${I}52" --stop spec); ok "in the printed command too" grep -qF "cd $tmp/-P &&" <<< "$o"
+# A `..` after a link: the folder that the system finds is the one that is checked, read and used.
+mkdir -p "$tmp/deep/in" "$tmp/deep/w/.claude/pr-workflow" "$tmp/w"; ln -s "$tmp/deep/in" "$tmp/up"; echo "The right preamble." > "$tmp/deep/w/.claude/pr-workflow/preamble.md"
+rm -f "$ARGS.env"; o=$(P --role author --window o-5 --dir "$tmp/up/../w" --orchestrator o --item "${I}55" --stop spec); is "a .. after a link ($o)" 0 $?; D=$(ls -d "$st"/prompts/o-5.*)
+is "it is recorded as what it is" "dir=$tmp/deep/w" "$(grep '^dir=' "$D/start")"; ok "its preamble is read" grep -q "The right preamble" "$D/prompt.md"
+bash "$D/launcher.sh" </dev/null >/dev/null 2>&1; is "the session runs there" "$tmp/deep/w" "$(sed 's/.*|//' "$ARGS.env")"
+o=$(unset TMUX; P --role author --window o-6 --dir "$tmp/up/../w" --orchestrator o --item "${I}55" --stop spec); ok "the printed command goes there" grep -qF "cd $tmp/deep/w &&" <<< "$o"
+# A start of that name that isn't done yet, in another tmux session: never "no record".
+au u-1 61; mv "$D/session" "$D/later"; : > "$D/opened"; for x in "" --check; do ref "a start of that name under way $x" 1 "a start of u-1 is under way" u-1 $x; done
+o=$(FINISH="$D" P --resume u-1); is "one that gets done meanwhile" 1 $?; is "then it can be resumed" 0 "$(P --resume u-1 >/dev/null; echo $?)"
+A2=$D; au u-1 62; mv "$D/session" "$D/later"; : > "$D/opened"; touch -t 203001010000 "$D/prompt.md"; ref "a later start of that name, for another item" 1 "a start of u-1 is under way" u-1
+touch -t 200001010000 "$D/prompt.md"; is "an earlier one doesn't count" 0 "$(P --resume u-1 >/dev/null; echo $?)"; rm -r "$D" "$A2"
 # One that the shell's own pwd spells in another way than the system's.
 rm -f "$ARGS"; o=$(P --role author --window o-3 --dir "/$tmp/ws" --orchestrator o --item "${I}53" --stop spec); is "a start folder with two slashes" 0 $?
 bash "$st"/prompts/o-3.*/launcher.sh </dev/null >/dev/null 2>&1; ok "its launcher starts the session" [ -f "$ARGS" ]
 # No message holds a control character, whatever it names: C0, C1, and the line separators.
 o=$(P --role author --window o-4 --dir "/no"$'\033\n\xc2\x85\xe2\x80\xa8'"x" --orchestrator o --item "${I}54" --stop spec); is "a message without control characters" "pr-session: --dir /no????x is not a directory" "$o"
-# A start folder that is a link: it has to lead where it led at the start.
-mkdir "$tmp/r1" "$tmp/r2"; ln -s "$tmp/r1" "$tmp/rl"; o=$(P --role author --window a-l --dir "$tmp/rl" --orchestrator o --item "${I}41" --stop spec)
-is "a start folder that is a link" 0 "$(P --resume a-l >/dev/null; echo $?)"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; for x in "" --check; do ref "it leads elsewhere now $x" 1 "leads to another folder now" a-l $x; done
-D=$(ls -d "$st"/prompts/a-l.*); rm -f "$ARGS"; o=$(bash "$D/launcher.sh" 2>&1 </dev/null); is "it leads elsewhere when the launcher runs" 1 $?; ok "the launcher says why" grep -q "no longer the one that was checked" <<< "$o"; no "nothing starts there" [ -e "$ARGS" ]
-touch "$D/done"; ref "it leads elsewhere now, and its DONE passed" 1 "leads to another folder now" a-l; rm "$D/done"
+# A start folder given through a link: the real one is recorded, so the link may change. The real one may not become a link.
+mkdir "$tmp/r1" "$tmp/r2"; ln -s "$tmp/r1" "$tmp/rl"; o=$(P --role author --window a-l --dir "$tmp/rl" --orchestrator o --item "${I}41" --stop spec); D=$(ls -d "$st"/prompts/a-l.*)
+is "a start folder that is a link" "dir=$tmp/r1" "$(grep '^dir=' "$D/start")"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; is "the link leads elsewhere now" 0 "$(P --resume a-l >/dev/null; echo $?)"
+rm -f "$ARGS.env"; bash "$D/launcher.sh" </dev/null >/dev/null 2>&1; is "it goes on where it was" "$tmp/r1" "$(sed 's/.*|//' "$ARGS.env")"
+rmdir "$tmp/r1"; ln -s "$tmp/r2" "$tmp/r1"; for x in "" --check; do ref "the folder itself is a link now $x" 1 "leads to another folder now" a-l $x; done
+rm -f "$ARGS"; o=$(bash "$D/launcher.sh" 2>&1 </dev/null); is "it is a link when the launcher runs" 1 $?; ok "the launcher says why" grep -q "no longer the one that was checked" <<< "$o"; no "nothing starts there" [ -e "$ARGS" ]
+touch "$D/done"; ref "it is a link now, and its DONE passed" 1 "leads to another folder now" a-l; rm "$D/done"
 # Folders and files that aren't the session's own are passed over.
 mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
 mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"

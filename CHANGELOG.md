@@ -299,7 +299,7 @@ After a restart of tmux or the machine, the orchestrator couldn't tell which ses
 - **Changed:** after a restart the orchestrator brings cut-off authors back without asking and tells you which. It asks once before it closes and reopens sessions that came back without their settings. Its rules have a size limit of 51,000 bytes now (was 49,000).
 - **Changed:** each start in tmux records its arguments in `start`, and the `DONE` gate writes `done` into the start folder. The intake and the orchestrator now also start with the caller's `HOME`, `CLAUDE_CONFIG_DIR` and `XDG_CONFIG_HOME`, as authors did. **Sessions started before this version can't be resumed this way**, so update between two runs.
 - **Fixed:** a start that waits at Claude Code's newer question "Trust this folder?" is reported as waiting (exit 5), and `pr-status` shows it.
-- **Changed:** the start folder is passed on safely to the new window.
+- **Changed:** the start folder is resolved once and passed on safely to the new window. When `--dir` goes through a link, the session, its record and the printed command name the real folder.
 - **Fixed:** a start stops when `PATH` has only empty entries left without the plugin folders, and a plugin folder with invalid UTF-8 in its name is removed from `PATH` too (#145).
 
 ### 0.31.0 — 2026-12-28 — each review round runs in a helper of its own

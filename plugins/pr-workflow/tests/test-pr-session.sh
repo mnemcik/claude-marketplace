@@ -29,7 +29,7 @@ export PATH="$tmp/bin:$PATH" LOG="$tmp/log" PR_SESSION_WAIT=0
 # Never the real profiles or user settings (#74).
 export XDG_CONFIG_HOME="$tmp/xdg" CLAUDE_CONFIG_DIR="$tmp/claude-config"; unset PR_WORKFLOW_PROFILE
 # Never the real pane watches (#65).
-export XDG_STATE_HOME="$tmp/xdg-state"; unset TMUX_PANE
+export XDG_STATE_HOME="$tmp/xdg-state"; unset TMUX_PANE FAKE_GONE FAKE_PANE FAKE_PANE_PID FAKE_SESSION FAKE_WINDOWS
 watches="$tmp/xdg-state/pr-workflow/panes"
 echo "Workspace preamble line." > "$tmp/ws/.claude/pr-workflow/preamble.md"
 st="$tmp/state"
@@ -798,7 +798,7 @@ for v in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; do
   out=$(export "$v=$tmp/x"$'\n'"role=intake"; run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break in $v" 1 $? "$out" "holds a control character"
 done
 out=$(CLAUDE_CONFIG_DIR="$tmp/x"$'\n' run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break at the end" 1 $? "$out" "holds a control character"
-mkdir "$tmp/n"$'\n'"l"; out=$(cd "$tmp/n"$'\n'"l" && run --role intake --window s-nl --dir . --orchestrator o); check "[117] a line break in the folder that --dir . means" 1 $? "$out" "holds a control character"
+mkdir "$tmp/n"$'\n'"l"; out=$(cd "$tmp/n"$'\n'"l" && run --role intake --window s-nl --dir . --orchestrator o); check "[117] a line break in the folder that --dir . means" 1 $? "$out" "control character"
 # The launcher writes down the folders that decide which settings are read, for every role (#117).
 cat > "$tmp/bin/dirs-stub" <<'EOF2'
 #!/bin/bash

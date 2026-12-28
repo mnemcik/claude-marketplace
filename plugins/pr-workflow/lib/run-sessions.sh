@@ -7,17 +7,21 @@
 RS_UUID='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 
 rs_mine() { [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
+# rs_folder PATH: true for a start folder of the user's own. By its whole name, also the ending: a tool's own error prints
+# it as it is, and a session can make such a folder.
+rs_folder() {
+  case "${1##*/}" in .*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && rs_mine "$1/prompt.md"
+}
 
 # rs_records PROMPTS: the start folders of sessions that got a window, into RS_DIR, RS_ID, RS_PROFILE and RS_FILE (the
 # name of the file with the ID: `session`, or `session.resuming.<pid>` while a call of --resume holds it).
 rs_records() {
-  local d f l i p n try seen
+  local d f l i p try seen
   RS_DIR=() RS_ID=() RS_PROFILE=() RS_FILE=()
   [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 0
   for d in "$1"/*.??????; do
-    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rs_mine "$d/prompt.md" || continue
-    n=${d##*/}; n=${n%.??????}
-    case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+    rs_folder "$d" || continue
     # Again when there is no such file: it can be renamed between the look for the names and the look at the file. A
     # start that opened no window has none.
     for ((try = 0; try < 20; try++)); do seen=0; for f in "$d"/session "$d"/session.resuming.*; do
@@ -108,7 +112,7 @@ rs_pane() {
 rs_newer() {
   local i d RS_DIR RS_ID RS_PROFILE RS_FILE
   for d in "$1"/*.??????; do
-    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rs_mine "$d/opened" && rs_mine "$d/prompt.md" && rs_mine "$d/start" || continue
+    rs_folder "$d" && rs_mine "$d/opened" && rs_mine "$d/start" || continue
     [ "$(sed -n 's/^profile=//p' "$d/start" | head -1)" = "$3" ] && rs_later "$d" "$2" "$4" "$5" && return 0
   done
   rs_records "$1"
@@ -116,9 +120,22 @@ rs_newer() {
     [ "${RS_PROFILE[$i]}" = "$3" ] && rs_later "${RS_DIR[$i]}" "$2" "$4" "$5" && return 0
   done
   return 1
-} 2>/dev/null # a tool's own error would print the name of such a folder as it is
+}
 rs_later() { # NEW OLD ROLE ITEM
   [ "$1" != "$2" ] && [ "$1/prompt.md" -nt "$2/prompt.md" ] && [ "$(start_field "$1/prompt.md" role)" = "$3" ] || return 1
   [ "$3" != author ] || [ "$(start_field "$1/prompt.md" item)" = "$4" ] || return 1
-  RS_BY=$(rs_window "$1"); RS_BY=${RS_BY//[!A-Za-z0-9._-]/?} # printed: a session can make such a folder
+  RS_BY=$(rs_window "$1")
+}
+# rs_opening PROMPTS NAME FOLDER: true when a start of that name, later than the one in FOLDER if that is given, has opened
+# its window and has no ID yet. Without a FOLDER also one that got its ID since the records were read.
+rs_opening() {
+  local i d
+  for d in "$1/$2".??????; do
+    rs_folder "$d" && rs_mine "$d/opened" || continue
+    if [ -z "$3" ] || [ "$d/prompt.md" -nt "$3/prompt.md" ]; then return 0; fi
+  done
+  [ -z "$3" ] || return 1
+  rs_records "$1"
+  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do [ "$(rs_window "${RS_DIR[$i]}")" != "$2" ] || return 0; done
+  return 1
 }
