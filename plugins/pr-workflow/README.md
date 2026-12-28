@@ -292,6 +292,7 @@ It holds against mistakes and misled sessions. It isn't a wall.
 10. **Authors that run side by side** can read each other's App tokens in the state folder, which end within an hour. Within one setup they have the same rights; another profile's may have others.
 11. **Settings managed for the whole machine** can widen the sandbox like your own settings, and the launcher doesn't look at them.
 12. **`independent-review` is known by its name.** A plugin of that name from another marketplace gets the same exclusion when it is the only one installed.
+13. **The look at `PATH` has rare holes.** A `write` entry that names exactly the file a linked tool leads to, not its folder, is accepted, so name only folders there. Linked tools are also missed when listing a folder on `PATH` fails for another reason than its permissions, when a link in it can't be read while another one's target holds a line break, or when a folder on the way has a `:` in its name.
 
 ### pr-fork-runs
 
