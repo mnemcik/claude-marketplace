@@ -92,9 +92,9 @@ recorded profile is used; another one, given with `--profile` or inherited by th
    | 1, **not now** | see below |
    | 7, **over** | its `DONE` passed (`done`, R1.4), or its `dir`, checkout or an added folder is gone |
 
-   Exit 1 is: it can't be told whether the session runs; a running session has its name, or the tmux session has a window of that name; a newer start exists (for an author
-   one for the same item, for an intake or orchestrator one of that role; only starts of the same profile that opened a window
-   count); two start folders hold its ID; another check of a start fails; the recorded `HOME`, `CLAUDE_CONFIG_DIR` or
+   Exit 1 is: it can't be told whether the session runs; a running session has its name, or the tmux session has a window of that
+   name; a newer start exists (for an author one for the same item, for an intake or orchestrator one of that role; only starts of the same profile that opened a window
+   count); two start folders hold its ID; another check of a start fails (not a missing folder: that is 7); the recorded `HOME`, `CLAUDE_CONFIG_DIR` or
    `XDG_CONFIG_HOME` differ from the caller's (the message names the variable and the recorded value; they are compared and never
    taken over, because a session can write the state folder); or the start was a full one and `--full-start` isn't given, or the
    other way round, so that the orchestrator's check of who allowed the full start (its section 8) also comes before a resume.
@@ -125,12 +125,13 @@ recorded profile is used; another one, given with `--profile` or inherited by th
   comment.
   - **Not listed, and that comment is older than this tmux server** (`tmux display -p '#{start_time}'`): a restart cut it off.
     `pr-session --resume <window> --orchestrator <this session>`, without asking, and tell the owner which ones. After every resume
-    that worked, here and below, post "author resumed: <window>" on the tracker. A window that is gone but whose comment is newer than the server is handled as today.
+    that worked, here and below, post "author resumed: <window>" on the tracker.
+    A window that is gone but whose comment is newer than the server is handled as today.
   - **What a refusal means:** exit 3, 6 or 7: the fallback continuation of section 8. Exit 4, or listed as `resuming`: start
     nothing, and list again on the next wake. Exit 1: the owner gets the message, and no other author starts on that item.
   - **Listed with `settings=no`:** one question to the owner, for all of them together. On his yes, for each: `--resume <window>
-    --check`; only when it passes, list again, close its window, wait until `--list` no longer shows it, and resume it. If that fails, tell him;
-    its conversation is kept. An intake is closed and a fresh one started.
+    --check`; only when it passes, list again, close its window, wait until `--list` no longer shows it, and resume it.
+    If that fails, tell him; its conversation is kept. An intake is closed and a fresh one started.
   - **A full start:** when the "item started" comment says so, do section 8's check of who allowed it, then add `--full-start` to
     `--resume` and `--check`.
   - **Manual mode:** no resume; a cut-off author is handled as today.
