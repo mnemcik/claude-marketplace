@@ -19,6 +19,12 @@ g checkout -B b2 "$two"; g mv other new; g commit -m r; is "$(f new other)" 0 "$
 g checkout -B b3 "$two"; chmod +x "$r/a"; g commit -am mode; is "$(f a)" 0 "$two" "$(at)" "a changed mode"
 g checkout -B b4 "$two"; echo 1 | put same; is "$(f same)" 0 "$two" "$(at)" "a file named like a verdict"
 g checkout -B b5 "$two"; echo 1 | put 'žluť b.sh'; is "$(f 'žluť b.sh')" 0 "$two" "$(at)" "a name that isn't ASCII"
+# A name that isn't valid UTF-8, put in through the index, because macOS refuses such a file: it and all after it are listed.
+g checkout -B b9 "$two"; bl=$(git -C "$r" rev-parse HEAD:a); bad=$(printf 'b\377.txt'); for n in "$bad" evil.sh; do g update-index --add --cacheinfo "100644,$bl,$n"; done; g commit -m bad; b9=$(at); g checkout -f main
+for l in C en_US.UTF-8 C.UTF-8; do o=$(LC_ALL=$l "$here/bin/pr-own-change" "$r" main "$two" "$b9" 2>/dev/null | LC_ALL=C tr '\377' '?'); [ "$o" = "$(f 'b?.txt' evil.sh)" ] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: a name that isn't UTF-8, $l: '$o'"; }; done
+# Settings that change what git diff prints.
+g checkout "$two"; mkdir "$r/d"; echo 1 | put d/s; echo 1 | put top; o=$(at); g config diff.relative true; g config color.ui always; g config diff.external false; rr=$r; r=$r/d; is "$(f d/s top)" 0 "$two" "$o" "a subfolder and diff.relative"; r=$rr; is same 0 "$one" "$two" "color.ui=always"
+for k in diff.relative color.ui diff.external; do g config --unset $k; done
 nl=$(printf 'x\nsame'); g checkout -B b6 "$two"; echo 1 | put "$nl"; is "$(f '"x\nsame"')" 0 "$two" "$(at)" "a name with a line break stays on its line"
 g checkout -B b7 "$two"; g checkout "$one" -- a; g commit -m revert; is "$(f a)" 0 "$one" "$(at)" "a merge that drops the default branch's change"
 g checkout -B b8 "$two"; g commit --allow-empty -m e; is same 0 "$two" "$(at)" "an empty commit"
