@@ -456,23 +456,25 @@ sandbox_check() {
   command -v realpath >/dev/null 2>&1 || no "realpath not found"
   sb_load "$ID_author_sandbox" || no "the sandbox file $ID_author_sandbox: $SB_ERROR"
   sb_review "${PR_SESSION_CLAUDE:-claude}" "$dir" || no "$SB_ERROR"
-  sb_real "$HOME"; home=$SB_REAL
+  # real PATH: where it leads, into SB_REAL, or no start.
+  real() { sb_real "$1" || no "$SB_STOP"; }
+  real "$HOME"; home=$SB_REAL
   sb_places strict || no "$SB_ERROR"
   for p in "${SB_PLACES[@]}"; do sb_plain "$p" || no "the path of a protected place holds a character that a rule would read as a pattern: $p"; done
   # From inside, a key that is denied and one that isn't there look the same, so it is looked at here.
   for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"}; do { [ -f "$p" ] && [ -r "$p" ]; } || no "can't read the key file $p, so nobody could tell whether it is protected"; done
   # What the sandbox rests on, besides the protected places: commands and the Edit tool must not change it. The code
   # that runs outside (this plugin's and the container script's) also gets a deny rule (sb_settings).
-  sb_real "$here/.."; SB_CODE=("$SB_REAL"); sb_real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
+  real "$here/.."; SB_CODE=("$SB_REAL"); real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
   rests=() hops=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
-  for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do sb_trail "$p"; sb_real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
+  for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
   # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them. Its real path goes into
   # `checked`, and only that one is used from here on.
   apart() {
     local w
     ! id_hidden "$1" || no "$2 $1 can't be told apart from a missing folder (a link that leads nowhere, or a folder above it that can't be opened)"
-    sb_real "$1"; w=$SB_REAL
+    real "$1"; w=$SB_REAL
     sb_plain "$w" || no "$2 $1 leads to a path with a character that a rule would read as a pattern, or a line break"
     ! sb_in "$home" "$w" || no "$2 $1 is too wide"
     for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
@@ -487,7 +489,7 @@ sandbox_check() {
   # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
   # those of the main checkout, where Claude Code reads and saves the local ones.
   ! sb_loosens "$user_settings" "your user settings" || no "$SB_ERROR, which would loosen it"
-  tops=("$dir"); sb_real "$dir"; p=$SB_REAL
+  tops=("$dir"); real "$dir"; p=$SB_REAL
   while [ ! -e "$p/.git" ] && [ "$p" != / ]; do p=$(dirname "$p"); done
   if [ -e "$p/.git" ]; then
     tops+=("$p")

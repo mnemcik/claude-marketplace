@@ -34,71 +34,79 @@ sb_in() {
 }
 # sb_near A B: true when one of the two is the other, or lies in it.
 sb_near() { sb_in "$1" "$2" || sb_in "$2" "$1"; }
-# sb_link PATH: where a link leads, as an absolute path, into SB_LINK. The dot keeps a line break at the end of a name.
+# sb_link PATH: where a link leads, as an absolute path, into SB_LINK. The dot keeps a line break at the end of a name,
+# and -n is there because a Mac's readlink adds none of its own to such a name.
 sb_link() {
-  local t; t=$(readlink "$1" && echo .) || return 1
-  t=${t%.}; t=${t%$'\n'}
+  local t; t=$(readlink -n "$1" && echo .) || return 1
+  t=${t%.}
   case "$t" in /*) SB_LINK=$t ;; *) SB_LINK="${1%/*}/$t" ;; esac
 }
-# sb_real PATH: into SB_REAL, the path without links; of one that doesn't exist, the part that does. A link that leads
-# nowhere counts as what it names, which may appear later.
-sb_real() {
-  local p=$1 rest="" r n=0
-  case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
-  while [ ! -e "$p" ] && [ "$p" != / ] && [ -n "$p" ]; do
-    if [ -L "$p" ] && [ $n -lt 40 ] && sb_link "$p"; then p=$SB_LINK; n=$((n + 1)); continue; fi
-    # `..` after a folder that isn't there: a link above it is followed first, otherwise both parts go.
-    case "$p" in */..) if [ $n -lt 40 ]; then
-      n=$((n + 1)); p=${p%/..}
-      if [ -L "$p" ] && [ ! -e "$p" ] && sb_link "$p"; then p="$SB_LINK/..$rest"; else p="${p%/*}$rest"; fi
-      rest=""; continue
-    fi ;; esac
-    rest="/${p##*/}$rest"; p=${p%/*}
+# sb_walk PATH: follows PATH from its start, one part at a time: the only place here that works out where a path leads.
+# SB_END is where the way ends, without links, `.` or `..`; a part that isn't there counts as a plain folder, which may
+# appear later. SB_TRAIL gets every folder where a change could lead the way elsewhere: that of each link, and that of
+# each folder which `..` leaves again. The folder and not the link, because a test of a link looks at what it leads to.
+# Returns 1 with the reason in SB_STOP when the way has no end (SB_END is empty then) or a folder on it can't be opened,
+# so that what follows only looks missing. It starts a process only per link, as there can be thousands of them.
+sb_walk() {
+  local todo=$1 cur="" c n=0 links=0
+  SB_TRAIL=() SB_END="" SB_STOP=""
+  case "$todo" in /*) ;; *) todo="$PWD/$todo" ;; esac
+  while [ -n "$todo" ]; do
+    n=$((n + 1))
+    { [ $n -le 400 ] && [ $links -le 40 ]; } || { SB_STOP="$1 has too many parts or links to follow, or links that go in a circle"; return 1; }
+    todo=${todo#/}; c=${todo%%/*}
+    case "$todo" in */*) todo="/${todo#*/}" ;; *) todo="" ;; esac
+    case "$c" in
+      ''|.) continue ;;
+      ..) [ -z "$cur" ] || { cur=${cur%/*}; SB_TRAIL+=("${cur:-/}"); }; continue ;;
+    esac
+    [ -n "$SB_STOP" ] || [ ! -d "${cur:-/}" ] || [ -x "${cur:-/}" ] || SB_STOP="the folder ${cur:-/} can't be opened, so nobody can tell where $1 leads"
+    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then links=$((links + 1)); SB_TRAIL+=("${cur:-/}"); todo="$SB_LINK$todo"; cur=""
+    else [ ! -L "$cur/$c" ] || SB_STOP="the link $cur/$c can't be read"; cur="$cur/$c"; fi
   done
-  r=$(realpath "${p:-/}" 2>/dev/null && echo .) && r=${r%.} && r=${r%$'\n'} && [ -n "$r" ] || r=${p:-/}
+  SB_END=${cur:-/}
+  [ -z "$SB_STOP" ]
+}
+# sb_real PATH: into SB_REAL where PATH leads, in the disk's own spelling as far as it exists. Returns 1 like sb_walk,
+# with what could be found out; the launcher refuses then, and from inside the session it is expected.
+sb_real() {
+  local r rc=0
+  sb_walk "$1" || rc=1
+  [ -n "$SB_END" ] || { case "$1" in /*) SB_REAL=$1 ;; *) SB_REAL="$PWD/$1" ;; esac; return 1; }
+  sb_split "$SB_END"
+  # realpath only for the spelling, such as the letter case: there is no link left.
+  r=$(realpath "$SB_HAVE" 2>/dev/null && echo .) && r=${r%.} && r=${r%$'\n'} && [ -n "$r" ] || { r=$SB_HAVE rc=1; SB_STOP=${SB_STOP:-"realpath can't look up $SB_HAVE"}; }
   # A Mac's data volume is a second name for most folders of the disk; what holds the volume counts as the whole disk.
   case "$r" in
     /System|/System/Volumes|/System/Volumes/Data) r=/ ;;
     /System/Volumes/Data/*) [ ! "${r#/System/Volumes/Data}" -ef "$r" ] || r=${r#/System/Volumes/Data} ;;
   esac
-  SB_REAL="${r%/}$rest"
+  SB_REAL="${r%/}$SB_REST"
   [ -n "$SB_REAL" ] || SB_REAL=/
+  return $rc
 }
-# sb_trail PATH: into SB_TRAIL the folder of each link on the way to where PATH leads, because whoever can swap the link
-# can swap what it leads to. The folder and not the link: a test of the link looks at what it leads to. SB_END is where
-# the way ends, empty when it has no end. It starts a process only per link, as there can be thousands of them.
-sb_trail() {
-  local todo=$1 cur="" c n=0 links=0
-  SB_TRAIL=() SB_END=""
-  case "$todo" in /*) ;; *) todo="$PWD/$todo" ;; esac
-  while [ -n "$todo" ] && [ $n -lt 400 ] && [ $links -lt 40 ]; do
-    n=$((n + 1)); todo=${todo#/}; c=${todo%%/*}
-    case "$todo" in */*) todo="/${todo#*/}" ;; *) todo="" ;; esac
-    case "$c" in ''|.) continue ;; ..) cur=${cur%/*}; continue ;; esac
-    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then links=$((links + 1)); SB_TRAIL+=("${cur:-/}"); todo="$SB_LINK$todo"; cur=""
-    else cur="$cur/$c"; fi
-  done
-  [ -n "$todo" ] || SB_END=${cur:-/}
-}
+# sb_dots PATH: true when a part of PATH is `..`.
+sb_dots() { case "/$1/" in */../*) return 0 ;; esac; return 1; }
 # sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern. Nor a hidden
 # folder at the top of the disk: on a Mac, /.nofollow, /.resolve and /.vol are second names for every folder.
 sb_plain() { case "$1" in /.*|*[[:cntrl:]]*|*[]*?{}\(\)!\\[]*) return 1 ;; esac; }
 
-# sb_add PATH: a protected place, as written and by its real path.
+# sb_add PATH: a protected place, as written and by its real path. Returns 1 like sb_real.
 sb_add() {
-  local p x g=$1
+  local p x g=$1 rc=0
   case "$g" in /*) ;; *) g="$PWD/$g" ;; esac
-  sb_real "$g"
+  sb_real "$g" || rc=1
   for p in "$g" "$SB_REAL"; do
     for x in ${SB_PLACES[@]+"${SB_PLACES[@]}"}; do [ "$x" = "$p" ] && continue 2; done
     SB_PLACES+=("$p")
   done
+  return $rc
 }
 # sb_keys: every key file that a pr-workflow setting names (`…_key_file`), of every profile and of the user settings,
 # into SB_KEYS. Returns 1 with the reason in SB_ERROR.
 sb_keys() {
-  local f out l pick
-  pick='to_entries[] | select(.key | endswith("_key_file")) | .value | select(. != null and . != "") | if type != "string" or test("[[:cntrl:]]") or (startswith("/") | not) then error("bad") else . end'
+  local f out k l pick
+  pick='to_entries[] | select(.key | endswith("_key_file")) | .key as $k | .value | select(. != null and . != "") | if type != "string" or test("[[:cntrl:]]") or (startswith("/") | not) then error("bad") else "\($k)\t\(.)" end'
   SB_KEYS=()
   for f in "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" "${XDG_CONFIG_HOME:-${HOME:-}/.config}"/pr-workflow/profiles/*.json; do
     [ -e "$f" ] || [ -L "$f" ] || continue
@@ -106,43 +114,49 @@ sb_keys() {
       */profiles/*.json) out=$(jq -r "$pick" "$f" 2>/dev/null) ;;
       *) out=$(jq -r "(.pluginConfigs // {}) | to_entries[] | select(.key | startswith(\"pr-workflow@\")) | .value.options // {} | $pick" "$f" 2>/dev/null) ;;
     esac || { SB_ERROR="can't read which key files $f names"; return 1; }
-    while IFS= read -r l; do [ -z "$l" ] || SB_KEYS+=("$l"); done <<< "$out"
+    while IFS=$'\t' read -r k l; do
+      [ -n "$l" ] || continue
+      ! sb_dots "$l" || { SB_ERROR="the setting $k in $f holds \`..\`: $l"; return 1; }
+      SB_KEYS+=("$l")
+    done <<< "$out"
   done
 }
 # sb_places [strict]: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and
 # SB_PROTECT. "strict", from outside: a place that holds the home folder is an error, because the session works in there,
-# and so is a protected folder that can't be searched for links; from inside, none can be. SB_HOPS gets
-# the folder of every link that is passed on the way out of a protected folder. Returns 1 with the reason in SB_ERROR.
+# and so is a protected folder that can't be searched for links, or a way that can't be followed to its end; from inside,
+# none can be. SB_HOPS gets what sb_walk passes on the way out of a protected folder. Returns 1 with the reason in SB_ERROR.
 sb_places() {
-  local p l i x h home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  local strict=0 p l i x h home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
   SB_PLACES=() SB_HOPS=()
+  add() { sb_add "$1" || [ "$strict" = 0 ] || { SB_ERROR="a protected place: $SB_STOP"; return 1; }; }
+  [ "${1:-}" != strict ] || strict=1
   sb_keys || return 1
-  [ "$(uname -s)" != Darwin ] || sb_add "$HOME/Library/Keychains"
+  [ "$(uname -s)" != Darwin ] || add "$HOME/Library/Keychains" || return 1
   for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"} "$HOME/.config/gh" "$c/gh" "$HOME/.ssh" "$HOME/.netrc" "$HOME/.git-credentials" \
-           "$HOME/.config/git/credentials" "$c/git/credentials" ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do sb_add "$p"; done
+           "$HOME/.config/git/credentials" "$c/git/credentials" ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do add "$p" || return 1; done
   # The owner's own gh folder, where they moved it. In a session of `pr-identity run` the variable names the App's.
-  case "${GH_CONFIG_DIR:-}" in ''|*/pr-workflow/identity/s.*) ;; /*) sb_add "$GH_CONFIG_DIR" ;; *) sb_add "$PWD/$GH_CONFIG_DIR" ;; esac
+  case "${GH_CONFIG_DIR:-}" in ''|*/pr-workflow/identity/s.*) ;; *) add "$GH_CONFIG_DIR" || return 1 ;; esac
   # A file that is only linked into a protected folder can be read by its real path too, and so on from there: the
   # list grows while it is gone through. Only what isn't in a place already is added, so it ends.
   i=0; sb_real "$HOME"; home=$SB_REAL
   while [ $i -lt ${#SB_PLACES[@]} ]; do
     p=${SB_PLACES[$i]}; i=$((i + 1))
-    [ "${1:-}" != strict ] || ! sb_in "$home" "$p" || { SB_ERROR="the protected place $p is too wide: it holds your home folder (it is a protect entry, or a link in a protected folder leads there)"; return 1; }
+    [ "$strict" = 0 ] || ! sb_in "$home" "$p" || { SB_ERROR="the protected place $p is too wide: it holds your home folder (it is a protect entry, or a link in a protected folder leads there)"; return 1; }
     { [ -d "$p" ] && [ ! -L "$p" ]; } || continue # a link's real folder is on the list too
     while IFS= read -r -d '' l; do
       case "$l" in
         /*) ;;
         0) break ;; # find's exit code, the last entry
-        *) [ "${1:-}" = strict ] || break; SB_ERROR="can't search the protected folder $p for links"; return 1 ;;
+        *) [ "$strict" = 1 ] || break; SB_ERROR="can't search the protected folder $p for links"; return 1 ;;
       esac
-      sb_trail "$l"
-      for h in "${SB_TRAIL[@]}"; do
+      sb_walk "$l" || [ "$strict" = 0 ] || { SB_ERROR="a link in the protected folder $p: $SB_STOP"; return 1; }
+      for h in ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}; do
         sb_under "$h" "$p" && continue
         for x in ${SB_HOPS[@]+"${SB_HOPS[@]}"}; do [ "$x" != "$h" ] || continue 2; done
         SB_HOPS+=("$h")
       done
       [ -z "$SB_END" ] || for x in "${SB_PLACES[@]}"; do ! sb_under "$SB_END" "$x" || continue 2; done
-      sb_real "$l"
+      sb_real "$l" || [ "$strict" = 0 ] || { SB_ERROR="a link in the protected folder $p: $SB_STOP"; return 1; }
       for x in "${SB_PLACES[@]}"; do ! sb_under "$SB_REAL" "$x" || continue 2; done
       [ ${#SB_PLACES[@]} -lt 300 ] || { SB_ERROR="more than 300 protected places: too many links lead out of the protected folders, the last one is $l"; return 1; }
       SB_PLACES+=("$SB_REAL")
@@ -156,6 +170,7 @@ sb_load() {
   local f=$1 out k v
   SB_ERROR="" SB_HOSTS=() SB_WRITE=() SB_PROTECT=() SB_PORTS=false
   sb_plain "$f" || { SB_ERROR="its path holds a character that a permission rule would read as a pattern"; return 1; }
+  ! sb_dots "$f" || { SB_ERROR="the setting author_sandbox holds \`..\`"; return 1; }
   id_safe_dir "$(dirname "$f")" || { SB_ERROR=$ID_ERROR; return 1; }
   f="${ID_DIR%/}/$(basename "$f")"; SB_FILE=$f
   sb_plain "$f" || { SB_ERROR="its path holds a character that a permission rule would read as a pattern"; return 1; }

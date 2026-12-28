@@ -149,6 +149,15 @@ part_paths() {
   if [ -d /System/Volumes/Data/private ]; then bad "{\"write\":[\"/System/Volumes/Data$tmp/keys\"]}" "must not change"; for p in /System/Volumes/Data /System/Volumes /System; do bad "{\"write\":[\"$p\"]}" "too wide"; done
     bad "{\"write\":[\"/.nofollow$tmp/keys\"]}" "pattern"
     is "a second name that no rule here knows" "$(. "$here/lib/author-sandbox.sh"; sb_in "/.nofollow$tmp/keys/x" "$tmp/keys" && echo same)" same; fi
+  # Where a way can't be followed to its end, nothing is guessed.
+  mkdir "$HOME/.ssh"; ln -s loop "$HOME/.ssh/loop"; refuses "a link that leads to itself" "go in a circle"
+  ln -s "$tmp/c2" "$tmp/c1"; ln -s "$tmp/c1" "$tmp/c2"; ln -s "$tmp/c1/x" "$HOME/.netrc"; refuses "a protected place that is a circle" "go in a circle"; rm "$tmp/c1" "$tmp/c2"
+  ln -s "$tmp/$(printf 'n/%.0s' {1..450})x" "$HOME/.netrc"; refuses "too many parts" "too many parts"
+  if [ "$(id -u)" != 0 ]; then mkdir -p "$tmp/shut/in"; ln -s "$tmp/shut/in/x" "$HOME/.netrc"; chmod 000 "$tmp/shut"; refuses "a folder on the way that can't be opened" "the folder $tmp/shut can't be opened"; chmod 700 "$tmp/shut"; fi
+  # `..` in the paths of the settings: it leaves a folder again, which could be swapped for a link.
+  user "$(with ".author_sandbox = \"$tmp/ws/../xdg/pr-workflow/sandbox.json\"")"; refuses "a sandbox file with .." 'the setting author_sandbox holds `..`'
+  user "$(with ".gate_app_key_file = \"$tmp/ws/../keys/gate.pem\"")"; refuses "a key file with .." 'the setting gate_app_key_file in'
+  mkdir -p "$HOME/.ssh" "$tmp/v/a/b"; echo k > "$tmp/v/key"; ln -s "$tmp/v/a/b/../../key" "$HOME/.ssh/id"; bad "{\"write\":[\"$tmp/v/a\"]}" "a link in it leads to"
   # Links that go round, and many of them.
   mkdir "$HOME/.ssh"; ln -s . "$HOME/.ssh/a"; ln -s .. "$HOME/.ssh/b"; s "${A[@]}"; is "a link to the folder above" "$rc" 1; has "it is too wide" "$out" "is too wide"; rm "$HOME/.ssh/b"
   ln -s . "$HOME/.ssh/b"; mkdir "$HOME/.ssh/k"; for x in 1 2 3; do ln -s ../k "$HOME/.ssh/k/$x"; done; s "${A[@]}"; is "links that go round: $out" "$rc" 2
@@ -204,6 +213,30 @@ part_profile() {
   with "$P | .author_sandbox = 5" > "$f"; p --role intake; is "a faulty profile stops every role" "$rc" 1; has "and says why" "$out" "author_sandbox must be a string"
 }
 
+# --- Where a path leads, against realpath. The tree `all` has every folder; in `some` those named n are missing, so there
+# the walk has to give a path that leads to the same place once they appear. (A link inside a missing folder can't be
+# known.) The paths come from a fixed seed.
+part_walk() {
+  local t=$tmp/walk d x=456 i k p want n=0 seg=(d n l m k u . .. '' d/ n)
+  . "$here/lib/author-sandbox.sh"
+  mkdir -p "$t/all"
+  tree() { # tree FOLDER DEPTH
+    local s
+    ln -s d "$1/l"; ln -s n/./n/../../n "$1/m"; ln -s n//../d "$1/k"; ln -s d/../d/. "$1/u"
+    [ "$2" = 0 ] || for s in d n; do mkdir "$1/$s"; tree "$1/$s" $(($2 - 1)); done
+  }
+  tree "$t/all" 4; cp -R "$t/all" "$t/some"; find "$t/some" -type d -name n -prune -exec rm -r {} +
+  for i in {1..150}; do
+    p=d/d
+    for k in 1 2 3 4; do x=$(((x * 1103515245 + 12345) % 2147483648)); p="$p/${seg[$((x / 65536 % ${#seg[@]}))]}"; done
+    want=$(realpath "$t/all/$p" 2>/dev/null) || continue
+    n=$((n + 1)); sb_real "$t/all/$p"; is "where $p leads" "$SB_REAL" "$want"
+    sb_real "$t/some/$p"; is "where $p will lead ($SB_REAL)" "$(realpath "$t/all${SB_REAL#"$t/some"}")" "$want"
+    case "$SB_REAL/" in */./*|*/../*|*//*) no "$p: not a plain path: $SB_REAL" ;; "$t/some"/*) ok ;; *) no "$p leaves the tree: $SB_REAL" ;; esac
+  done
+  [ $n -ge 50 ] && ok || no "only $n of the generated paths exist"
+}
+
 # --- whoami, from inside. The real pr-identity; it stops at the sandbox before it asks GitHub.
 part_whoami() {
   [ "$(id -u)" != 0 ] || return 0 # root reads everything
@@ -236,7 +269,7 @@ part_whoami() {
 # Each part has a folder of its own, so they run side by side.
 if [ -n "${PART:-}" ]; then "part_$PART"; echo "$pass $fail"; exit 0; fi
 res=$(mktemp -d "$tmp/res.XXXXXX")
-parts="gets file paths loose review profile whoami"
+parts="gets file paths walk loose review profile whoami"
 for p in $parts; do PART=$p "$BASH" "$0" > "$res/$p" 2>&1 & done; wait
 for p in $parts; do
   sed '$d' "$res/$p" | sed "s/^/[$p] /"; read -r a b <<< "$(tail -n 1 "$res/$p")"
