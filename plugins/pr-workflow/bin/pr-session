@@ -449,34 +449,47 @@ fi
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p top
+  local f w p home rests tops
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
   command -v realpath >/dev/null 2>&1 || no "realpath not found"
   sb_load "$ID_author_sandbox" || no "the sandbox file $ID_author_sandbox: $SB_ERROR"
-  # The whole home folder can't be protected: the session works in it, and its links would all be looked up.
-  sb_real "$HOME"; w=$SB_REAL
-  for p in ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do sb_real "$p"; ! sb_in "$w" "$SB_REAL" || no "the sandbox file's protect entry $p is too wide"; done
-  sb_places || no "$SB_ERROR"
+  sb_review "${PR_SESSION_CLAUDE:-claude}" "$dir" || no "$SB_ERROR"
+  sb_real "$HOME"; home=$SB_REAL
+  sb_places strict || no "$SB_ERROR"
   for p in "${SB_PLACES[@]}"; do sb_plain "$p" || no "the path of a protected place holds a character that a rule would read as a pattern: $p"; done
   # From inside, a key that is denied and one that isn't there look the same, so it is looked at here.
   for p in ${SB_KEYS[@]+"${SB_KEYS[@]}"}; do { [ -f "$p" ] && [ -r "$p" ]; } || no "can't read the key file $p, so nobody could tell whether it is protected"; done
-  # A folder to write in must not hold, or lie in, what the sandbox rests on.
-  for w in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do
-    sb_real "$w"; w=$SB_REAL; sb_real "$HOME"
-    ! sb_in "$SB_REAL" "$w" || no "the sandbox file's write entry $w is too wide"
-    for p in "${SB_PLACES[@]}" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; do
-      sb_real "$p"; ! sb_near "$w" "$SB_REAL" || no "the sandbox file's write entry $w meets $p, which commands must not change"
-    done
-  done
-  # Settings of the start folder count, and those at the top of its repository.
-  top=$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null) || top=""
+  # What the sandbox rests on, besides the protected places: commands and the Edit tool must not change it. The code
+  # that runs outside (this plugin's and the container script's) also gets a deny rule (sb_settings).
+  sb_real "$here/.."; SB_CODE=("$SB_REAL"); sb_real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
+  for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
+  rests=("${SB_PLACES[@]}" "$SB_FILE" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HOME/.claude.json" "${SB_CODE[@]}")
+  # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them.
+  apart() {
+    local w
+    ! id_hidden "$1" || no "$2 $1 can't be told apart from a missing folder (a link that leads nowhere, or a folder above it that can't be opened)"
+    sb_real "$1"; w=$SB_REAL
+    ! sb_in "$home" "$w" || no "$2 $1 is too wide"
+    for p in "${rests[@]}"; do sb_real "$p"; ! sb_near "$w" "$SB_REAL" || no "$2 $1 meets $p, which commands must not change"; done
+  }
+  for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
+  apart "$dir" "the start folder"
+  for f in ${folders[@]+"${folders[@]}"}; do apart "$f" "the working folder"; done
+  # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
+  # those of the main checkout, where Claude Code reads and saves the local ones.
   ! sb_loosens "$user_settings" "your user settings" || no "$SB_ERROR, which would loosen it"
-  for f in "$dir" ${top:+"$top"}; do
+  tops=("$dir"); sb_real "$dir"; p=$SB_REAL
+  while [ ! -e "$p/.git" ] && [ "$p" != / ]; do p=$(dirname "$p"); done
+  if [ -e "$p/.git" ]; then
+    tops+=("$p")
+    p=$(git -C "$dir" worktree list --porcelain 2>/dev/null) && [ "${p#worktree /}" != "$p" ] || no "git can't say which repository the start folder is in"
+    p=${p%%$'\n'*}; tops+=("${p#worktree }")
+  fi
+  for f in "${tops[@]}"; do
     for w in settings.json settings.local.json; do ! sb_loosens "$f/.claude/$w" "the start folder's settings" || no "$SB_ERROR, which would loosen it"; done
   done
-  sb_review "${PR_SESSION_CLAUDE:-claude}" "$dir" || no "$SB_ERROR"
   sandbox=1
 }
 if [ "$role" = author ]; then
@@ -559,7 +572,7 @@ if [ "$profiled" = 1 ]; then
   fi
 fi
 
-if [ "$sandbox" = 1 ]; then settings=$(sb_settings "$settings" "$ID_author_sandbox") && [ -n "$settings" ] || die "can't build the sandbox's settings"; fi
+if [ "$sandbox" = 1 ]; then settings=$(sb_settings "$settings") && [ -n "$settings" ] || die "can't build the sandbox's settings"; fi
 
 # The session's own ID (a version 4 UUID), which a resumed session keeps.
 sid=""

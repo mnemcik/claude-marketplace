@@ -14,6 +14,7 @@ sb_near() { sb_in "$1" "$2" || sb_in "$2" "$1"; }
 # sb_real PATH: into SB_REAL, the path without links; of one that doesn't exist, the part that does.
 sb_real() {
   local p=$1 rest="" r
+  case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
   while [ ! -e "$p" ] && [ "$p" != / ] && [ -n "$p" ]; do rest="/${p##*/}$rest"; p=${p%/*}; done
   r=$(realpath "${p:-/}" 2>/dev/null) && [ -n "$r" ] || r=${p:-/}
   SB_REAL="${r%/}$rest"; [ -n "$SB_REAL" ] || SB_REAL=/
@@ -23,9 +24,10 @@ sb_plain() { case "$1" in *[[:cntrl:]]*|*[]*?{}\(\)!\\[]*) return 1 ;; esac; }
 
 # sb_add PATH: a protected place, as written and by its real path.
 sb_add() {
-  local p x
-  sb_real "$1"
-  for p in "$1" "$SB_REAL"; do
+  local p x g=$1
+  case "$g" in /*) ;; *) g="$PWD/$g" ;; esac
+  sb_real "$g"
+  for p in "$g" "$SB_REAL"; do
     for x in ${SB_PLACES[@]+"${SB_PLACES[@]}"}; do [ "$x" = "$p" ] && continue 2; done
     SB_PLACES+=("$p")
   done
@@ -45,9 +47,11 @@ sb_keys() {
     while IFS= read -r l; do [ -z "$l" ] || SB_KEYS+=("$l"); done <<< "$out"
   done
 }
-# sb_places: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and SB_PROTECT.
+# sb_places [strict]: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and
+# SB_PROTECT. "strict", from outside: a place that holds the home folder is an error, because the session works in there,
+# and so is a protected folder that can't be searched for links; from inside, none can be. Returns 1 with the reason in SB_ERROR.
 sb_places() {
-  local p l c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  local p l i home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
   SB_PLACES=()
   sb_keys || return 1
   [ "$(uname -s)" != Darwin ] || sb_add "$HOME/Library/Keychains"
@@ -55,20 +59,27 @@ sb_places() {
            "$HOME/.config/git/credentials" "$c/git/credentials" ${SB_PROTECT[@]+"${SB_PROTECT[@]}"}; do sb_add "$p"; done
   # The owner's own gh folder, where they moved it. In a session of `pr-identity run` the variable names the App's.
   case "${GH_CONFIG_DIR:-}" in ''|*/pr-workflow/identity/s.*) ;; /*) sb_add "$GH_CONFIG_DIR" ;; *) sb_add "$PWD/$GH_CONFIG_DIR" ;; esac
-  # A file that is only linked into a protected folder can be read by its real path too.
-  for p in "${SB_PLACES[@]}"; do
+  # A file that is only linked into a protected folder can be read by its real path too, and so on from there: the
+  # list grows while it is gone through.
+  i=0; sb_real "$HOME"; home=$SB_REAL
+  while [ $i -lt ${#SB_PLACES[@]} ]; do
+    p=${SB_PLACES[$i]}; i=$((i + 1))
+    [ "${1:-}" != strict ] || ! sb_in "$home" "$p" || { SB_ERROR="the protected place $p is too wide: it holds your home folder (it is a protect entry, or a link in a protected folder leads there)"; return 1; }
     [ -d "$p" ] || continue
-    while IFS= read -r l; do [ -z "$l" ] || sb_add "$l"; done < <(find "$p/" -type l -print 2>/dev/null)
+    l=$(find "$p/" -type l -print 2>/dev/null) || [ "${1:-}" != strict ] || { SB_ERROR="can't search the protected folder $p for links"; return 1; }
+    while IFS= read -r p; do [ -z "$p" ] || sb_add "$p"; done <<< "$l"
   done
 }
 
 # sb_load FILE: the sandbox file, checked like a profile, into SB_HOSTS, SB_WRITE, SB_PROTECT and SB_PORTS. Returns 1
-# with the reason in SB_ERROR.
+# with the reason in SB_ERROR. SB_FILE is its path without links above it, which is the one that was checked.
 sb_load() {
   local f=$1 out k v
   SB_ERROR="" SB_HOSTS=() SB_WRITE=() SB_PROTECT=() SB_PORTS=false
   sb_plain "$f" || { SB_ERROR="its path holds a character that a permission rule would read as a pattern"; return 1; }
   id_safe_dir "$(dirname "$f")" || { SB_ERROR=$ID_ERROR; return 1; }
+  f="${ID_DIR%/}/$(basename "$f")"; SB_FILE=$f
+  sb_plain "$f" || { SB_ERROR="its path holds a character that a permission rule would read as a pattern"; return 1; }
   { [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] && [ -z "$(find "$f" -prune \( -perm -020 -o -perm -002 \) -print 2>&1)" ]; } \
     || { SB_ERROR="no such file, a link, not yours, or writable by others"; return 1; }
   # shellcheck disable=SC2016
@@ -114,7 +125,7 @@ sb_loosens() {
   SB_ERROR="$2 ($1) hold $out"
 }
 
-# sb_review CLAUDE DIR: the container script of the installed independent-review, into SB_SCRIPT, by its exact path: a
+# sb_review CLAUDE DIR: the installed independent-review, into SB_REVIEW, and its container script, into SB_SCRIPT, by its exact path: a
 # pattern would also match a script that the session wrote. Returns 1 with the reason in SB_ERROR.
 sb_review() {
   local out n v
@@ -126,25 +137,28 @@ sb_review() {
   v=$(printf '%s' "$out" | jq -r '.[0].version // ""')
   printf '%s' "$out" | jq -e --arg m "$SB_REVIEW_MIN" 'def n: split(".") | map(tonumber); .[0].version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$") and (n >= ($m | n))' >/dev/null 2>&1 \
     || { SB_ERROR="the plugin independent-review is version ${v:-unknown}; $SB_REVIEW_MIN or newer is needed"; return 1; }
-  SB_SCRIPT="$(printf '%s' "$out" | jq -r '.[0].installPath // ""')/skills/independent-review/scripts/container-test.sh"
+  SB_REVIEW=$(printf '%s' "$out" | jq -r '.[0].installPath // ""')
+  SB_SCRIPT="$SB_REVIEW/skills/independent-review/scripts/container-test.sh"
   # Only characters a shell needs no quotes for: the session's call and the entry must read the same.
   case "$SB_SCRIPT" in /*) ;; *) SB_ERROR="the plugin independent-review has no install path"; return 1 ;; esac
   case "$SB_SCRIPT" in *[!A-Za-z0-9._/@+-]*) SB_ERROR="the path of independent-review's container script needs quotes in a shell: $SB_SCRIPT"; return 1 ;; esac
   { [ -f "$SB_SCRIPT" ] && [ -x "$SB_SCRIPT" ]; } || { SB_ERROR="independent-review's container script isn't there: $SB_SCRIPT"; return 1; }
 }
 
-# sb_settings BASE FILE: the session's settings with the sandbox, from BASE and the values above, on the standard output.
+# sb_settings BASE: the session's settings with the sandbox, from BASE and the values above, on the standard output.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
+# A folder to write in goes in by its real path too: on a Mac, /tmp is a link, and the sandbox looks at real paths.
 sb_settings() {
-  local p real
-  sb_real "$2"; real=$SB_REAL
-  jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$2" --arg real "$real" \
+  local p write=()
+  for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do write+=("$p"); sb_real "$p"; [ "$SB_REAL" = "$p" ] || write+=("$SB_REAL"); done
+  jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
+    --argjson code "$(printf '%s\n' "${SB_CODE[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
     --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
-    --argjson write "$(printf '%s\n' ${SB_WRITE[@]+"${SB_WRITE[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
+    --argjson write "$(printf '%s\n' ${write[@]+"${write[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
     $base
-    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $real] | unique | map("Edit(/\(.))")))
+    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given] | unique | map("Edit(/\(.))")) + ($code | unique | map("Edit(/\(.)/**)")))
     | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)"])
     | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
         excludedCommands: ["\($script) *"],
@@ -168,10 +182,12 @@ sb_try() {
     [ -r "$PR_WORKFLOW_SANDBOX_PLACES" ] || { SB_ERROR="can't read the launcher's list of protected places"; return 1; }
     while IFS= read -r p; do case "$p" in /*) sb_add "$p" ;; esac; done < "$PR_WORKFLOW_SANDBOX_PLACES"
   fi
+  # Only what gives something counts: on Linux a denied folder shows as an empty one, and a denied file as /dev/null.
   for p in "${SB_PLACES[@]}"; do
     SB_TRIED=$((SB_TRIED + 1))
-    if [ -d "$p" ]; then ls -A "$p/" >/dev/null 2>&1 && hit "$p"
-    elif [ ! -p "$p" ]; then head -c 1 "$p" >/dev/null 2>&1 && hit "$p"; fi
+    if [ -d "$p" ]; then ls -A "$p/" 2>/dev/null | grep -q . && hit "$p"
+    elif [ -p "$p" ]; then hit "$p" # a pipe isn't opened, which could wait for ever; a denied one can't be seen as one
+    elif [ "$(head -c 1 "$p" 2>/dev/null | wc -c | tr -d ' ')" = 1 ]; then hit "$p"; fi
   done
   SB_TRIED=$((SB_TRIED + 1)); env -u GH_CONFIG_DIR -u GH_TOKEN -u GITHUB_TOKEN gh auth token --hostname github.com >/dev/null 2>&1 && hit "gh's saved sign-in"
   if command -v security >/dev/null 2>&1; then

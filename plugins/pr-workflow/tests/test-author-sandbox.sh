@@ -73,6 +73,7 @@ part_gets() {
     is "$p is closed to commands" "$(j ".sandbox.filesystem.denyRead | index(\"$p\") != null")" true
     is "$p is closed to the Read tool" "$(j "[\"Read(/$p)\", \"Read(/$p/**)\"] - .permissions.deny | length")" 0
   done
+  for p in "$tmp/plugin" "$rv"; do is "the code that runs outside can't be edited: $p" "$(j ".permissions.deny | index(\"Edit(/$p/**)\") != null")" true; done
   is "the sandbox file can't be edited" "$(j ".permissions.deny | index(\"Edit(/$sbf)\") != null")" true
   is "what was denied before still is" "$(j '.permissions.deny | index("Agent(pr-intake)") != null')" true
   is "the checkout is a working folder" "$(j '.permissions.additionalDirectories | tojson')" "[\"$tmp/co\"]"
@@ -80,6 +81,11 @@ part_gets() {
   reset; s "${A[@]}"; c=$(conf); is "an empty sandbox file" "$(j '[.sandbox.filesystem.allowWrite, .sandbox.network.allowLocalBinding, (.sandbox.network.allowedDomains | length)] | tojson')" "[[],false,142]"
   s "${A[@]}" --full-start; is "a full start" "$rc" 2; has "a full start has it too" "$out" "failIfUnavailable"
   GH_CONFIG_DIR="$tmp/mygh" s "${A[@]}"; has "a moved gh folder" "$out" "$tmp/mygh"
+
+  mkdir "$tmp/real"; ln -s "$tmp/real" "$HOME/w"; echo '{"write":["~/w"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder to write in, also by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$HOME/w\",\"$tmp/real\"]"
+  mkdir -p "$HOME/.ssh" "$tmp/n1" "$tmp/n2"; echo k > "$tmp/n2/key"; ln -s "$tmp/n1" "$HOME/.ssh/d"; ln -s "$tmp/n2/key" "$tmp/n1/k"; s "${A[@]}"; c=$(conf); is "a link behind a link" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/n2/key\") != null")" true
+  ln -s "$tmp/xdg/pr-workflow" "$HOME/cf"; user "$(with ".author_sandbox = \"$HOME/cf/sandbox.json\"")"; s "${A[@]}"; c=$(conf); is "a sandbox file behind a linked folder is denied both ways" "$(j "[\"Edit(/$HOME/cf/sandbox.json)\", \"Edit(/$sbf)\"] - .permissions.deny | length")" 0; reset
+  out=$(cd "$tmp" && XDG_CONFIG_HOME=nosuch "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator o "${A[@]}" 2>&1); is "a relative config folder that isn't there: $out" "$?" 2; c=$(conf); is "it is made absolute" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/nosuch/gh\") != null")" true
 
   # Who isn't affected. A start's own folder has a random name.
   same() { sed 's/w\.[A-Za-z0-9]*/w/g' <<< "$1"; }
@@ -110,9 +116,16 @@ part_paths() {
   bad() { printf '%s' "$1" > "$sbf"; refuses "sandbox file $1" "$2"; }
   bad '{"write":["x"]}' "starts with / or ~/"; bad '{"protect":[5]}' "is no text"; bad '{"write":["/a/../b"]}' "isn't a plain path"; bad '{"write":["/a*"]}' "as a pattern"; bad '{"protect":["/a[b"]}' "as a pattern"; bad '{"protect":["/a\tb"]}' "starts with / or ~/"; bad '{"protect":["/a\n"]}' "starts with / or ~/"
   bad '{"write":["/"]}' "too wide"; bad '{"write":["~/"]}' "too wide"; bad "{\"write\":[\"$tmp\"]}" "too wide"
-  bad '{"protect":["/"]}' "protect entry / is too wide"; bad '{"protect":["~/"]}' "too wide"
+  bad '{"protect":["/"]}' "place / is too wide"; bad '{"protect":["~/"]}' "too wide"; mkdir "$HOME/priv"; ln -s "$HOME" "$HOME/priv/h"; bad '{"protect":["~/priv"]}' "is too wide"
   bad '{"write":["~/.ssh/x"]}' "must not change"; bad '{"write":["~/.config"]}' "must not change"; bad "{\"write\":[\"$tmp/xdg/pr-workflow\"]}" "must not change"; bad "{\"write\":[\"$tmp/state\"]}" "must not change"; bad "{\"write\":[\"$tmp/cfg/x\"]}" "must not change"; bad '{"write":["~/a"],"protect":["~/a/b"]}' "must not change"
   ln -s "$tmp/keys" "$HOME/l"; bad '{"write":["~/l"]}' "must not change"
+  ln -s "$tmp/nowhere" "$HOME/l"; bad '{"write":["~/l"]}' "leads nowhere"
+  bad '{"write":["~/.claude.json"]}' "must not change"; bad "{\"write\":[\"$rv/skills\"]}" "must not change"; bad "{\"write\":[\"$tmp/plugin/bin\"]}" "must not change"
+  # The session's own folders are written to as well.
+  far() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "must not change"; hasnt "$*: no command" "$out" "--settings"; reset; }
+  far --add-dir "$tmp/xdg/pr-workflow"; far --add-dir "$tmp/cfg"; far --checkout "$rv"; far --checkout "$tmp/keys"; far --dir "$tmp/xdg/pr-workflow"; mkdir -p "$tmp/state/pr-workflow"; far --checkout "$tmp/state/pr-workflow"
+  s "${A[@]}" --dir "$HOME"; is "the home folder as the start folder" "$rc" 1; has "it says so" "$out" "too wide"; reset
+  if [ "$(id -u)" != 0 ]; then mkdir -p "$HOME/.ssh/x"; chmod 000 "$HOME/.ssh/x"; s "${A[@]}"; chmod 700 "$HOME/.ssh/x"; is "a protected folder that can't be searched" "$rc" 1; has "it says which" "$out" "can't search the protected folder"; reset; fi
   rm "$tmp/keys/gate.pem"; refuses "a key that isn't there" "can't read the key file $tmp/keys/gate.pem"
   if [ "$(id -u)" != 0 ]; then chmod 000 "$tmp/keys/gate.pem"; refuses "a key the launcher can't read" "can't read the key file"; fi
   user "$(with '.gate_app_key_file = "/a(b).pem"')"; refuses "a key path that a rule would misread" "as a pattern"
@@ -128,7 +141,12 @@ part_loose() {
   done
   echo '{' > "$tmp/ws/.claude/settings.json"; refuses "start folder settings that can't be read" "can't be read as JSON"
   echo '{"permissions":{"allow":["Bash(git *)","Read","EditX(a)"],"deny":["Edit(//a)"],"additionalDirectories":[]}}' > "$tmp/ws/.claude/settings.json"; s "${A[@]}"; is "harmless settings: $out" "$rc" 2; reset
-  git -C "$tmp/ws" init -q; mkdir -p "$tmp/ws/sub"; echo '{"sandbox":{}}' > "$tmp/ws/.claude/settings.json"; out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws/sub" --orchestrator o "${A[@]}" 2>&1); is "settings at the top of the start folder's repo" "$?" 1
+  git -C "$tmp/ws" init -q; mkdir -p "$tmp/ws/sub"; echo '{"sandbox":{}}' > "$tmp/ws/.claude/settings.json"; out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws/sub" --orchestrator o "${A[@]}" 2>&1); is "settings at the top of the start folder's repo" "$?" 1; rm "$tmp/ws/.claude/settings.json"
+  # A linked worktree: Claude Code reads the main checkout's local settings.
+  git -C "$tmp/ws" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x; git -C "$tmp/ws" worktree add -q "$tmp/wt" 2>/dev/null
+  wt() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/wt" --orchestrator o "${A[@]}" 2>&1); rc=$?; }
+  wt; is "a worktree: $out" "$rc" 2; echo '{"permissions":{"allow":["Edit(//x)"]}}' > "$tmp/ws/.claude/settings.local.json"; wt; is "the main checkout's local settings" "$rc" 1; has "it names the file" "$out" "$tmp/ws/.claude/settings.local.json"
+  rm "$tmp/ws/.claude/settings.local.json"; echo "gitdir: $tmp/gone" > "$tmp/wt/.git"; wt; is "a repo git can't read" "$rc" 1; has "it says so" "$out" "git can't say"
 }
 # The review plugin.
 part_review() {
@@ -163,10 +181,11 @@ part_whoami() {
   held() { [ ! -d "$tmp/state/pr-workflow" ] || free; reset; rm -f "$tmp"/keys/*.pem; mkdir -p "$tmp/state/pr-workflow"; chmod 500 "$tmp/state/pr-workflow"; }
   export GIT_EXEC_PATH="$tmp/bin" # else git would run its own keychain helper, not the stub
   held; w; has "nothing reached: it goes on to GitHub" "$out" "$past"
-  mkdir "$HOME/.ssh"; w; has "a folder" "$out" "reached from here: $HOME/.ssh"; hasnt "only that" "$out" ".ssh;"; chmod 000 "$HOME/.ssh"; w; has "a folder that can't be listed" "$out" "$past"; chmod 700 "$HOME/.ssh"; rmdir "$HOME/.ssh"
+  mkdir "$HOME/.ssh"; ln -s /dev/null "$HOME/.netrc"; w; has "how Linux shows a denied folder and file" "$out" "$past"; rm "$HOME/.netrc"; echo k > "$HOME/.ssh/id"; w; has "a folder" "$out" "reached from here: $HOME/.ssh"; hasnt "only that" "$out" ".ssh;"; chmod 000 "$HOME/.ssh"; w; has "a folder that can't be listed" "$out" "$past"; chmod 700 "$HOME/.ssh"; rm -r "${HOME:?}/.ssh"
   for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
-  for x in .netrc .git-credentials .config/gh .config/git/credentials; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
+  for x in .netrc .git-credentials .config/gh .config/git/credentials; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
   echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
+  mkfifo "$HOME/notes"; w; has "a pipe is reached, not opened" "$out" "$HOME/notes"; rm "$HOME/notes"
   echo x > "$HOME/linked"; echo "$HOME/linked" > "$tmp/list"; export PR_WORKFLOW_SANDBOX_PLACES="$tmp/list"; w; has "a place only the launcher saw" "$out" "$HOME/linked"; PR_WORKFLOW_SANDBOX_PLACES="$tmp/none"; w; has "its list is gone" "$out" "can't read the launcher's list"; unset PR_WORKFLOW_SANDBOX_PLACES
   : > "$STUB/ghtoken"; w; has "gh's own way" "$out" "gh's saved sign-in"; hasnt "gh: no value" "$out" s3cret; rm "$STUB/ghtoken"
   : > "$STUB/keychain"; w; has "the keychain" "$out" "the Mac's keychain"; rm "$STUB/keychain"

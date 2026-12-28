@@ -251,14 +251,14 @@ The setting is the absolute path of your **sandbox file**, for example `~/.confi
 | `local_ports` | `true` lets tests start a local web server |
 | `protect` | more places that nobody in the session may read |
 
-Any other key refuses the start. The file must be yours, no link, and writable by nobody else, like a profile. A `write` folder must not hold, or lie in, a protected place, the profiles, the sandbox file, Claude Code's config folder or the plugin's state folder.
+Any other key refuses the start. The file must be yours, no link, and writable by nobody else, like a profile. A `write` folder and the session's own folders must not hold, or lie in, a protected place, the profiles, the sandbox file, Claude Code's config, the plugin's state folder, or the folder of this plugin or of `independent-review`.
 
-**Always protected:** the Mac's keychain folder, every key file that this plugin's settings and profiles name, your `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials` and git's `credentials` file in the config folder. Each counts as written and by its real path.
+**Always protected:** the Mac's keychain folder, every key file that this plugin's settings and profiles name, your `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials` and git's `credentials` file in the config folder. Each counts as written and by its real path. What a link in a protected folder leads to is protected too, so don't protect a folder that links to something the session needs, such as a virtual environment with its link to Python.
 
 **What stops a start:**
 - the sandbox isn't available (Claude Code itself then ends), or the identity isn't configured;
 - `pr-session` can't read a key file: nobody could then tell whether it is protected;
-- your user settings or the start folder's (`.claude/settings.json`, `.claude/settings.local.json`) hold a `sandbox` block, an allow rule for `Edit` or `WebFetch`, or `additionalDirectories`. Claude Code adds up the lists of all settings files, so these would widen an author's sandbox. "Don't ask again" on an edit or a web prompt can add one;
+- your user settings or the start folder's (`.claude/settings.json`, `.claude/settings.local.json`, also those of its repository and, for a worktree, of the main checkout) hold a `sandbox` block, an allow rule for `Edit` or `WebFetch`, or `additionalDirectories`. Claude Code adds up the lists of all settings files, so these would widen an author's sandbox. "Don't ask again" on an edit or a web prompt can add one;
 - the `independent-review` plugin is missing, off, listed twice or older than 0.7.0. Its container script is the only command that runs outside the sandbox, by the exact path of the installed version. After an update of that plugin, authors that already run keep the old path.
 
 **The author checks the result.** `pr-identity whoami`, which it runs at its start and after a compaction, tries to open each protected place, to get at the saved sign-ins, to reach the SSH agent and to write into the plugin's state folder. If one attempt works, it fails and names it, and the author stops. `whoami` prints how many places it tried.
