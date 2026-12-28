@@ -1,5 +1,5 @@
 #!/bin/bash
-# container-test.sh names its container under CT_NAME_PREFIX, with a stub runtime (no real container runs).
+# container-test.sh names its container under CT_NAME_PREFIX, and checks its image argument, with a stub runtime (no real container runs).
 # Run: bash plugins/independent-review/tests/test-container-prefix.sh
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -58,6 +58,24 @@ for loc in $(locale -a 2>/dev/null | grep -Ei '^(en_US|C)\.utf-?8$'); do
     [ "$rc" = 2 ] && ok || no "prefix '$bad' under $loc exited $rc, want 2"
     [ ! -s "$t/log3" ] && ok || no "prefix '$bad' under $loc still called the runtime"
   done
+done
+
+# Only a plain image name is accepted; anything else is refused before anything is created.
+sha=$(printf 'a%.0s' $(seq 64))
+for good in img golang:1.26 library/golang docker.io/library/golang:1.26.12 localhost/pr-workflow-test:1 localhost:5000/x/y:t \
+  "ghcr.io/o/n_a-me@sha256:$sha" "docker.io/library/golang:1.26@sha256:$sha" dir docker/x:1; do
+  : > "$t/log6"
+  env PATH="$t/bin:$PATH" STUB_LOG="$t/log6" TMPDIR="$t/tmp" bash "$script" "$t/src" "$good" true true >/dev/null 2>&1; rc=$?
+  [ "$rc" = 0 ] && grep -qF -- " $good sh -c" "$t/log6" && ok || no "image '$good' exited $rc, want 0"
+done
+for bad in '' '-' '-x' '--privileged' ' img' 'a b' 'img:' 'img:a:b' 'img@sha256:12' 'Img' '/img' './img' '../img' 'a//b' 'a/../b' 'a,b' "img
+x" 'dir:x' 'dir:12/x' 'dir:/x' 'oci:x' 'oci-archive:x' 'docker-archive:x' 'docker-daemon:x' 'docker-daemon:x:1' 'atomic:x' 'docker:x' 'containers-storage:x' 'docker://x' 'sif:x' 'tarball:x' 'ostree:x'; do
+  : > "$t/log6"
+  err=$(env PATH="$t/bin:$PATH" STUB_LOG="$t/log6" TMPDIR="$t/tmp" bash "$script" "$t/src" "$bad" true true 2>&1 >/dev/null); rc=$?
+  [ "$rc" = 2 ] && ok || no "image '$bad' exited $rc, want 2"
+  case $err in *'not a plain image name'*) ok ;; *) no "image '$bad' isn't named as the reason: $err" ;; esac
+  [ ! -s "$t/log6" ] && ok || no "image '$bad' still called the runtime"
+  [ -z "$(ls -A "$t/tmp")" ] && ok || no "image '$bad' left files in TMPDIR"
 done
 
 # A scratch area removed during the prepare phase: the test phase never starts.

@@ -97,6 +97,12 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## verified-analysis
 
+### 0.4.0 — 2026-12-27 — what the user named reaches the review
+
+- **Added:** for `independent-review` 0.6.0, which reads only the document's own repository or workspace and what the user names. The skill passes on the files, folders and repos the user named, and shows a main claim whose source wasn't checked before everything else. When the user then names the source, another round checks the claim, also after a clean one. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+- **Changed:** the saved issue texts go to the reviewer file by file, no longer as a folder.
+- **Requires:** `independent-review` 0.6.0 or newer. Update it too (in a shell: `claude plugin update independent-review@mnemcik`, then `/reload-plugins`): updating a plugin doesn't upgrade a dependency that is already installed.
+
 ### 0.3.0 — 2026-12-22 — related issues are reviewed, shown and linked
 
 - **Added:** a **Related issues** review lens in every round. The reviewer gets the saved issue lists, and a missed issue that would change the scope or the design is at least a should-fix. A short review can't be skipped when related issues were found. ([#105](https://github.com/mnemcik/claude-marketplace/issues/105))
@@ -129,6 +135,16 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ---
 
 ## independent-review
+
+### 0.6.0 — 2026-12-27 — (breaking) one rule for the local files a review opens
+
+- **Changed (breaking):** a review opens only local files inside the target's own repository or workspace, for code and for files, and what you name in your own words: a file, a folder or a repo (never the home folder or one above it). Before, the rule covered rule files only. The skill tells you which paths it leaves out before the review starts. If a main claim rests on one, the result says so at the top, and naming the path later starts a round that checks it.
+- **Added:** `scripts/may-open.sh` decides which paths a review may open. It reads names only, never a file's content.
+- **Changed in the templates:** one field, `{{MAY_OPEN}}`, says what the reviewer may open; nothing else in a brief does. `{{NOT_CHECKED}}` names what is left out, and `{{NEWLY_NAMED}}` in the delta block what was named since. Whatever fills the templates has to fill them too. A calling skill passes on what the user named.
+- **Changed:** `container-test.sh` checks its image argument before it creates anything: it takes a plain image name, with an optional registry, tag and digest.
+- **Changed:** `/code-review` isn't run when the change relies on local paths outside the repo (a system or temporary path that the code merely uses aside).
+- **Changed:** the code reviewer's own rules say that the repo's documented test command runs as a command, also with a single quote in it, and the base remote in the skill's fetch command has quotes. ([#139](https://github.com/mnemcik/claude-marketplace/issues/139))
+- **Tests:** new `tests/test-may-open.sh`. The quoting texts that could be removed unnoticed are covered, and so are the new rule and the image check.
 
 ### 0.5.0 — 2026-12-27 — (breaking) reviewers start without the workspace's rules file
 

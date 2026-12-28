@@ -29,6 +29,18 @@ if [ $# -ne 4 ]; then
   exit 2
 fi
 src=$1 image=$2 prepare=$3 test=$4
+# The image argument is checked before anything is created: [registry[:port]/]name[:tag][@digest],
+# and not one of the runtime's names for another kind of source.
+valid_image() {
+  local LC_ALL=C part='[a-z0-9]+([._-]+[a-z0-9]+)*' re
+  re="^([A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?/)?$part(/$part)*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?(@sha256:[0-9a-f]{64})?\$"
+  [[ $1 =~ $re ]] || return 1
+  case ${1%%:*} in
+    *"$1"*) ;; # no colon
+    atomic|containers-storage|dir|docker|docker-archive|docker-daemon|oci|oci-archive|ostree|sif|tarball) return 1 ;;
+  esac
+}
+valid_image "$image" || { echo "container-test: not a plain image name: [registry[:port]/]name[:tag][@sha256:digest] (docker with a tag needs its registry: docker.io/library/docker:<tag>)" >&2; exit 2; }
 timeout=${CT_TIMEOUT:-300}
 cache=${CT_CACHE_DIR:-/cache}
 

@@ -16,7 +16,7 @@
       "name": "independent-review",
       "source": "./plugins/independent-review",
       "description": "Independent, fresh-context review of a PR, branch, design, analysis or document: pinned version, read-only reviewers, every finding validated, coverage recorded, delta re-review until clean; for code, an optional separate security reviewer that runs in a container.",
-      "version": "0.5.0"
+      "version": "0.6.0"
     },
     {
       "name": "analysis",
@@ -28,7 +28,7 @@
       "name": "verified-analysis",
       "source": "./plugins/verified-analysis",
       "description": "Pick up one backlog item with a reviewed, decision-ready analysis: a draft by `analysis`, an independent review (with an acceptance-criteria lens) until a round is clean, every open decision listed for the owner, and a repo item's analysis published or a not-valid item closed only on the owner's go; once the owner has decided, related issues get comments and links (after asking, in trackers the owner doesn't maintain). Never implements.",
-      "version": "0.3.0"
+      "version": "0.4.0"
     },
     {
       "name": "pr-workflow",
