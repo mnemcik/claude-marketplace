@@ -84,23 +84,25 @@ recorded profile is used; another one, given with `--profile` or inherited by th
    predecessor.
 5. **It refuses, says why and opens nothing.** The exit code tells what can be done. **3, 6 and 7 are given only
    when it is certain that the session doesn't run**, because these are the codes after which somebody else may go on with its
-   conversation or its item. So the running check comes first, for every ID, also one that no start folder has. When several
+   conversation or its item. So the running check comes first, for every ID, also one that no start folder has. (`--check` leaves it out, so there these codes
+   say nothing about running.) When several
    grounds hold, the first of this table counts:
 
    | Exit | Grounds |
    |---|---|
    | 4, **runs** | the session runs (R2), or another call is resuming it |
-   | 1, **can't be told** | whether it runs can't be read |
+   | 1, **can't be told, or the name is in use** | whether it runs can't be read; a running session has its name, or the tmux session has a window of that name |
    | 3, **no record** | no start folder has the ID or name, or it was started by an older version and has no `start` file |
    | 1, **not now** | see below |
    | 7, **over** | its `DONE` passed (`done`, R1.4), or its `dir`, checkout or an added folder is gone |
 
-   Exit 1, "not now", is: a running session has its name, or the tmux session has a window of that
-   name; a newer start exists (for an author one for the same item, for an intake or orchestrator one of that role; only starts of the same profile that opened a window
-   count); two start folders hold its ID; another check of a start fails (a missing folder is 7, and the checks that need it are left out); the recorded `HOME`, `CLAUDE_CONFIG_DIR` or
-   `XDG_CONFIG_HOME` differ from the caller's (the message names the variable and the recorded value; they are compared and never
-   taken over, because a session can write the state folder); or the start was a full one and `--full-start` isn't given, or the
-   other way round, so that the orchestrator's check of who allowed the full start (its section 8) also comes before a resume.
+   Exit 1, "not now", is: a newer start exists (for an author one for the same item, for an intake or orchestrator one of that
+   role; only starts of the same profile that opened a window count); two start folders hold its ID; another check of a start
+   fails (a missing folder is 7, and the checks that need it are left out); the recorded `HOME`, `CLAUDE_CONFIG_DIR` or
+   `XDG_CONFIG_HOME` differ from the caller's (the message names the variable and the recorded value; they are compared and
+   never taken over, because a session can write the state folder); or the start was a full one and `--full-start` isn't
+   given, or the other way round, so that the orchestrator's check of who allowed the full start (its section 8) also comes
+   before a resume.
 6. **When it opened the window,** the exit codes are those of a start: 0, 5 at a trust prompt, 6 when the window closed at once. For
    6 the message also names a missing conversation as a possible reason.
 7. **One at a time.** Before its running check, the call renames `session` to `session.resuming.<its process number>`. A rename
@@ -178,7 +180,8 @@ In brackets: the criteria of the [analysis](analysis.md#acceptance-criteria).
 7. (13) WHEN two calls resume one session at the same time, THEN one window opens and the other call refuses. WHEN a call failed
    or was killed before it opened the window, THEN a later one works; WHEN it was killed after that, THEN a later one exits 4 while the
    session runs.
-8. (14) An unknown ID or name, and a start by an older version, exit 3 and change nothing; while such a session runs, they exit 4.
+8. (14) An unknown ID or name, and a start by an older version, exit 3 and change nothing; while a session with that ID runs, it is 4, and while
+   one has that name, 1.
 9. WHEN an author's or orchestrator's `DONE` passes, or an intake ends with its `DONE`, THEN its start folder has `done`. WHEN the
    `DONE` is refused, or carries another name, THEN it hasn't.
 10. A recorded value that a start refuses, or a start folder that is a link or somebody else's, is never used.
