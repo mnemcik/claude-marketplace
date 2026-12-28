@@ -225,7 +225,8 @@ o=$(FINISH="$D" P --resume a-3); is "a newer start gets done meanwhile" 1 $?; ok
 ok "it did get done meanwhile" [ -f "$D/session" ]
 # What a message prints of a folder that a session made or linked holds no control character.
 e=$'\033'; mv "$D" "$st/prompts/a-1${e}0.zzzzzz"; D="$st/prompts/a-1${e}0.zzzzzz"; : > "$D/opened"; rm "$D/session"
-o=$(P --resume a-3); is "a newer start with a control character in its name" 1 $?; ok "it is replaced in the message" grep -qF "replaced a-3: a-1?0" <<< "$o"; rm -r "$D"
+o=$(P --resume a-3); is "a newer start with a control character in its name" 1 $?; ok "it is replaced in the message" grep -qF "replaced a-3: a-1?0" <<< "$o"
+chmod 000 "$D/start"; o=$(P --resume a-3 --check); is "no tool's own error with that name (root can read the file)" "pr-session: a newer start replaced a-3: a-1?0" "$(tail -n 3 <<< "$o")"; chmod 600 "$D/start"; rm -r "$D"
 mkdir "$tmp/e${e}x"; ln -s "$tmp/e${e}x" "$tmp/el"; rec "checkout=$tmp/el" "checkout="; o=$(P --resume a-3); is "a folder that leads to a name with a control character" 1 $?
 no "it isn't printed" grep -qF "$e" <<< "$o"; rec "checkout=" "checkout=$tmp/el"; rm "$tmp/el"; rmdir "$tmp/e${e}x"
 # A relative state folder: the window opens in /, so the launcher and the message are named by their full paths.

@@ -116,7 +116,7 @@ rs_newer() {
     [ "${RS_PROFILE[$i]}" = "$3" ] && rs_later "${RS_DIR[$i]}" "$2" "$4" "$5" && return 0
   done
   return 1
-}
+} 2>/dev/null # a tool's own error would print the name of such a folder as it is
 rs_later() { # NEW OLD ROLE ITEM
   [ "$1" != "$2" ] && [ "$1/prompt.md" -nt "$2/prompt.md" ] && [ "$(start_field "$1/prompt.md" role)" = "$3" ] || return 1
   [ "$3" != author ] || [ "$(start_field "$1/prompt.md" item)" = "$4" ] || return 1
