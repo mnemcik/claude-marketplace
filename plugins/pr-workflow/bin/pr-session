@@ -236,9 +236,8 @@ if [ "$mode" = list ]; then list; exit 0; fi
 
 # --- --resume: the recorded arguments take the place of the given ones ---
 # What has to be put right when this script ends, however it ends (a kill leaves it to the next call).
-run_dir="" held="" opened="" watch="" keep=0 pc="$(cd -P "$here" && pwd)/pr-pane-close"
+run_dir="" held="" watch="" keep=0 pc="$(cd -P "$here" && pwd)/pr-pane-close"
 at_exit() {
-  [ -z "$opened" ] || rm -f "$opened" # no window was opened
   [ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1
   [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || echo "pr-session: can't put $run_dir/session back; rename $held" >&2
 }
@@ -759,20 +758,20 @@ if [ "$role" = author ]; then
   fi
 fi
 
-if [ -n "$over" ]; then quit 7 "$window can't be resumed: $over"; fi
-if [ "$check" = 1 ]; then echo "$window ($sid) can be resumed once it doesn't run"; exit 0; fi
-
 # The start folder as an absolute path, and the values that the launcher and the record get beside the checked ones.
-if [ "$manual" = 0 ]; then
+if [ "$manual" = 0 ] && [ "$gone" = 0 ]; then
   dir_a=$(unset CDPATH; cd "$dir" && pwd && echo .) || die "can't open --dir $dir"
   dir_a=${dir_a%.}; dir_a=${dir_a%$'\n'}
   dir_p=$(unset CDPATH; cd "$dir" && pwd -P && echo .) || die "can't open --dir $dir"
   dir_p=${dir_p%.}; dir_p=${dir_p%$'\n'}
-  if [ "$mode" = resume ] && [ "$dir_p" != "$(got dir-real)" ]; then die "the start folder $dir leads to another folder now: $dir_p"; fi
   for v in "$dir_a" "$dir_p" "$PWD" "${HOME:-}" "${CLAUDE_CONFIG_DIR:-}" "${XDG_CONFIG_HOME:-}"; do
     has_ctl "$v" && die "the start folder, HOME, CLAUDE_CONFIG_DIR or XDG_CONFIG_HOME holds a control character"
   done
+  if [ "$mode" = resume ] && [ "$dir_p" != "$(got dir-real)" ]; then die "the start folder $dir leads to another folder now: $dir_p"; fi
 fi
+
+if [ -n "$over" ]; then quit 7 "$window can't be resumed: $over"; fi
+if [ "$check" = 1 ]; then echo "$window ($sid) can be resumed once it doesn't run"; exit 0; fi
 
 # Every check is done; from here on files are written.
 mkdir -p "$state_dir/prompts" || die "can't create $state_dir/prompts"
@@ -966,10 +965,9 @@ EOS
   [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
-if [ "$mode" = start ]; then opened="$run_dir/opened"; : > "$opened" || die "can't write $opened"; fi
+if [ "$mode" = start ]; then : > "$run_dir/opened" || die "can't write $run_dir/opened"; fi
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c / "bash $(printf '%q' "$launcher")") \
-  || die "tmux new-window failed"
-opened=""
+  || { [ "$mode" = resume ] || rm -f "$run_dir/opened"; die "tmux new-window failed"; }
 if [ "$role" = author ]; then
   pinfo=$(tmux display -p -t "$wid" '#{pane_id} #{pane_pid}' 2>/dev/null) || pinfo=""
   watch=$(bash "$pc" create --pane "${pinfo%% *}" --pid "${pinfo#* }" --name "$window" --role author \

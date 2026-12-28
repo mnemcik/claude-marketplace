@@ -203,14 +203,17 @@ FAKE_WINDOWS="-e" ref "a name with a dash" 1 "already exists" -e
 : > "$tmp/hold"; : > "$LOG"; HOLD="$tmp/hold" P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null & late=$!; pids+=("$late")
 for ((i = 0; i < 100; i++)); do grep -q new-window "$LOG" && break; sleep 0.1; done; D=$(ls -d "$st"/prompts/a-6.*); touch -t 203001010000 "$D/prompt.md"
 no "a newer start under way has no ID yet" [ -e "$D/session" ]; o=$(P --resume a-3); is "a newer start under way" 1 $?; ok "a newer start under way: says which" grep -q "replaced a-3: a-6" <<< "$o"
-rm "$tmp/hold"; wait "$late"; no "started: opened is gone" [ -e "$D/opened" ]; ok "started: its ID is there" [ -f "$D/session" ]
+kill "$late"; wait "$late" 2>/dev/null; ok "ended by a signal while tmux opens the window: it still counts" [ -f "$D/opened" ]; rm -r "$D"
+D=""; : > "$LOG"; P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null & late=$!; rm -f "$tmp/hold"
+wait "$late"; D=$(ls -d "$st"/prompts/a-6.*); no "started: opened is gone" [ -e "$D/opened" ]; ok "started: its ID is there" [ -f "$D/session" ]
 rm "$D/session"; : > "$D/opened"; is "a newer start that was killed" 1 "$(P --resume a-3 >/dev/null; echo $?)"; rm -r "$D"
 o=$(FAKE_GONE=1 P --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start whose window closed" 6 $?; no "it doesn't count" ls "$st"/prompts/a-7.*/opened 2>/dev/null
 o=$(NO_WINDOW=1 P --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start without a window" 1 $?; no "it doesn't count either" ls "$st"/prompts/a-8.*/opened 2>/dev/null
 o=$(NO_LIST=1 P --role author --window a-9 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start while tmux doesn't answer" 6 $?; ok "it still counts" ls "$st"/prompts/a-9.*/opened >/dev/null; rm -r "$st"/prompts/a-9.*
 # A start folder that is a link: it has to lead where it led at the start.
 mkdir "$tmp/r1" "$tmp/r2"; ln -s "$tmp/r1" "$tmp/rl"; o=$(P --role author --window a-l --dir "$tmp/rl" --orchestrator o --item "${I}41" --stop spec)
-is "a start folder that is a link" 0 "$(P --resume a-l >/dev/null; echo $?)"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; ref "it leads elsewhere now" 1 "leads to another folder now" a-l
+is "a start folder that is a link" 0 "$(P --resume a-l >/dev/null; echo $?)"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; for x in "" --check; do ref "it leads elsewhere now $x" 1 "leads to another folder now" a-l $x; done
+D=$(ls -d "$st"/prompts/a-l.*); touch "$D/done"; ref "it leads elsewhere now, and its DONE passed" 1 "leads to another folder now" a-l; rm "$D/done"
 # Folders and files that aren't the session's own are passed over.
 mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
 mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"
