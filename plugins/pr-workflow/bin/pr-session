@@ -55,6 +55,11 @@
 # its new pane. On exit 0 or 5 the watch is superseded-checked and started under the tmux
 # server (bin/pr-pane-close); a failed start discards it. Old watches are pruned.
 #
+# Clean PATH (#132, full mode only): tmux gives a new window the caller's PATH, and Claude Code adds
+# each enabled plugin's bin/ folder at the end of it. So the launcher first removes every
+# .../plugins/cache/<marketplace>/<plugin>/<version>/bin entry; otherwise the oldest version handed
+# on from session to session would answer to a script's plain name.
+#
 # Session ID (#117, full mode only): the session gets a random --session-id. Once the start is done
 # (exit 0 or 5), the start's folder holds it in the file `session` (`id=…`, `profile=…`): by it the
 # `DONE` gate knows an author that was resumed, and makes its lost watch again.
@@ -575,6 +580,20 @@ launcher="$run_dir/launcher.sh"
   echo '#!/bin/bash'
   # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
   printf '%s' "$envl"
+  # The caller's plugin folders go (#132); Claude Code adds those of the versions it loads. Other entries stay as they are.
+  cat <<'EOS'
+clean_path() {
+  local re='/plugins/cache/[^/]+/[^/]+/[^/]+/bin/?$' rest="$PATH:" kept="" entry
+  while [ -n "$rest" ]; do
+    entry=${rest%%:*} rest=${rest#*:}
+    [[ $entry =~ $re ]] || kept="$kept:$entry"
+  done
+  # No entry left at all: an empty PATH would mean the current folder, which the caller's didn't have.
+  [ -n "$kept" ] || { echo "pr-session: PATH holds nothing but plugin folders" >&2; exit 1; }
+  PATH=${kept#:}
+}
+clean_path
+EOS
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c "$dir" "bash $(printf '%q' "$launcher")") \
