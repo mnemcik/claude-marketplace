@@ -44,7 +44,7 @@ gh api --paginate 'repos/<owner>/<repo>/commits/<sha>/check-runs?per_page=100' -
 gh api 'repos/<owner>/<repo>/commits/<sha>/status' --jq '.statuses[] | "\(.context): \(.state)"'
 ```
 
-Prepare commands known not to run project code: Go `go mod download`; npm `npm ci --ignore-scripts`. For other ecosystems, if no such fetch step is known, use `true` and run the tests offline, or write "tests not run: <why>". Set `CT_CACHE_KEY='<owner/repo>'` so the writable cache isn't shared across repos. Each phase is limited by `CT_TIMEOUT` (default 300 s), so both fit the 10-minute budget.
+Prepare commands known not to run project code: Go `go mod download`; npm `npm ci --ignore-scripts`. For other ecosystems, if no such fetch step is known, use `true` and run the tests offline, or write "tests not run: <why>". Pass `--cache-key '<owner/repo>'` so the writable cache isn't shared across repos. Each phase is limited by `--timeout` (default 300 s), so both fit the 10-minute budget.
 
 If the workspace or a caller names a mode for this repo, use it. Never fall back to `host` from `container` or `ci`: if the container runtime is missing or the run fails to start, write "tests not run: <why>".
 

@@ -40,6 +40,7 @@
 # No argument and no option's value may start with a dash: the runtime could take it for
 # an option of its own.
 set -euo pipefail
+unset CDPATH # it could send a cd below to another folder than the one that was checked
 
 die() { echo "container-test: $*" >&2; exit 2; }
 usage() {
@@ -73,9 +74,9 @@ while [ $# -gt 0 ]; do
   esac
   case $1 in
     --name-prefix) CT_NAME_PREFIX=$2 ;;
-    --scratch) [ -d "$2" ] || die "--scratch: no such folder: $2"; TMPDIR=$2 ;;
+    --scratch) [ -d "$2" ] || die "--scratch: no such folder: $2"; TMPDIR=$(cd "$2" && pwd) || die "--scratch: can't open $2" ;;
     --cache-key) CT_CACHE_KEY=$2 ;;
-    --timeout) case $2 in *[!0-9]*) die "--timeout needs a number of seconds" ;; esac; CT_TIMEOUT=$2 ;;
+    --timeout) CT_TIMEOUT=$2 ;;
     --clean-up) [ $# -eq 2 ] || usage; clean_up "$2" ;;
     -*) die "unknown option, or an argument that starts with a dash: $1" ;;
     *) break ;;
@@ -98,10 +99,13 @@ valid_image() {
 }
 valid_image "$image" || { echo "container-test: not a plain image name: [registry[:port]/]name[:tag][@sha256:digest] (docker with a tag needs its registry: docker.io/library/docker:<tag>)" >&2; exit 2; }
 timeout=${CT_TIMEOUT:-300}
+# A value the shell can't compare as a number would switch the limit off.
+case $timeout in *[!0-9]*|??????*) die "the time limit (--timeout, CT_TIMEOUT) must be a number of seconds, at most 5 digits: $timeout" ;; esac
 cache=${CT_CACHE_DIR:-/cache}
 
 need_rt
 [ -d "$src" ] || die "no such checkout: $src"
+src=$(cd "$src" && pwd -P) || die "can't open the checkout"
 [ -d "$src/.git" ] || [ -f "$src/.git" ] || die "not a checkout (no .git at its top): $src"
 
 hash() {

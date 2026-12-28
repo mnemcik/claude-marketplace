@@ -150,10 +150,20 @@ refused "a folder without .git" "not a checkout" "$t/scratch" img true true
 refused "a folder whose .git leads nowhere" "not a checkout" "$t/plain" img true true
 refused "a missing scratch folder" "no such folder" --scratch "$t/none" "$t/src" img true true
 refused "a time limit that is no number" "number of seconds" --timeout 5m "$t/src" img true true
+refused "a time limit too large to compare" "number of seconds" --timeout 99999999999999999999 "$t/src" img true true
+OPT_ENV="CT_TIMEOUT=2s" refused "a variable that is no number" "number of seconds" "$t/src" img true true
 refused "an unknown option" "unknown option" --env X=1 "$t/src" img true true
 refused "too few arguments" "usage" "$t/src" img true
 refused "an option without a value" "usage" --timeout
 opt "$t/log9" "$t/wt" img true true; [ "$rc" = 0 ] && ok || no "a worktree, whose .git is a file: exit $rc: $out"
+
+# Relative folders: made absolute, and CDPATH leads neither of them elsewhere.
+mkdir -p "$t/cd/src" "$t/cd/scratch"; echo wrong > "$t/cd/src/wrong"
+: > "$t/log9"; out=$(cd "$t" && env PATH="$t/bin:$PATH" STUB_LOG="$t/log9" CDPATH="$t/cd" bash "$script" --scratch scratch src img true true 2>&1); rc=$?
+[ "$rc" = 0 ] && [ "$(grep -c -- "source=$t/scratch/ir-container-test\|source=$(cd "$t" && pwd -P)/scratch/ir-container-test" "$t/log9")" = 2 ] && ok || no "relative folders: exit $rc: $out $(cat "$t/log9")"
+
+# The skill, its briefs and the reviewer use the options: a call with a variable in front isn't matched by an exclusion.
+grep -En '(CT_[A-Z_]+|TMPDIR)=' "$here/skills/independent-review/SKILL.md" "$here"/skills/independent-review/templates/*.md "$here"/agents/*.md && no "a text still puts a variable in front" || ok
 
 # --clean-up: the containers of one run, both reviewers', and nobody else's.
 mkdir -p "$t/bin4"; cat > "$t/bin4/podman" <<'STUB'
