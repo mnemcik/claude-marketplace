@@ -49,7 +49,7 @@ rs_look() {
     || { RS_ERROR="Claude Code doesn't say which sessions run (claude agents --json)"; return 1; }
   RS_PS=$(ps -U "$(id -u)" -ww -o pid=,ppid=,args= 2>/dev/null) && [ -n "$RS_PS" ] || { RS_ERROR="ps doesn't list the processes"; return 1; }
   # `pr-identity run` has the session's words too: as the helper beside it, or before it turns into the session.
-# An option can stand in any order, and the settings and the first message are free text that can hold such words too.
+  # An option can stand in any order, and the settings and the first message are free text that can hold such words too.
   # So every ID that follows an ID option anywhere counts: a wrong hit refuses a resume, a missed one opens a second session.
   RS_ARGS=$(printf '%s\n' "$RS_PS" | awk '
     $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ {next}

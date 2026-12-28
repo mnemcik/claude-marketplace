@@ -200,12 +200,13 @@ rm "$D/session"; is "one that opened no window doesn't count" 0 "$(P --resume t-
 mkdir -m 700 "$st/prompts/zz.abcdef"; echo "role: author" > "$st/prompts/zz.abcdef/prompt.md"; echo "id=$(up "$U")" > "$st/prompts/zz.abcdef/session"; ref "an ID file in upper case" 3 "no session" zz; rm -r "$st/prompts/zz.abcdef"
 FAKE_WINDOWS="-e" ref "a name with a dash" 1 "already exists" -e
 # A newer start counts from its window on: while its call still watches it, and when that call was killed then.
-: > "$tmp/hold"; : > "$LOG"; HOLD="$tmp/hold" P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null & late=$!; pids+=("$late")
+# Started without P, so that $late is pr-session itself and the signal below reaches it.
+: > "$tmp/hold"; : > "$LOG"
+HOLD="$tmp/hold" "$BASH" "$ps" --state-dir "$st" --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null 2>&1 & late=$!; pids+=("$late")
 for ((i = 0; i < 100; i++)); do grep -q new-window "$LOG" && break; sleep 0.1; done; D=$(ls -d "$st"/prompts/a-6.*); touch -t 203001010000 "$D/prompt.md"
 no "a newer start under way has no ID yet" [ -e "$D/session" ]; o=$(P --resume a-3); is "a newer start under way" 1 $?; ok "a newer start under way: says which" grep -q "replaced a-3: a-6" <<< "$o"
-kill "$late"; wait "$late" 2>/dev/null; ok "ended by a signal while tmux opens the window: it still counts" [ -f "$D/opened" ]; rm -r "$D"
-D=""; : > "$LOG"; P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null & late=$!; rm -f "$tmp/hold"
-wait "$late"; D=$(ls -d "$st"/prompts/a-6.*); no "started: opened is gone" [ -e "$D/opened" ]; ok "started: its ID is there" [ -f "$D/session" ]
+kill "$late"; rm "$tmp/hold"; wait "$late" 2>/dev/null; is "ended by a signal while tmux opens the window" 143 $?; no "it has no ID" [ -e "$D/session" ]; ok "it still counts" [ -f "$D/opened" ]; rm -r "$D"
+P --role author --window a-6 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec > /dev/null; D=$(ls -d "$st"/prompts/a-6.*); no "started: opened is gone" [ -e "$D/opened" ]; ok "started: its ID is there" [ -f "$D/session" ]
 rm "$D/session"; : > "$D/opened"; is "a newer start that was killed" 1 "$(P --resume a-3 >/dev/null; echo $?)"; rm -r "$D"
 o=$(FAKE_GONE=1 P --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start whose window closed" 6 $?; no "it doesn't count" ls "$st"/prompts/a-7.*/opened 2>/dev/null
 o=$(NO_WINDOW=1 P --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start without a window" 1 $?; no "it doesn't count either" ls "$st"/prompts/a-8.*/opened 2>/dev/null
