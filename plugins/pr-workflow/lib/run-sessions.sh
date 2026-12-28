@@ -126,15 +126,16 @@ rs_later() { # NEW OLD ROLE ITEM
   [ "$3" != author ] || [ "$(start_field "$1/prompt.md" item)" = "$4" ] || return 1
   RS_BY=$(rs_window "$1")
 }
+rs_resumed() { local f; for f in "$1"/session.resuming.*; do ! rs_mine "$f" || ! rs_held "${f##*/}" || return 0; done; return 1; }
 # rs_opening PROMPTS NAME FOLDER later|any: true when another start of that name than the one in FOLDER has opened its window
-# and has no ID yet (later: only one that is newer than FOLDER, if that isn't empty), or got its ID since rs_records read
-# RS_DIR. `opened` first, then the IDs, as in rs_newer.
+# and has no ID yet, or is being resumed by another call (later: only one that is newer than FOLDER, if that isn't empty),
+# or got its ID since rs_records read RS_DIR. `opened` first, then the IDs, as in rs_newer.
 rs_opening() {
   local d i known=$'\n'
   for d in ${RS_DIR[@]+"${RS_DIR[@]}"}; do known="$known$d"$'\n'; done
   local RS_DIR RS_ID RS_PROFILE RS_FILE
   for d in "$1/$2".??????; do
-    [ "$d" != "$3" ] && rs_folder "$d" && rs_mine "$d/opened" || continue
+    [ "$d" != "$3" ] && rs_folder "$d" && { rs_mine "$d/opened" || rs_resumed "$d"; } || continue
     if [ "$4" = any ] || [ -z "$3" ] || [ "$d/prompt.md" -nt "$3/prompt.md" ]; then return 0; fi
   done
   rs_records "$1"

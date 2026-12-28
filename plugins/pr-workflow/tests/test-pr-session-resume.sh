@@ -257,6 +257,10 @@ touch "$A2/done"; : > "$A2/opened"; is "its own file doesn't" 7 "$(P --resume u-
 # One that gets its ID while the resume looks, beside an older record of that name: neither exit 3 nor the older session.
 au u-3 64; A2=$D; au u-3 65; mv "$D/session" "$D/later"; : > "$D/opened"; o=$(FINISH="$D" P --resume u-3); is "it gets its ID, beside an older session ($o)" 1 $?
 mv "$D/session" "$D/later"; : > "$D/opened"; rm "$A2/start"; o=$(FINISH="$D" P --resume u-3); is "beside one of an older version ($o)" 1 $?; rm -r "$D" "$A2"
+# A resume under way is hidden by no folder that looks newer.
+au u-4 66; A2=$D; "$BASH" -c 'sleep 600; :' pr-session & x=$!; pids+=("$x"); mv "$A2/session" "$A2/session.resuming.$x"; mkdir "$st/prompts/u-4.zzzzzz"; D="$st/prompts/u-4.zzzzzz"; cp "$A2/prompt.md" "$D/"; touch -t 203001010000 "$D/prompt.md"
+printf 'id=%s\nprofile=\n' 12345678-9999-4111-a111-111111111111 > "$D/session"; ref "another call resumes it" 1 "a start of u-4 is under way" u-4
+cp "$A2/session.resuming.$x" "$D/session"; ref "the same ID twice, one without a record" 1 "2 start folders hold" "$S"; kill "$x"; rm -r "$D" "$A2"
 # A window name with a dot in front: its folder is a hidden one.
 au .u-2 63; A2=$S; is "a name with a dot in front" 0 "$(P --resume .u-2 >/dev/null; echo $?)"; au .u-2 63; ref "a newer start of it" 1 "a newer start replaced" "$A2"
 mv "$D/session" "$D/later"; : > "$D/opened"; ref "one under way" 1 "a start of .u-2 is under way" .u-2; rm -r "$D"

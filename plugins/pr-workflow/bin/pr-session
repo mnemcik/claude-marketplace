@@ -249,11 +249,11 @@ at_exit() {
   [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || msg "can't put $run_dir/session back; rename $held"
 }
 trap at_exit EXIT
-# After exit 3 and 7 another session may take over, so neither is given while any start of that name isn't done yet, however
-# old it says it is: a session can make a folder that looks newer.
+# After exit 3 and 7 another session may take over, so neither is given while any start or resume of that name is under way,
+# however old its folder says it is: a session can make one that looks newer.
 under_way() { # NAME later|any
   [ -n "$1" ] && rs_opening "$state_dir/prompts" "$1" "$run_dir" "$2" || return 0
-  die "a start of $1 is under way, or was ended right after its window opened"
+  die "a start of $1 is under way (or another call resumes it), or was ended right after its window opened"
 }
 over="" gone=0 sid="" # over: why it can't be resumed any more; gone: its start folder isn't there, looked up once
 record=""
@@ -311,6 +311,7 @@ load_record() {
       tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq -- "$name" && die "a window named $name already exists in tmux session ${session#=}"
     fi
   fi
+  [ -z "$at" ] || [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
   # Its sign-in isn't found as a running session, so a start of that name that isn't done yet is never "no record".
   under_way "$name" later
   [ -n "$at" ] || quit 3 "no session $target that pr-session started"
@@ -336,7 +337,6 @@ load_record() {
     case "${v#*=}" in --*) die "the record of $name isn't valid: a value starts with --" ;; esac
   done <<< "$record"
   f=${f//[!|]/}; [ "${#f}" = 19 ] || die "the record of $name isn't valid: a value is missing"
-  [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
   role=$(got role) window=$(got window) dir=$(got dir) item=$(got item) stop=$(got stop)
   contract=$(got contract) checkout=$(got checkout) branch=$(got branch) tracker=$(got tracker)
   takeover=$(got take-over) cont=$(got continue)
@@ -434,7 +434,8 @@ if [ ${#folders[@]} -gt 0 ]; then
     resolve "$HOME" || die "can't resolve the home folder $HOME"
     home_r=$RESOLVED
   fi
-  if [ "$gone" = 0 ]; then dir_r=$dir; else dir_r=/; fi # resolved above; gone: refused for that below
+  if [ "$gone" = 0 ]; then resolve "$dir" || die "can't resolve --dir $dir"; dir_r=$RESOLVED # in the spelling of the others
+  else dir_r=/; fi # gone, and refused for that below
 fi
 resolved=()
 for f in ${folders[@]+"${folders[@]}"}; do
