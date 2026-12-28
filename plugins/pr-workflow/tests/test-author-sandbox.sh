@@ -174,6 +174,9 @@ part_paths() {
   tr_ --resume w; is "resumed in the sandbox: $out" "$rc" 0; has "it has the sandbox" "$(cat "$x/launcher.sh")" failIfUnavailable
   is "the same launcher" "$(cat "$x/launcher.sh")" "$(sed 's/ --session-id / --resume /; s/prompt\.md/resume.md/' "$tmp/first")"; is "the same protected places" "$(cat "$x/protected")" "$(cat "$tmp/first.p")"
   echo '{"sandbox":{"enabled":false}}' > "$tmp/ws/.claude/settings.json"; tr_ --resume w; is "a loosened sandbox: no resume: $out" "$rc" 1; has "it says why" "$out" "would loosen it"; reset
+  # A start folder that goes away between two looks at it never means a start without the sandbox.
+  mkdir "$tmp/sg"; printf '#!/bin/bash\nrmdir "%s" 2>/dev/null\nexec "%s" "$@"\n' "$tmp/sg" "$(command -v jq)" > "$tmp/tr/jq"; chmod +x "$tmp/tr/jq"
+  tr_ --window w2 --dir "$tmp/sg" --orchestrator orch "${A[@]}"; is "a start folder that goes away: $out" "$rc" 1; hasnt "it is the sandbox's check that refuses" "$out" "can't open --dir"; rm "$tmp/tr/jq"; reset
   mkdir "$tmp/wide"; mkdir "$tmp/wide/start"; echo "{\"write\":[\"$tmp/wide\"]}" > "$sbf"; s "${A[@]}" --dir "$tmp/wide/start"; is "a start folder in a write folder" "$rc" 1; has "it says why" "$out" "lies in the sandbox file's write entry"; reset
   # The folders of PATH: the container script and the hooks look up their tools there.
   mkdir -p "$tmp/tl/bin" "$tmp/tl/other" "$tmp/tl2"; ln -s "$tmp/tl/bin" "$tmp/tl2/link"

@@ -3,29 +3,32 @@
 # Everything read from a start folder is only compared or checked again: a session can write there.
 # shellcheck shell=bash disable=SC2034
 
-RS_UUID='^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$'
+# Compared as text, so in lower case everywhere, as Claude Code and a start write it.
+RS_UUID='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 
 rs_mine() { [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
 
 # rs_records PROMPTS: the start folders of sessions that got a window, into RS_DIR, RS_ID, RS_PROFILE and RS_FILE (the
 # name of the file with the ID: `session`, or `session.resuming.<pid>` while a call of --resume holds it).
 rs_records() {
-  local d f l i p n
+  local d f l i p n try seen
   RS_DIR=() RS_ID=() RS_PROFILE=() RS_FILE=()
   [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 0
   for d in "$1"/*.??????; do
     [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && rs_mine "$d/prompt.md" || continue
     n=${d##*/}; n=${n%.??????}
     case "$n" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
-    for f in "$d"/session "$d"/session.resuming.*; do
+    # Again when there is no such file: it can be renamed between the look for the names and the look at the file. A
+    # start that opened no window has none.
+    for ((try = 0; try < 20; try++)); do seen=0; for f in "$d"/session "$d"/session.resuming.*; do
       rs_mine "$f" || continue
-      i="" p="-"
-      while IFS= read -r -n 200 l; do case "$l" in id=*) i=${l#id=} ;; profile=*) p=${l#profile=} ;; esac; done < "$f"
+      seen=1 i="" p="-"
+      { while IFS= read -r -n 200 l; do case "$l" in id=*) i=${l#id=} ;; profile=*) p=${l#profile=} ;; esac; done < "$f"; } 2>/dev/null || { seen=0; continue; }
       [[ $i =~ $RS_UUID ]] || continue
       case "$p" in *[!A-Za-z0-9_]*|_*) continue ;; esac
       RS_DIR+=("$d") RS_ID+=("$i") RS_PROFILE+=("$p") RS_FILE+=("${f##*/}")
       break
-    done
+    done; [ "$seen" = 0 ] && [ -e "$d/start" ] || break; done
   done
 }
 rs_window() { local n=${1##*/}; printf '%s' "${n%.??????}"; } # the window name in a start folder's name
@@ -40,8 +43,9 @@ rs_look() {
   out=$(sb_limit 20 "$1" agents --json 2>/dev/null </dev/null) && [ -n "$out" ] && RS_AGENTS=$(printf '%s' "$out" | jq -r -s '
       if length != 1 or (.[0] | type) != "array" then error("shape") else .[0][] end
       | if type != "object" then error("shape") else select(.pid != null) end
-      | if (.pid | type) == "number" and (.sessionId | type) == "string" then . else error("shape") end
-      | "\(.sessionId) \(.pid) \(.status // "unknown" | tostring | gsub("[^A-Za-z0-9_-]"; "") | if . == "" then "unknown" else . end) \(.name // "" | tostring | gsub("[[:cntrl:]]"; " "))"' 2>/dev/null) \
+      | if (.pid | type) == "number" and .pid > 0 and .pid == (.pid | floor) and .pid < 1e10 and (.sessionId | type) == "string"
+          and (.sessionId | test("^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\\z")) then . else error("shape") end
+      | "\(.sessionId | ascii_downcase) \(.pid) \(.status // "unknown" | tostring | gsub("[^A-Za-z0-9_-]"; "") | if . == "" then "unknown" else . end) \(.name // "" | tostring | gsub("[[:cntrl:]]"; " "))"' 2>/dev/null) \
     || { RS_ERROR="Claude Code doesn't say which sessions run (claude agents --json)"; return 1; }
   RS_PS=$(ps -U "$(id -u)" -ww -o pid=,ppid=,args= 2>/dev/null) && [ -n "$RS_PS" ] || { RS_ERROR="ps doesn't list the processes"; return 1; }
   # `pr-identity run` has the session's words too: as the helper beside it, or before it turns into the session.
@@ -53,7 +57,7 @@ rs_look() {
       if (id !~ /^[0-9A-Fa-f-]+ $/ || length(id) != 37) next
       e = index(t, " -- "); if (e) t = substr(t, 1, e)
       name = ""; if (j = index(t, " --name ")) { name = substr(t, j + 8); sub(/ .*/, "", name) }
-      print id $1 " " (index(t, " --settings ") ? "yes" : "no") " " name }')
+      print tolower(id) $1 " " (index(t, " --settings ") ? "yes" : "no") " " name }')
 }
 # rs_line LIST FIELD VALUE: the first line of LIST whose field 1 or 2 is VALUE.
 rs_line() { printf '%s\n' "$1" | awk -v f="$2" -v v="$3" '$f == v {print; exit}'; }

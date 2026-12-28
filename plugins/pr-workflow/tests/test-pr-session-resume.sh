@@ -16,8 +16,8 @@ cat > "$tmp/bin/tmux" <<'E'
 echo "[${TMUX:-}] $*" >> "$LOG"
 [ "$1" = -S ] && shift 2
 case "$1" in
-  display) case "$*" in *socket_path*) [ -z "${NO_SESSION:-}" ] || exit 1; echo '/sock/x,77,$3' ;; *pane_id*) echo "%7 4242" ;; *) echo sess ;; esac ;;
-  list-windows) case "$*" in *window_name*) printf '%s\n' ${FAKE_WINDOWS:-} ;; *) [ -n "${FAKE_GONE:-}" ] || echo '@9' ;; esac ;;
+  display) case "$*" in *socket_path*) [ -z "${NO_SESSION:-}" ] || { echo '/sock/x,77,'; exit; }; echo '/sock/x,77,$3' ;; *pane_id*) echo "%7 4242" ;; *) echo sess ;; esac ;;
+  list-windows) case "$*" in *window_name*) printf '%s\n' ${FAKE_WINDOWS:-} ;; *" -a "*) [ -z "${NO_LIST:-}" ] || exit 1; [ -n "${FAKE_GONE:-}" ] || echo '@9' ;; esac ;;
   list-panes) printf '%s\n' "${FAKE_PANES:-}" ;;
   new-window) [ -z "${NO_WINDOW:-}" ] || exit 1; while [ -n "${HOLD:-}" ] && [ -e "$HOLD" ]; do sleep 0.1; done; echo '@9' ;;
   capture-pane) printf '%s\n' "${FAKE_PANE:-}" ;;
@@ -101,6 +101,16 @@ au a-2 4
 is "by ID" 0 "$(P --resume "$S" >/dev/null; echo $?)"
 is "trust prompt" 5 "$(FAKE_PANE='Trust this folder?' P --resume a-2 >/dev/null; echo $?)"
 o=$(FAKE_GONE=1 P --resume a-2); is "closes at once" 6 $?; ok "closes at once: names the conversation" grep -q 'conversation gone' <<< "$o"
+is "tmux doesn't answer" 1 "$(NO_LIST=1 P --resume a-2 >/dev/null; echo $?)"
+# The session runs although its window can't be found: never exit 6. It appears once the window was asked for.
+cat > "$tmp/bin/late" <<'E'
+#!/bin/bash
+[ "$1" = agents ] || exit 0
+if grep -q new-window "$LOG"; then [ -z "${LATE_FAIL:-}" ] || exit 1; echo "[{\"sessionId\":\"$LATE\",\"pid\":5}]"; else echo '[]'; fi
+E
+chmod +x "$tmp/bin/late"
+: > "$LOG"; o=$(LATE=$S FAKE_GONE=1 PR_SESSION_CLAUDE="$tmp/bin/late" P --resume a-2); is "its window is gone, but it runs" 1 $?; ok "and says so" grep -q 'but its session runs' <<< "$o"
+: > "$LOG"; is "its window is gone, and nobody can tell" 1 "$(LATE_FAIL=1 FAKE_GONE=1 PR_SESSION_CLAUDE="$tmp/bin/late" P --resume a-2 >/dev/null; echo $?)"
 is "the file is back after each" "id=$S" "$(head -1 "$D/session")"
 
 # --- Refusals, in the order of the table.
@@ -122,6 +132,11 @@ ref "runs, without a folder" 4 "runs already" $U
 ref "an unknown name that a session has" 1 "has the name nobody" nobody
 echo '[{"sessionId":7,"pid":5}]' > "$AGENTS"; ref "a list of another shape" 1 "can't tell" a-old
 echo '[{"sessionId":"x","pid":null}]' > "$AGENTS"; ref "a session without a process is passed over" 3 "older version" a-old
+for x in "\"$S 1 busy\"" "\"$S\\n$U\"" "\"x\""; do echo "[{\"sessionId\":$x,\"pid\":5}]" > "$AGENTS"; ref "an ID of another shape" 1 "can't tell" a-old; done
+for x in 0 -4 1.5; do echo "[{\"sessionId\":\"$U\",\"pid\":$x}]" > "$AGENTS"; ref "a process number like $x" 1 "can't tell" a-old; done
+up() { printf '%s' "$1" | tr a-f A-F; }
+echo "[{\"sessionId\":\"$S\",\"pid\":5}]" > "$AGENTS"; ref "its ID in upper case" 4 "runs already" "$(up "$S")"
+echo "[{\"sessionId\":\"$(up "$S")\",\"pid\":5}]" > "$AGENTS"; ref "listed in upper case" 4 "runs already" "$S"
 echo '[]' > "$AGENTS"
 mv "$tmp/kept" "$D/start"; touch "$D/done"; live "$S" a-old --settings '{}'; LP=$PID; sleep 0.3
 ref "runs at a dialog, and its DONE passed" 4 "starting" a-old
@@ -142,6 +157,9 @@ grounds() { # OPTION…: the refusals that --check gives too
   rec stop=nonsense stop=spec; ref "a value that a start refuses $*" 1 "unknown --stop" a-3 "$@"; rec stop=spec stop=nonsense
   rec "checkout=/" "checkout="; ref "a too wide folder $*" 1 "too wide" a-3 "$@"; rec "checkout=" "checkout=/"
   rec "window=a-9" "window=a-3"; ref "a record of another window $*" 1 "names another window" a-3 "$@"; rec "window=a-3" "window=a-9"
+  rec "orchestrator=--x" "orchestrator=o"; ref "a value that starts with -- $*" 1 "starts with --" a-3 "$@"; rec "orchestrator=o" "orchestrator=--x"
+  rec "checkout=/no"$'\033'"x" "checkout="; ref "a control character $*" 1 "control character" a-3 "$@"; rec "checkout=" "checkout=/no"$'\033'"x"
+  chmod 720 "$A"; ref "others can write to its folder $*" 1 "others can write" a-3 "$@"; chmod 700 "$A"
   touch "$A/done"; ref "its DONE passed $*" 7 "DONE passed" a-3 "$@"
   rec stop=nonsense stop=spec; ref "DONE passed and a bad value: the earlier ground $*" 1 "unknown --stop" a-3 "$@"; rec stop=spec stop=nonsense; rm "$A/done"
   rec "checkout=$tmp/none" "checkout="; ref "its checkout is gone $*" 7 "checkout $tmp/none is gone" a-3 "$@"; rec "checkout=" "checkout=$tmp/none"
@@ -159,6 +177,9 @@ b=$(state); P --resume a-3 --check >/dev/null; is "--check changes nothing" "$b"
 au a-5 7; touch -t 203001010000 "$D/prompt.md"; is "a newer start for another item doesn't count" 0 "$(P --resume a-3 >/dev/null; echo $?)"
 start intake t-in2; touch -t 203001010000 "$D/prompt.md"; ref "a newer intake" 1 "newer start replaced t-in: t-in2" t-in
 rm "$D/session"; is "one that opened no window doesn't count" 0 "$(P --resume t-in >/dev/null; echo $?)"
+# An ID file in upper case isn't one of ours. A window name that starts with a dash is still compared.
+mkdir -m 700 "$st/prompts/zz.abcdef"; echo "role: author" > "$st/prompts/zz.abcdef/prompt.md"; echo "id=$(up "$U")" > "$st/prompts/zz.abcdef/session"; ref "an ID file in upper case" 3 "no session" zz; rm -r "$st/prompts/zz.abcdef"
+FAKE_WINDOWS="-e" ref "a name with a dash" 1 "already exists" -e
 # Folders and files that aren't the session's own are passed over.
 mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
 mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"
@@ -197,7 +218,18 @@ rm -rf "$tmp/xs"; : > "$LOG"; o=$(unset TMUX; P --resume a-3 --tmux-session run 
 ok "the server is asked for the session" grep -qF -- "-S /sock/x display -p -t =run:" "$LOG"
 ok "the window opens in it" grep -qF '[/sock/x,77,3] new-window -d -P -F #{window_id} -t =run: -n a-3' "$LOG"
 ok "the watch runs there" grep -q '^\[/sock/x,77,3\] .*run-shell' "$LOG"
-is "a session that isn't there" 1 "$(NO_SESSION=1 P --resume a-3 --tmux-session run >/dev/null; echo $?)"
+NO_SESSION=1 ref "a tmux session that isn't there" 1 "no tmux session run" a-3 --tmux-session run
+# The start folders behind a link, or behind a folder that can't be searched: never "no record" or "nothing runs".
+mv "$st/prompts" "$tmp/pr"; ln -s "$tmp/pr" "$st/prompts"
+for x in "--list" "--resume a-3" "--resume $U"; do o=$(P $x); is "linked start folders: $x" 1 $?; ok "linked start folders: $x: says why" grep -q "can't read the start folders" <<< "$o"; done
+rm "$st/prompts"; mv "$tmp/pr" "$st/prompts"
+if [ "$(id -u)" != 0 ]; then chmod 000 "$st"; for x in "--list" "--resume a-3"; do is "a state folder that can't be searched: $x" 1 "$(P $x >/dev/null; echo $?)"; done; chmod 700 "$st"; fi
+# The file is renamed just after the look for its name, twice: the session is still not "no record".
+(. "$here/lib/run-sessions.sh"; k=0
+  rs_mine() { case "$k $1" in "0 $A/session") k=1; mv "$1" "$1.resuming.999999" ;; "1 $A/session") k=2; mv "$1.resuming.999999" "$1" ;; "2 $A/session") k=3; mv "$1" "$1.resuming.999999" ;; esac; [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
+  rs_records "$st/prompts"; printf '%s\n' "${RS_ID[@]}" | grep -cx "$S3") > "$tmp/found"; is "a file that is being renamed is found" 1 "$(cat "$tmp/found")"
+mv "$A"/session.resuming.999999 "$A/session" 2>/dev/null
+if [ "$(id -u)" != 0 ]; then chmod 500 "$A"; o=$(P --resume a-3); is "its folder can't be written" 1 $?; ok "and says so" grep -q "can't rename" <<< "$o"; chmod 700 "$A"; fi
 
 # --- The list.
 rm -rf "$st"; is "nothing recorded" "" "$(P --list)"

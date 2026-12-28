@@ -466,7 +466,8 @@ while IFS= read -r t; do
   grep -qF -- "$t" "$here/skills/pr-orchestrator/SKILL.md" && ok || no "pr-orchestrator lacks: $t"
 done <<'RESUME'
 When it fails, tell the owner, and resume or replace nothing.
-`pr-session --resume intake --check` exits 0: a restart cut it off
+`pr-session --resume intake --check` (with a profile, `<p>-intake`) exits 0: a restart cut it off
+cold-start steps 2–6
 that comment is older than this tmux server** (`tmux display -p '#{start_time}'`)
 Run `pr-session --resume <window> --orchestrator <this session's name>` without asking, and tell the owner which ones
 **It refuses:** exit 3, 6 or 7: "Fallback continuation".
