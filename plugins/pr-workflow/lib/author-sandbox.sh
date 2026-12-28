@@ -90,6 +90,20 @@ sb_real() {
 # link in the place of a folder it may write to, and the next start would follow it. Root's (a Mac's /tmp) it can't make
 # lead where it wants.
 sb_swapped() { for SB_LINK in ${SB_LINKS[@]+"${SB_LINKS[@]}"}; do [ -n "$(find "$SB_LINK" -prune -user 0 -print 2>/dev/null)" ] || return 0; done; return 1; }
+# sb_read PATH: the text of a file that an author could have changed, into SB_TEXT, for use outside the sandbox: only a
+# regular file without a link on its way, or it could be any other file. PATH is a real path but for its end. The file is
+# opened once, and what was opened is compared with what is at PATH, so a swap in between shows. Returns 1 otherwise.
+sb_read() {
+  local id
+  sb_id() { stat -c %d:%i "$@" 2>/dev/null || stat -f %d:%i "$@" 2>/dev/null; } # GNU's, else BSD's
+  SB_TEXT=""
+  { [ -f "$1" ] && [ ! -L "$1" ]; } || return 1
+  exec 3< "$1" || return 1
+  id=$(stat -L -c %d:%i - <&3 2>/dev/null || stat -f %d:%i <&3 2>/dev/null)
+  if [ -n "$id" ] && sb_real "$1" && [ "$SB_REAL" = "$1" ] && [ "$(sb_id "$1")" = "$id" ]; then SB_TEXT=$(cat <&3; echo .) SB_TEXT=${SB_TEXT%.}; else id=""; fi
+  exec 3<&-
+  [ -n "$id" ]
+}
 # sb_dots PATH: true when a part of PATH is `..`.
 sb_dots() { case "/$1/" in */../*) return 0 ;; esac; return 1; }
 # sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern. Nor a hidden

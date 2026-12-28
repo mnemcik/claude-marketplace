@@ -489,6 +489,9 @@ sandbox_check() {
   for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do ! sb_in "$dir" "$p" || no "the start folder $dir lies in the sandbox file's write entry $p, where another author could put a link in its place"; done
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
+  # The workspace's text for its sessions is read out here, where a link in its place would show the session any file.
+  preamble=""; p="$dir/.claude/pr-workflow/preamble.md"
+  if [ -e "$p" ] || [ -L "$p" ]; then sb_read "$p" || no "$p must be a regular file with no link on its way, because the session gets to read it"; preamble=$SB_TEXT; fi
   # Which settings files count: the start folder's, those at the top of its repository, and for a linked worktree also
   # those of the main checkout, where Claude Code reads and saves the local ones.
   ! sb_loosens "$user_settings" "your user settings" || no "$SB_ERROR, which would loosen it"
@@ -600,7 +603,8 @@ fi
 run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
 prompt="$run_dir/prompt.md"
 {
-  if [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
+  if [ "$sandbox" = 1 ]; then [ -z "$preamble" ] || printf '%s\n' "$preamble"
+  elif [ -f "$dir/.claude/pr-workflow/preamble.md" ]; then cat "$dir/.claude/pr-workflow/preamble.md"; echo; fi
   echo "Load the \`pr-workflow:pr-$role\` skill and follow it."
   echo
   echo "role: $role"
@@ -644,9 +648,10 @@ elif [ -n "$profile" ]; then
 fi
 
 # The start folder is looked up by its name again when the session starts. In the sandbox it has to be the one that was
-# checked, or its commands could write wherever a link leads that came there since.
+# checked, or its commands could write wherever a link leads that came there since. `env pwd` asks the system where the
+# session really is; the shell's own only looks up the name that it remembers.
 here_ok=""
-[ "$sandbox" = 0 ] || printf -v here_ok '{ [ "$(pwd -P)" = %q ] || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; false; }; }' "$dir"
+[ "$sandbox" = 0 ] || printf -v here_ok '{ { [ "$(env pwd -P)" = %q ] && [ . -ef %q ]; } || { echo "pr-session: the start folder is no longer the one that was checked, so nothing was started" >&2; false; }; }' "$dir" "$dir"
 if [ "$manual" = 1 ]; then
   printf 'cd %q && %s%s%s -- "$(cat %q)"%s\n' "$dir" "${here_ok:+$here_ok && }" "$envp" "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt" "$endp"
   exit 2
@@ -708,7 +713,7 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   if ! tmux list-windows -t "$session" -F '#{window_id}' | grep -Fxq "$wid"; then
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
+    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")$([ "$sandbox" = 0 ] || printf 'is the start folder no longer the one that was checked, a link for example? ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`)" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then

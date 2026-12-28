@@ -142,12 +142,25 @@ part_paths() {
   mkdir "$tmp/one"; echo "{\"write\":[\"$tmp/one\"]}" > "$sbf"
   printf 'rmdir %q; ln -s %q %q\n' "$tmp/one" "$tmp/keys" "$tmp/one" > "$STUB/swap"
   s "${A[@]}"; is "a folder that is swapped during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\"]"
-  # The start folder has to be the checked one when the session starts too: the launcher in tmux has the same line.
+  # The start folder has to be the checked one when the session starts too: the launcher in tmux has the same line (below).
   reset; mkdir "$tmp/sd" "$tmp/sd2"; s "${A[@]}" --dir "$tmp/sd"; c=$(printf '%s\n' "$out" | tail -n 1)
   (eval "$c") >/dev/null 2>&1; is "the checked folder starts" "$(cat "$STUB/ran" 2>/dev/null)" ran; rm -f "$STUB/ran"
   rmdir "$tmp/sd"; ln -s "$tmp/sd2" "$tmp/sd"; x=$(eval "$c" 2>&1); has "a swapped one doesn't" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "it started all the same"
   rm "$tmp/sd"; reset
+  mkdir "$tmp/tb"; printf '#!/bin/bash\ncase "$1" in new-window) for l; do :; done; cp "${l#bash }" "$STUB/launcher"; echo @9 ;; list-windows|list-panes) exit 1 ;; display) echo sess ;; esac\n' > "$tmp/tb/tmux"; chmod +x "$tmp/tb/tmux"
+  mkdir "$tmp/sd"; out=$(PATH="$tmp/tb:$PATH" TMUX=x TMUX_PANE=%1 PR_SESSION_CLAUDE_PID=none "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/sd" --orchestrator orch "${A[@]}" 2>&1 </dev/null)
+  has "a window that closed at once" "$out" "start folder no longer the one that was checked"
+  rm -f "$STUB/ran"; (cd "$tmp/sd" && bash "$STUB/launcher") >/dev/null 2>&1; is "the launcher in the checked folder" "$(cat "$STUB/ran" 2>/dev/null)" ran
+  rm -f "$STUB/ran"; x=$(cd "$tmp/sd2" && bash "$STUB/launcher" 2>&1); is "the launcher in another" "$?" 1; has "it says why" "$x" "no longer the one that was checked"; [ ! -e "$STUB/ran" ] && ok || no "the launcher started in another folder"; reset
   mkdir "$tmp/wide"; mkdir "$tmp/wide/start"; echo "{\"write\":[\"$tmp/wide\"]}" > "$sbf"; s "${A[@]}" --dir "$tmp/wide/start"; is "a start folder in a write folder" "$rc" 1; has "it says why" "$out" "lies in the sandbox file's write entry"; reset
+  # The workspace's text: an author could commit a link in its place, and the next session would be shown any file.
+  first() { cat "$(printf '%s\n' "$out" | tail -n 1 | sed 's/.*"$(cat \(.*\))".*/\1/')"; }
+  mkdir "$tmp/ws/.claude/pr-workflow"; printf 'line one\n\nlast\n' > "$tmp/ws/.claude/pr-workflow/preamble.md"; s "${A[@]}"; is "the workspace's text" "$(first | sed -n '1,5p')" $'line one\n\nlast\n\nLoad the `pr-workflow:pr-author` skill and follow it.'
+  user "$(with 'del(.author_sandbox)')"; x=$(first); s "${A[@]}"; is "the same without the sandbox" "$(first)" "$x"; user "$S"
+  rm "$tmp/ws/.claude/pr-workflow/preamble.md"; ln -s "$tmp/keys/gate.pem" "$tmp/ws/.claude/pr-workflow/preamble.md"; rm "$STUB/check"; refuses "a link in its place" "preamble.md must be a regular file"
+  mkdir "$tmp/text"; echo k > "$tmp/text/preamble.md"; ln -s "$tmp/text" "$tmp/ws/.claude/pr-workflow"; refuses "a linked folder above it" "preamble.md must be a regular file"
+  mkdir -p "$tmp/ws/.claude/pr-workflow"; echo ok > "$tmp/ws/.claude/pr-workflow/preamble.md"
+  is "a file that is swapped while it is opened" "$(. "$here/lib/author-sandbox.sh"; f="$tmp/ws/.claude/pr-workflow/preamble.md"; sb_real() { SB_REAL=$1; mv "$f" "$f.old"; echo new > "$f"; }; sb_read "$f" || echo "refused$SB_TEXT")" refused; reset
   # A command in the sandbox can swap a folder it may write to for a link; the next start must not follow it.
   reset
   bad "{\"write\":[\"$tmp/one\"]}" "must not change"; rm "$tmp/one"
@@ -234,7 +247,7 @@ part_profile() {
 # the walk has to give a path that leads to the same place once they appear. (A link inside a missing folder can't be
 # known.) The paths come from a fixed seed.
 part_walk() {
-  local t=$tmp/walk d x=456 i k p want n=0 seg=(d n l m k u . .. '' d/ n)
+  local t=$tmp/walk d x=456 k p want n=0 seg=(d n l m k u . .. '' d/ n)
   . "$here/lib/author-sandbox.sh"
   mkdir -p "$t/all"
   tree() { # tree FOLDER DEPTH
@@ -243,7 +256,7 @@ part_walk() {
     [ "$2" = 0 ] || for s in d n; do mkdir "$1/$s"; tree "$1/$s" $(($2 - 1)); done
   }
   tree "$t/all" 4; cp -R "$t/all" "$t/some"; find "$t/some" -type d -name n -prune -exec rm -r {} +
-  for i in {1..150}; do
+  for _ in {1..150}; do
     p=d/d
     for k in 1 2 3 4; do x=$(((x * 1103515245 + 12345) % 2147483648)); p="$p/${seg[$((x / 65536 % ${#seg[@]}))]}"; done
     want=$(realpath "$t/all/$p" 2>/dev/null) || continue
