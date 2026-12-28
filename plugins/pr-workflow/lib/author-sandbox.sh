@@ -92,7 +92,9 @@ sb_real() {
 sb_swapped() { for SB_LINK in ${SB_LINKS[@]+"${SB_LINKS[@]}"}; do [ -n "$(find "$SB_LINK" -prune -user 0 -print 2>/dev/null)" ] || return 0; done; return 1; }
 # sb_read PATH: the text of a file that an author could have changed, into SB_TEXT, for use outside the sandbox: only a
 # regular file without a link on its way, or it could be any other file. PATH is a real path but for its end. The file is
-# opened once, and what was opened is compared with what is at PATH, so a swap in between shows. Returns 1 otherwise.
+# opened once, and what was opened is compared with what is at PATH, so a single swap in between shows. A folder above it
+# that is swapped back and forth in step with this can still pass another file of the same name. A hard link isn't
+# noticed. Returns 1 otherwise.
 sb_read() {
   local id
   sb_id() { stat -c %d:%i "$@" 2>/dev/null || stat -f %d:%i "$@" 2>/dev/null; } # GNU's, else BSD's
