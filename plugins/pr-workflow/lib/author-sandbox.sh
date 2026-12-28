@@ -6,9 +6,32 @@
 # The independent-review version whose container script takes options; an older one can't be called in the sandbox.
 SB_REVIEW_MIN=0.7.0
 
-# sb_in A B: true when the absolute path A is B, or lies in it. The slash is part of the quoted text, because bash 5
-# matches nothing with an empty quoted text in front of a pattern, as `/` without its slash would be.
-sb_in() { local b="${2%/}/"; case "${1%/}/" in "$b"*) return 0 ;; esac; return 1; }
+# sb_under A B: true when the absolute path A is B, or lies in it, by name. The slash is part of the quoted text, because
+# bash 5 matches nothing with an empty quoted text in front of a pattern, as `/` without its slash would be.
+sb_under() { local b="${2%/}/"; case "${1%/}/" in "$b"*) return 0 ;; esac; return 1; }
+# sb_split PATH: the nearest part that exists into SB_HAVE, and the missing rest into SB_REST.
+sb_split() { SB_HAVE=$1 SB_REST=""; while [ ! -e "$SB_HAVE" ]; do SB_REST="/${SB_HAVE##*/}$SB_REST"; SB_HAVE=${SB_HAVE%/*}; [ -n "$SB_HAVE" ] || SB_HAVE=/; done; }
+# sb_above A B: true when A, or a folder above it, is the same file as B on the disk. `-ef` compares device and inode
+# and starts no process.
+sb_above() { local p=$1; while :; do [ ! "$p" -ef "$2" ] || return 0; case "$p" in /|'') return 1 ;; esac; p=${p%/*}; p=${p:-/}; done; }
+# sb_in A B: true when A is B, or lies in it, whatever the two are called: a folder can have many names, so it is the
+# folder on the disk that counts, and the name only as one more reason. Both are absolute and without links (sb_real).
+# What holds a Mac's data volume holds everything. Of two paths that aren't there yet, in the same folder, the rest is
+# compared by name without letter case; with a letter outside ASCII the disk may see a name differently, so that counts
+# as the same.
+sb_in() {
+  local LC_ALL=C a ar b br rc=1
+  ! sb_under "$1" "$2" || return 0
+  sb_split "$1"; a=$SB_HAVE ar=$SB_REST; sb_split "$2"; b=$SB_HAVE br=$SB_REST
+  if [ -z "$br" ]; then
+    sb_above "$a" "$b" || { [ -e /System/Volumes/Data ] && sb_above /System/Volumes/Data "$b"; }; return
+  fi
+  { [ -n "$ar" ] && [ "$a" -ef "$b" ]; } || return 1
+  case "$ar$br" in *[![:ascii:]]*) return 0 ;; esac
+  # In a subshell, so that the option doesn't stay on.
+  ( shopt -s nocasematch; case "$ar/" in "$br/"*) exit 0 ;; esac; exit 1 ) && rc=0
+  return $rc
+}
 # sb_near A B: true when one of the two is the other, or lies in it.
 sb_near() { sb_in "$1" "$2" || sb_in "$2" "$1"; }
 # sb_link PATH: where a link leads, as an absolute path, into SB_LINK. The dot keeps a line break at the end of a name.
@@ -41,20 +64,21 @@ sb_real() {
   SB_REAL="${r%/}$rest"
   [ -n "$SB_REAL" ] || SB_REAL=/
 }
-# sb_trail PATH: into SB_TRAIL, everything that decides where PATH leads: its real path, and the place of each link on
-# the way, because whoever can swap the link can swap what it leads to.
+# sb_trail PATH: into SB_TRAIL the folder of each link on the way to where PATH leads, because whoever can swap the link
+# can swap what it leads to. The folder and not the link: a test of the link looks at what it leads to. SB_END is where
+# the way ends, empty when it has no end. It starts a process only per link, as there can be thousands of them.
 sb_trail() {
-  local todo=$1 cur="" c n=0
-  sb_real "$1"; SB_TRAIL=("$SB_REAL")
+  local todo=$1 cur="" c n=0 links=0
+  SB_TRAIL=() SB_END=""
   case "$todo" in /*) ;; *) todo="$PWD/$todo" ;; esac
-  while [ -n "$todo" ] && [ $n -lt 200 ]; do
+  while [ -n "$todo" ] && [ $n -lt 400 ] && [ $links -lt 40 ]; do
     n=$((n + 1)); todo=${todo#/}; c=${todo%%/*}
     case "$todo" in */*) todo="/${todo#*/}" ;; *) todo="" ;; esac
     case "$c" in ''|.) continue ;; ..) cur=${cur%/*}; continue ;; esac
-    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then
-      sb_real "${cur:-/}"; SB_TRAIL+=("${SB_REAL%/}/$c"); todo="$SB_LINK$todo"; cur=""
+    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then links=$((links + 1)); SB_TRAIL+=("${cur:-/}"); todo="$SB_LINK$todo"; cur=""
     else cur="$cur/$c"; fi
   done
+  [ -n "$todo" ] || SB_END=${cur:-/}
 }
 # sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern. Nor a hidden
 # folder at the top of the disk: on a Mac, /.nofollow, /.resolve and /.vol are second names for every folder.
@@ -88,9 +112,9 @@ sb_keys() {
 # sb_places [strict]: the protected places, into SB_PLACES: the Mac's keychain, the keys, your own sign-ins, and
 # SB_PROTECT. "strict", from outside: a place that holds the home folder is an error, because the session works in there,
 # and so is a protected folder that can't be searched for links; from inside, none can be. SB_HOPS gets
-# every link that is passed on the way out of a protected folder. Returns 1 with the reason in SB_ERROR.
+# the folder of every link that is passed on the way out of a protected folder. Returns 1 with the reason in SB_ERROR.
 sb_places() {
-  local p l i x home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  local p l i x h home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
   SB_PLACES=() SB_HOPS=()
   sb_keys || return 1
   [ "$(uname -s)" != Darwin ] || sb_add "$HOME/Library/Keychains"
@@ -111,8 +135,15 @@ sb_places() {
         0) break ;; # find's exit code, the last entry
         *) [ "${1:-}" = strict ] || break; SB_ERROR="can't search the protected folder $p for links"; return 1 ;;
       esac
-      sb_trail "$l"; SB_HOPS+=("${SB_TRAIL[@]}"); sb_real "$l"
-      for x in "${SB_PLACES[@]}"; do ! sb_in "$SB_REAL" "$x" || continue 2; done
+      sb_trail "$l"
+      for h in "${SB_TRAIL[@]}"; do
+        sb_under "$h" "$p" && continue
+        for x in ${SB_HOPS[@]+"${SB_HOPS[@]}"}; do [ "$x" != "$h" ] || continue 2; done
+        SB_HOPS+=("$h")
+      done
+      [ -z "$SB_END" ] || for x in "${SB_PLACES[@]}"; do ! sb_under "$SB_END" "$x" || continue 2; done
+      sb_real "$l"
+      for x in "${SB_PLACES[@]}"; do ! sb_under "$SB_REAL" "$x" || continue 2; done
       [ ${#SB_PLACES[@]} -lt 300 ] || { SB_ERROR="more than 300 protected places: too many links lead out of the protected folders, the last one is $l"; return 1; }
       SB_PLACES+=("$SB_REAL")
     done < <(find "$p/" -type l -print0 2>/dev/null; printf '%s\0' $?)

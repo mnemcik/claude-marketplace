@@ -251,7 +251,7 @@ The setting is the absolute path of your **sandbox file**, for example `~/.confi
 | `local_ports` | `true` lets tests start a local web server |
 | `protect` | more places that nobody in the session may read |
 
-Any other key refuses the start. The file must be yours, no link, and writable by nobody else, like a profile. A `write` folder and the session's own folders must not hold, or lie in, a protected place, the profiles, the sandbox file, Claude Code's config, the plugin's state folder, or the folder of this plugin or of `independent-review`.
+Any other key refuses the start. The file must be yours, no link, and writable by nobody else, like a profile. A `write` folder and the session's own folders must not hold, or lie in, a protected place, the profiles, the sandbox file, Claude Code's config, the plugin's state folder, or the folder of this plugin or of `independent-review`. They are compared as what they are on the disk, not only by name, so a second name of a protected folder is refused too. So is a folder that holds a link through which one of these is reached, and a folder that isn't there yet when its name can't be told apart from a protected one's.
 
 **Always protected:** the Mac's keychain folder, every key file that this plugin's settings and profiles name, your `gh` folder, `~/.ssh`, `~/.netrc`, `~/.git-credentials` and git's `credentials` file in the config folder. Each counts as written and by its real path. What a link in a protected folder leads to is protected too, so don't protect a folder that links to something the session needs, such as a virtual environment with its link to Python.
 
@@ -286,6 +286,7 @@ It holds against mistakes and misled sessions. It isn't a wall.
 5. **A full start** gives an author the browser, in which you may be signed in to GitHub.
 6. **Data can still leave** through the allowed hosts, and through the service that `enableWeakerNetworkIsolation` opens (`gh` needs it on a Mac to check certificates).
 7. **The keychain rule** rests on how macOS works today. `whoami` tries it at every start, so a change shows at once.
+8. **The launcher looks once, at the start.** It doesn't search a folder to write in for hard links to a protected file, and what changes later is up to the sandbox. On Linux, a protected folder that is mounted a second time elsewhere can probably still be read there (not tried); on a Mac the sandbox refused a key under each second name that was tried.
 
 ### pr-fork-runs
 

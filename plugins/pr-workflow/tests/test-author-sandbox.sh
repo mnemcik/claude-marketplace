@@ -129,6 +129,15 @@ part_paths() {
   ln -s "$tmp/xdg/pr-workflow" "$tmp/hop/l"; user "$(with ".author_sandbox = \"$tmp/hop/l/sandbox.json\"")"; hop "the sandbox file"
   ln -s "$rv" "$tmp/hop/l"; plugins ".[1].installPath = \"$tmp/hop/l\""; hop "the review plugin"
   mkdir "$HOME/.ssh"; echo c > "$tmp/config"; ln -s "$tmp/config" "$tmp/hop/l"; ln -s "$tmp/hop/l" "$HOME/.ssh/config"; hop "what a link in a protected folder goes through"
+  # The same file under two names that are both real paths: only what is on the disk shows it.
+  ln "$tmp/keys/gate.pem" "$tmp/other-name"; bad "{\"write\":[\"$tmp/other-name\"]}" "must not change"; rm "$tmp/other-name"
+  # A link on the way counts by the folder it lies in: a folder beside the link's own, or the one it leads to, may be used.
+  mkdir -p "$tmp/far/k" "$tmp/far/w"; ln -s "$tmp/far" "$tmp/near"; mv "$tmp/keys/gate.pem" "$tmp/far/k/"; user "$(with ".gate_app_key_file = \"$tmp/near/k/gate.pem\"")"
+  echo "{\"write\":[\"$tmp/far/w\"]}" > "$sbf"; s "${A[@]}"; is "a folder beside a key that is named through a link: $out" "$rc" 2
+  echo "{\"write\":[\"$tmp/far\"]}" > "$sbf"; s "${A[@]}"; is "the folder above that key" "$rc" 1; reset
+  # Neither is there yet: the missing rest is compared without letter case, and what can't be told apart is refused.
+  bad '{"write":["~/.NETRC"]}' "must not change"; bad '{"write":["~/.netrc/x"]}' "must not change"; bad '{"write":["~/zväzok"]}' "must not change"
+  echo '{"write":["~/.netrc2"]}' > "$sbf"; s "${A[@]}"; is "another missing name in the same folder: $out" "$rc" 2; reset
   # The path that was checked is the one that is used, also when a link changes during GitHub's check.
   mkdir "$tmp/one"; ln -s "$tmp/one" "$tmp/lw"; ln -s "$tmp/ws" "$tmp/ld"; echo "{\"write\":[\"$tmp/lw\"]}" > "$sbf"
   printf 'rm %q %q; ln -s %q %q; ln -s %q %q\n' "$tmp/lw" "$tmp/ld" "$tmp/keys" "$tmp/lw" "$tmp/keys" "$tmp/ld" > "$STUB/swap"
@@ -138,7 +147,8 @@ part_paths() {
   ln -s "$tmp/nosuch/../later2" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "a link through a missing folder and back" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later2\") != null")" true; reset
   mkdir "$HOME/.ssh"; echo k > "$tmp/nl"; ln -s "$tmp/nl" "$HOME/.ssh/a"$'\n'"b"; s "${A[@]}"; is "a line break in a link's name" "$rc" 2; c=$(conf); is "what it leads to is closed" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/nl\") != null")" true; reset
   if [ -d /System/Volumes/Data/private ]; then bad "{\"write\":[\"/System/Volumes/Data$tmp/keys\"]}" "must not change"; for p in /System/Volumes/Data /System/Volumes /System; do bad "{\"write\":[\"$p\"]}" "too wide"; done
-    bad "{\"write\":[\"/.nofollow$tmp/keys\"]}" "pattern"; fi
+    bad "{\"write\":[\"/.nofollow$tmp/keys\"]}" "pattern"
+    is "a second name that no rule here knows" "$(. "$here/lib/author-sandbox.sh"; sb_in "/.nofollow$tmp/keys/x" "$tmp/keys" && echo same)" same; fi
   # Links that go round, and many of them.
   mkdir "$HOME/.ssh"; ln -s . "$HOME/.ssh/a"; ln -s .. "$HOME/.ssh/b"; s "${A[@]}"; is "a link to the folder above" "$rc" 1; has "it is too wide" "$out" "is too wide"; rm "$HOME/.ssh/b"
   ln -s . "$HOME/.ssh/b"; mkdir "$HOME/.ssh/k"; for x in 1 2 3; do ln -s ../k "$HOME/.ssh/k/$x"; done; s "${A[@]}"; is "links that go round: $out" "$rc" 2
