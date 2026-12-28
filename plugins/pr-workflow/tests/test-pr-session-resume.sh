@@ -234,8 +234,14 @@ for x in "--role author --window r-1 --dir ws --orchestrator o --item ${I}51 --s
   L=$(sed -n 's/.* bash \(.*launcher\.sh\)$/\1/p' "$LOG"); (cd / && bash "$L" </dev/null >/dev/null 2>&1); ok "a relative state folder: ${x%% *}: it starts from /, with its message" grep -q 'pr-session opened it again\|item: ' "$ARGS"
 done
 # A start folder whose name looks like an option of cd.
-mkdir "$tmp/-P"; : > "$LOG"; o=$(cd "$tmp" && P --role author --window o-1 --dir -P --orchestrator o --item "${I}52" --stop spec); is "a start folder named -P ($o)" 0 $?
-is "it is the one that is used" "dir=$tmp/-P" "$(grep '^dir=' "$st"/prompts/o-1.*/start)"
+mkdir -p "$tmp/-P/.claude/pr-workflow"; echo "The preamble of -P." > "$tmp/-P/.claude/pr-workflow/preamble.md"; : > "$LOG"; o=$(cd "$tmp" && P --role author --window o-1 --dir -P --orchestrator o --item "${I}52" --stop spec); is "a start folder named -P ($o)" 0 $?
+is "it is the one that is used" "dir=$tmp/-P" "$(grep '^dir=' "$st"/prompts/o-1.*/start)"; ok "with its preamble" grep -q "The preamble of -P" "$st"/prompts/o-1.*/prompt.md
+o=$(unset TMUX; cd "$tmp" && P --role author --window o-2 --dir -P --orchestrator o --item "${I}52" --stop spec); ok "in the printed command too" grep -qF 'cd ./-P &&' <<< "$o"
+# One that the shell's own pwd spells in another way than the system's.
+rm -f "$ARGS"; o=$(P --role author --window o-3 --dir "/$tmp/ws" --orchestrator o --item "${I}53" --stop spec); is "a start folder with two slashes" 0 $?
+bash "$st"/prompts/o-3.*/launcher.sh </dev/null >/dev/null 2>&1; ok "its launcher starts the session" [ -f "$ARGS" ]
+# No message holds a control character, whatever it names: C0, C1, and the line separators.
+o=$(P --role author --window o-4 --dir "/no"$'\033\n\xc2\x85\xe2\x80\xa8'"x" --orchestrator o --item "${I}54" --stop spec); is "a message without control characters" "pr-session: --dir /no????x is not a directory" "$o"
 # A start folder that is a link: it has to lead where it led at the start.
 mkdir "$tmp/r1" "$tmp/r2"; ln -s "$tmp/r1" "$tmp/rl"; o=$(P --role author --window a-l --dir "$tmp/rl" --orchestrator o --item "${I}41" --stop spec)
 is "a start folder that is a link" 0 "$(P --resume a-l >/dev/null; echo $?)"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; for x in "" --check; do ref "it leads elsewhere now $x" 1 "leads to another folder now" a-l $x; done

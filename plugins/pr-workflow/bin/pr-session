@@ -106,7 +106,14 @@ profile="" plugin_id=""
 adddirs=()
 mode=start check=0 target="" tsession="" tsocket="" other="" # --list, --resume
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
-die() { echo "pr-session: $*" >&2; exit 1; }
+# Every message goes through msg: it can name a file or folder that a session made, so no control character is printed
+# (the ones that has_ctl knows).
+msg() {
+  local m="pr-session: $*"
+  m=${m//[[:cntrl:]]/?}; m=${m//$'\xc2'[$'\x80'-$'\x9f']/?}; m=${m//$'\xe2\x80'[$'\xa8\xa9']/?}
+  printf '%s\n' "$m" >&2
+}
+die() { msg "$*"; exit 1; }
 # Started through a link, the plugin's other files are next to the file it leads to.
 self=$0; case "$self" in */*) ;; *) self=./$self ;; esac
 while [ -L "$self" ]; do
@@ -182,7 +189,7 @@ hidden() {
     { [ "$d" = / ] || [ "$d" = . ]; } && return 1
   done
 }
-quit() { local c=$1; shift; echo "pr-session: $*" >&2; exit "$c"; }
+quit() { local c=$1; shift; msg "$*"; exit "$c"; }
 if [ "$mode" != start ]; then
   case "$other" in ''|resume\ *) [ -z "$other" ] || [ "$mode" = resume ] || die "--list doesn't take ${other#resume }" ;; *) die "--$mode doesn't take $other" ;; esac
 fi
@@ -228,7 +235,7 @@ list() {
   printf '%s' "$out"
   if [ "$away" -gt 0 ]; then
     aways=${aways#$'\n'}; aways=${aways%$'\n'}
-    echo "pr-session: not looked at: $away session(s) started with another Claude Code config folder (CLAUDE_CONFIG_DIR: ${aways//$'\n'/, })" >&2
+    msg "not looked at: $away session(s) started with another Claude Code config folder (CLAUDE_CONFIG_DIR: ${aways//$'\n'/, })"
   fi
 }
 rec() { sed -n "s/^$2=//p" "$1/start" 2>/dev/null | head -1; } # FOLDER KEY: a recorded value
@@ -239,7 +246,7 @@ if [ "$mode" = list ]; then list; exit 0; fi
 run_dir="" held="" watch="" keep=0 pc="$(cd -P "$here" && pwd)/pr-pane-close"
 at_exit() {
   [ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1
-  [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || echo "pr-session: can't put $run_dir/session back; rename $held" >&2
+  [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || msg "can't put $run_dir/session back; rename $held"
 }
 trap at_exit EXIT
 over="" gone=0 sid="" # over: why it can't be resumed any more; gone: its start folder isn't there, looked up once
@@ -282,7 +289,7 @@ load_record() {
       # One caller only: the rename works once. A file that a killed call left behind is taken over the same way.
       mine="$run_dir/session.resuming.$$"
       if [ "$run_dir/$f" != "$mine" ] && ! mv "$run_dir/$f" "$mine" 2>/dev/null; then
-        [ ! -e "$run_dir/$f" ] || die "can't rename $run_dir/$f"
+        [ ! -e "$run_dir/$f" ] || die "can't rename the file with its ID in $run_dir"
         quit 4 "$name ($sid) is being resumed by another call"
       fi
       held=$mine
@@ -357,6 +364,7 @@ if [ "$mode" = resume ]; then load_record; fi
 
 case "$role" in author|intake|orchestrator) ;; *) die "--role must be author, intake or orchestrator" ;; esac
 [ -n "$window" ] && [ -n "$dir" ] && [ -n "$orch" ] || die "--window, --dir and --orchestrator are required"
+case "$dir" in -*) dir="./$dir" ;; esac # never an option of a command that gets it
 [ "$gone" = 1 ] || [ -d "$dir" ] || die "--dir $dir is not a directory"
 name_ok "$window" || die "--window must match [A-Za-z0-9._-]+"
 name_ok "$orch" || die "--orchestrator must match [A-Za-z0-9._-]+"
@@ -761,10 +769,10 @@ fi
 
 # The start folder as an absolute path, and the values that the launcher and the record get beside the checked ones.
 if [ "$manual" = 0 ] && [ "$gone" = 0 ]; then
-  f=$dir; case "$f" in /*) ;; *) f="./$f" ;; esac # never an option of cd
-  dir_a=$(unset CDPATH; cd "$f" && pwd && echo .) || die "can't open --dir $dir"
+  dir_a=$(unset CDPATH; cd "$dir" && pwd && echo .) || die "can't open --dir $dir"
   dir_a=${dir_a%.}; dir_a=${dir_a%$'\n'}
-  dir_p=$(unset CDPATH; cd "$f" && pwd -P && echo .) || die "can't open --dir $dir"
+  # As the launcher asks: the shell's own pwd can spell the same folder in another way (//tmp, another letter case).
+  dir_p=$(unset CDPATH; cd "$dir" && env pwd -P && echo .) || die "can't open --dir $dir"
   dir_p=${dir_p%.}; dir_p=${dir_p%$'\n'}
   for v in "$dir_a" "$dir_p" "$PWD" "${HOME:-}" "${CLAUDE_CONFIG_DIR:-}" "${XDG_CONFIG_HOME:-}"; do
     has_ctl "$v" && die "the start folder, HOME, CLAUDE_CONFIG_DIR or XDG_CONFIG_HOME holds a control character"
@@ -804,7 +812,7 @@ if [ "$mode" = start ] && [ "$manual" = 0 ] && [ "$role" = orchestrator ] && [ "
     watch=$(bash "$pc" create --pane "$TMUX_PANE" --pid "$cpid" --name "$orch" --role orchestrator \
       --profile "$profile" --successor "$window") || watch=""
   fi
-  [ -n "$watch" ] || echo "pr-session: no pane watch for $orch (no tmux pane or Claude Code process found above this command); the owner closes its window" >&2
+  [ -n "$watch" ] || msg "no pane watch for $orch (no tmux pane or Claude Code process found above this command); the owner closes its window"
 fi
 
 # The settings.
@@ -853,6 +861,10 @@ fi
 # session reads (never through shell quoting).
 if [ "$mode" = start ]; then
   run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
+fi
+# Absolute, because the window opens in / and the session in its own folder: --state-dir may be relative.
+if [ "$manual" = 0 ]; then f=$(unset CDPATH; cd -- "$run_dir" && pwd) || die "can't open $run_dir"; run_dir=$f; fi
+if [ "$mode" = start ]; then
   prompt="$run_dir/prompt.md"
 else
   # The start's own folder: the gate looks for one folder with this ID, and prompt.md stays what the start was. Files are
@@ -942,9 +954,7 @@ if [ "$mode" = start ]; then
   } > "$run_dir/start" || die "can't write $run_dir/start"
 fi
 
-# Absolute, because the window opens in / and the session in its own folder: --state-dir may be relative.
-f=$(unset CDPATH; cd -- "$run_dir" && pwd) || die "can't open $run_dir"
-launcher="$f/launcher.sh" prompt="$f/${prompt##*/}"
+launcher="$run_dir/launcher.sh"
 {
   echo '#!/bin/bash'
   # Per process only, never tmux set-environment: the owner's own panes stay unprofiled.
@@ -977,7 +987,7 @@ if [ "$role" = author ]; then
   pinfo=$(tmux display -p -t "$wid" '#{pane_id} #{pane_pid}' 2>/dev/null) || pinfo=""
   watch=$(bash "$pc" create --pane "${pinfo%% *}" --pid "${pinfo#* }" --name "$window" --role author \
     --profile "$profile" 2>/dev/null) || watch=""
-  [ -n "$watch" ] || echo "pr-session: no pane watch for $window (its pane couldn't be read); the owner closes its window" >&2
+  [ -n "$watch" ] || msg "no pane watch for $window (its pane couldn't be read); the owner closes its window"
 fi
 # A started session keeps its watch: superseding older ones, then the watcher.
 start_watch() {
@@ -985,7 +995,7 @@ start_watch() {
   bash "$pc" prune >/dev/null 2>&1
   [ -n "$watch" ] || return 0
   bash "$pc" supersede "$watch" >/dev/null 2>&1
-  bash "$pc" start "$watch" >/dev/null 2>&1 || echo "pr-session: the pane watcher for watch $watch didn't start; the owner closes that window" >&2
+  bash "$pc" start "$watch" >/dev/null 2>&1 || msg "the pane watcher for watch $watch didn't start; the owner closes that window"
 }
 
 # started: the start is done. The ID is written last, so a gate that finds it knows that the watcher's start was tried.
@@ -996,7 +1006,7 @@ started() {
   t=$(mktemp "$run_dir/.tmp.XXXXXX" 2>/dev/null) \
     && { printf 'id=%s\nprofile=%s\n' "$sid" "$profile" > "$t" && mv -f "$t" "$run_dir/session"; } 2>/dev/null && { rm -f "$run_dir/opened"; return 0; }
   [ -z "$t" ] || rm -f "$t"
-  echo "pr-session: can't record the session ID of $window; if its pane watch is lost, the owner closes its window" >&2
+  msg "can't record the session ID of $window; if its pane watch is lost, the owner closes its window"
 }
 
 # Watch the new window: a trust prompt (the start folder's, or an added folder's)
@@ -1013,7 +1023,7 @@ while :; do
       rs_look "${PR_SESSION_CLAUDE:-claude}" || die "window $window is gone, and nobody can tell whether its session runs: $RS_ERROR"
       rs_runs "$sid" && die "window $window is gone, but its session runs (process $RS_PID)"
     elif [ "$asked" = 1 ]; then rm -f "$run_dir/opened"; fi # else it may be there: tmux didn't answer
-    echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))" >&2; exit 6
+    msg "window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))"; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then
