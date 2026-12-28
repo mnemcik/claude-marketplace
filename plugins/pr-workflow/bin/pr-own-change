@@ -1,0 +1,38 @@
+#!/bin/bash
+# pr-own-change — what did a pull request itself change between two of its heads? What came from the default branch is left
+# out. Part of the pr-workflow plugin (skill pr-workflow:pr-intake, "Review rounds"; README).
+#
+# Usage:
+#   pr-own-change CLONE DEFAULT_BRANCH_REF OLD_SHA NEW_SHA      # full SHAs, already fetched, the default branch too
+#
+# The first line is the verdict, always one of these; every other line starts with "file: ", so that no file name can read
+# as a verdict:
+#   same             the same head, or a plain update from the default branch: the content is what a clean merge of it into
+#                    the old head gives, and the pull request's own diff is unchanged (git patch-id --verbatim)
+#   update only      the content is what that clean merge gives, but the diff reads differently, because the default branch
+#                    changed lines next to the pull request's
+#   changed          one "file: <path>" line follows for each file the pull request changed since (both paths of a rename)
+#   can't compare    a commit is missing, that merge has a conflict, a read failed, or git is older than 2.39
+# Exit: 0 for the first three, 2 for "can't compare", 1 for wrong arguments. It writes nothing but objects in the clone.
+[ $# = 4 ] || { echo "usage: pr-own-change CLONE DEFAULT_BRANCH_REF OLD_SHA NEW_SHA" >&2; exit 1; }
+clone=$1 main=$2 old=$3 new=$4
+for s in "$old" "$new"; do
+  [[ "$s" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { echo "pr-own-change: not a full SHA: $s" >&2; exit 1; }
+done
+g() { git -C "$clone" "$@"; }
+cant() { echo "can't compare"; exit 2; }
+t=$(mktemp -d) || cant
+trap 'rm -rf "$t"' EXIT
+g cat-file -e "$old^{commit}" && g cat-file -e "$new^{commit}" || cant
+[ "$old" != "$new" ] || { echo same; exit 0; }
+tip=$(g rev-parse --verify --end-of-options "$main^{commit}") && nb=$(g merge-base "$tip" "$new") && ob=$(g merge-base "$tip" "$old") || cant
+merged=$(g merge-tree --write-tree "$old" "$nb") && tree=$(g rev-parse --verify "$new^{tree}") && [ -n "$merged" ] || cant
+diff_=(-c core.quotePath=false diff --no-ext-diff --no-textconv --ignore-submodules=none)
+if [ "$merged" != "$tree" ]; then
+  g "${diff_[@]}" --no-renames --name-only "$merged" "$tree" > "$t/files" && [ -s "$t/files" ] || cant
+  echo changed; sed 's/^/file: /' "$t/files"; exit 0
+fi
+# The id of the pull request's own diff at a head. An empty diff has no id, which reads as "none" on both sides.
+id_of() { g "${diff_[@]}" --binary --full-index "$1" "$2" > "$t/d" && git patch-id --verbatim < "$t/d" > "$t/id" && { [ -s "$t/id" ] || [ ! -s "$t/d" ]; } && awk 'BEGIN{i="none"} NR==1{i=$1} END{print i}' "$t/id"; }
+a=$(id_of "$ob" "$old") && b=$(id_of "$nb" "$new") || cant
+[ "$a" = "$b" ] && echo same || echo "update only"

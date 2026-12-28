@@ -34,7 +34,7 @@ Each review round of a pull request runs in a helper of its own, the subagent `p
 - **When a worker fails,** or gives no result within an hour, the intake runs that round itself, as before 0.31.0.
 - **It needs nested helpers:** the worker starts the reviewers. With `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` at 1 it can't, and every round runs in the intake.
 - **That the worker changes nothing on GitHub is a rule, not a lock:** it has a shell and the intake's sign-in. The command with which the intake posts a review always posts a comment on the reviewed commit, so a worker's file can't approve anything.
-- **It needs `git` 2.39 or newer** to see that a pull request only took an update from the default branch. With an older one, each such update costs a full review round.
+- **It needs `git` 2.39 or newer** (`pr-own-change`, below) to see that a pull request only took an update from the default branch. With an older one, each such update costs a full review round.
 - Two reviews at once need more disk space for their checkouts and containers.
 
 ## Standing decisions
@@ -306,6 +306,14 @@ It holds against mistakes and misled sessions. It isn't a wall.
 12. **`independent-review` is known by its name.** A plugin of that name from another marketplace gets the same exclusion when it is the only one installed.
 13. **The look at `PATH` has rare holes.** A `write` entry that names exactly the file a linked tool leads to, not its folder, is accepted, so name only folders there. Linked tools are also missed when listing a folder on `PATH` fails for another reason than its permissions, when a link in it can't be read while another one's target holds a line break, or when a folder on the way has a `:` in its name.
 
+### pr-own-change
+
+```sh
+pr-own-change CLONE DEFAULT_BRANCH_REF OLD_SHA NEW_SHA    # what did the pull request itself change between these heads?
+```
+
+Leaves out what came from the default branch. The first line is the verdict: `same`, `update only` (the content is the same as after a plain update, but the default branch changed lines next to the pull request's), `changed`, followed by one `file: <path>` line for each file, or `can't compare` (exit 2). The intake uses it to tell whether a review round is due after a clean one, and whether the security check has to run again. It needs `git` 2.39 or newer, and both heads and the default branch have to be fetched.
+
 ### pr-fork-runs
 
 ```sh
@@ -413,6 +421,7 @@ bash plugins/pr-workflow/tests/test-pr-head-ready.sh
 bash plugins/pr-workflow/tests/test-pr-gate.sh
 bash plugins/pr-workflow/tests/test-pr-identity.sh
 bash plugins/pr-workflow/tests/test-author-sandbox.sh
+bash plugins/pr-workflow/tests/test-pr-own-change.sh
 bash plugins/pr-workflow/tests/test-pr-fork-runs.sh
 bash plugins/pr-workflow/tests/test-pr-fork-runs-here.sh
 bash plugins/pr-workflow/tests/test-pr-pane-close.sh
