@@ -251,9 +251,9 @@ at_exit() {
 trap at_exit EXIT
 # After exit 3 and 7 another session may take over, so neither is given while any start or resume of that name is under way,
 # however old its folder says it is: a session can make one that looks newer.
-under_way() { # NAME later|any
-  [ -n "$1" ] && rs_opening "$state_dir/prompts" "$1" "$run_dir" "$2" || return 0
-  die "a start of $1 is under way (or another call resumes it), or was ended right after its window opened: $RS_AT"
+under_way() { # NAME later|any: by the name and by the ID, as far as they are known
+  rs_pending "$state_dir/prompts" "$1" "$sid" "$run_dir" "$2" || return 0
+  die "a start of ${1:-$sid} is under way (or another call resumes it), or was ended right after its window opened: $RS_AT"
 }
 over="" gone=0 sid="" # over: why it can't be resumed any more; gone: its start folder isn't there, looked up once
 record=""
@@ -314,7 +314,6 @@ load_record() {
   [ -z "$at" ] || [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
   # Its sign-in isn't found as a running session, so a start of that name that isn't done yet is never "no record".
   under_way "$name" later
-  if [ -z "$at" ] && [ -z "$name" ] && rs_opened "$state_dir/prompts" "$sid"; then die "the start of $sid is under way, or was ended right after its window opened: $RS_AT"; fi
   [ -n "$at" ] || quit 3 "no session $target that pr-session started"
   rs_mine "$run_dir/start" || under_way "$name" any
   rs_mine "$run_dir/start" || quit 3 "$name was started by an older version, which didn't record what a resume needs"

@@ -127,34 +127,27 @@ rs_later() { # NEW OLD ROLE ITEM
   RS_BY=$(rs_window "$1")
 }
 rs_resumed() { local f; for f in "$1"/session.resuming.*; do ! rs_mine "$f" || ! rs_held "${f##*/}" || return 0; done; return 1; }
-# rs_opening PROMPTS NAME FOLDER later|any: true when another start of that name than the one in FOLDER has opened its window
-# and has no ID yet, or is being resumed by another call (later: only one that is newer than FOLDER, if that isn't empty),
-# or got its ID since rs_records read RS_DIR; RS_AT is its folder. `opened` first, then the IDs, as in rs_newer.
-rs_opening() {
-  local d i known=$'\n'
+# rs_pending PROMPTS NAME ID FOLDER later|any: the one place that says what a start is between the opening of its window and
+# the recording of its ID: under way, or ended right then. True when another start than the one in FOLDER, with that window
+# name or that ID (either can be empty), is in that state or is being resumed by another call (later: only one that is newer
+# than FOLDER, if that isn't empty), or got its ID since rs_records read RS_DIR. RS_AT is its folder. `opened` holds the ID
+# that the start will record. It is looked for first, then the IDs, as in rs_newer.
+rs_pending() {
+  local d i l known=$'\n'
   for d in ${RS_DIR[@]+"${RS_DIR[@]}"}; do known="$known$d"$'\n'; done
   local RS_DIR RS_ID RS_PROFILE RS_FILE
-  for d in "$1/$2".??????; do
-    [ "$d" != "$3" ] && rs_folder "$d" && { rs_mine "$d/opened" || rs_resumed "$d"; } || continue
-    if [ "$4" = any ] || [ -z "$3" ] || [ "$d/prompt.md" -nt "$3/prompt.md" ]; then RS_AT=$d; return 0; fi
+  for d in "$1"/*.?????? "$1"/.*.??????; do
+    [ "$d" != "$4" ] && rs_folder "$d" || continue
+    if rs_mine "$d/opened"; then l=""; { IFS= read -r -n 200 l < "$d/opened"; } 2>/dev/null
+    elif rs_resumed "$d"; then l=""
+    else continue; fi
+    { [ -n "$2" ] && [ "$(rs_window "$d")" = "$2" ]; } || { [ -n "$3" ] && [ "$l" = "id=$3" ]; } || continue
+    if [ "$5" = any ] || [ -z "$4" ] || [ "$d/prompt.md" -nt "$4/prompt.md" ]; then RS_AT=$d; return 0; fi
   done
   rs_records "$1"
   for ((i = 0; i < ${#RS_DIR[@]}; i++)); do
-    [ "$(rs_window "${RS_DIR[$i]}")" = "$2" ] || continue
+    { [ -n "$2" ] && [ "$(rs_window "${RS_DIR[$i]}")" = "$2" ]; } || { [ -n "$3" ] && [ "${RS_ID[$i]}" = "$3" ]; } || continue
     case "$known" in *$'\n'"${RS_DIR[$i]}"$'\n'*) ;; *) RS_AT=${RS_DIR[$i]}; return 0 ;; esac
   done
-  return 1
-}
-# rs_opened PROMPTS ID: the same for an ID that no record had: true when a start with it has opened its window (its `opened`
-# says which ID it will record), or has recorded it since. RS_AT is its folder.
-rs_opened() {
-  local d i l RS_DIR RS_ID RS_PROFILE RS_FILE
-  for d in "$1"/*.?????? "$1"/.*.??????; do
-    rs_folder "$d" && rs_mine "$d/opened" || continue
-    l=""; { IFS= read -r -n 200 l < "$d/opened"; } 2>/dev/null
-    [ "$l" != "id=$2" ] || { RS_AT=$d; return 0; }
-  done
-  rs_records "$1"
-  for ((i = 0; i < ${#RS_DIR[@]}; i++)); do [ "${RS_ID[$i]}" != "$2" ] || { RS_AT=${RS_DIR[$i]}; return 0; }; done
   return 1
 }
