@@ -11,13 +11,41 @@ SB_REVIEW_MIN=0.7.0
 sb_in() { local b="${2%/}/"; case "${1%/}/" in "$b"*) return 0 ;; esac; return 1; }
 # sb_near A B: true when one of the two is the other, or lies in it.
 sb_near() { sb_in "$1" "$2" || sb_in "$2" "$1"; }
-# sb_real PATH: into SB_REAL, the path without links; of one that doesn't exist, the part that does.
+# sb_link PATH: where a link leads, as an absolute path, into SB_LINK. The dot keeps a line break at the end of a name.
+sb_link() {
+  local t; t=$(readlink "$1" && echo .) || return 1
+  t=${t%.}; t=${t%$'\n'}
+  case "$t" in /*) SB_LINK=$t ;; *) SB_LINK="${1%/*}/$t" ;; esac
+}
+# sb_real PATH: into SB_REAL, the path without links; of one that doesn't exist, the part that does. A link that leads
+# nowhere counts as what it names, which may appear later.
 sb_real() {
-  local p=$1 rest="" r
+  local p=$1 rest="" r n=0
   case "$p" in /*) ;; *) p="$PWD/$p" ;; esac
-  while [ ! -e "$p" ] && [ "$p" != / ] && [ -n "$p" ]; do rest="/${p##*/}$rest"; p=${p%/*}; done
-  r=$(realpath "${p:-/}" 2>/dev/null) && [ -n "$r" ] || r=${p:-/}
-  SB_REAL="${r%/}$rest"; [ -n "$SB_REAL" ] || SB_REAL=/
+  while [ ! -e "$p" ] && [ "$p" != / ] && [ -n "$p" ]; do
+    if [ -L "$p" ] && [ $n -lt 40 ] && sb_link "$p"; then p=$SB_LINK; n=$((n + 1)); continue; fi
+    rest="/${p##*/}$rest"; p=${p%/*}
+  done
+  r=$(realpath "${p:-/}" 2>/dev/null && echo .) && r=${r%.} && r=${r%$'\n'} && [ -n "$r" ] || r=${p:-/}
+  SB_REAL="${r%/}$rest"
+  # The same folders under a Mac's second name for its data volume.
+  case "$SB_REAL/" in /System/Volumes/Data/*) SB_REAL=${SB_REAL#/System/Volumes/Data} ;; esac
+  [ -n "$SB_REAL" ] || SB_REAL=/
+}
+# sb_trail PATH: into SB_TRAIL, everything that decides where PATH leads: its real path, and the place of each link on
+# the way, because whoever can swap the link can swap what it leads to.
+sb_trail() {
+  local todo=$1 cur="" c n=0
+  sb_real "$1"; SB_TRAIL=("$SB_REAL")
+  case "$todo" in /*) ;; *) todo="$PWD/$todo" ;; esac
+  while [ -n "$todo" ] && [ $n -lt 200 ]; do
+    n=$((n + 1)); todo=${todo#/}; c=${todo%%/*}
+    case "$todo" in */*) todo="/${todo#*/}" ;; *) todo="" ;; esac
+    case "$c" in ''|.) continue ;; ..) cur=${cur%/*}; continue ;; esac
+    if [ -L "$cur/$c" ] && sb_link "$cur/$c"; then
+      sb_real "${cur:-/}"; SB_TRAIL+=("${SB_REAL%/}/$c"); todo="$SB_LINK$todo"; cur=""
+    else cur="$cur/$c"; fi
+  done
 }
 # sb_plain PATH: no control character, and none that a permission rule or a sandbox list reads as a pattern.
 sb_plain() { case "$1" in *[[:cntrl:]]*|*[]*?{}\(\)!\\[]*) return 1 ;; esac; }
@@ -51,7 +79,7 @@ sb_keys() {
 # SB_PROTECT. "strict", from outside: a place that holds the home folder is an error, because the session works in there,
 # and so is a protected folder that can't be searched for links; from inside, none can be. Returns 1 with the reason in SB_ERROR.
 sb_places() {
-  local p l i home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
+  local p l i x home c="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
   SB_PLACES=()
   sb_keys || return 1
   [ "$(uname -s)" != Darwin ] || sb_add "$HOME/Library/Keychains"
@@ -60,14 +88,23 @@ sb_places() {
   # The owner's own gh folder, where they moved it. In a session of `pr-identity run` the variable names the App's.
   case "${GH_CONFIG_DIR:-}" in ''|*/pr-workflow/identity/s.*) ;; /*) sb_add "$GH_CONFIG_DIR" ;; *) sb_add "$PWD/$GH_CONFIG_DIR" ;; esac
   # A file that is only linked into a protected folder can be read by its real path too, and so on from there: the
-  # list grows while it is gone through.
+  # list grows while it is gone through. Only what isn't in a place already is added, so it ends.
   i=0; sb_real "$HOME"; home=$SB_REAL
   while [ $i -lt ${#SB_PLACES[@]} ]; do
     p=${SB_PLACES[$i]}; i=$((i + 1))
     [ "${1:-}" != strict ] || ! sb_in "$home" "$p" || { SB_ERROR="the protected place $p is too wide: it holds your home folder (it is a protect entry, or a link in a protected folder leads there)"; return 1; }
-    [ -d "$p" ] || continue
-    l=$(find "$p/" -type l -print 2>/dev/null) || [ "${1:-}" != strict ] || { SB_ERROR="can't search the protected folder $p for links"; return 1; }
-    while IFS= read -r p; do [ -z "$p" ] || sb_add "$p"; done <<< "$l"
+    { [ -d "$p" ] && [ ! -L "$p" ]; } || continue # a link's real folder is on the list too
+    while IFS= read -r -d '' l; do
+      case "$l" in
+        /*) ;;
+        0) break ;; # find's exit code, the last entry
+        *) [ "${1:-}" = strict ] || break; SB_ERROR="can't search the protected folder $p for links"; return 1 ;;
+      esac
+      sb_real "$l"
+      for x in "${SB_PLACES[@]}"; do ! sb_in "$SB_REAL" "$x" || continue 2; done
+      [ ${#SB_PLACES[@]} -lt 300 ] || { SB_ERROR="more than 300 protected places: too many links lead out of the protected folders, the last one is $l"; return 1; }
+      SB_PLACES+=("$SB_REAL")
+    done < <(find "$p/" -type l -print0 2>/dev/null; printf '%s\0' $?)
   done
 }
 
@@ -148,10 +185,11 @@ sb_review() {
 # sb_settings BASE: the session's settings with the sandbox, from BASE and the values above, on the standard output.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
-# A folder to write in goes in by its real path too: on a Mac, /tmp is a link, and the sandbox looks at real paths.
+# A folder to write in goes in by its real path, the one that was checked: on a Mac, /tmp is a link, and the sandbox looks
+# at real paths.
 sb_settings() {
   local p write=()
-  for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do write+=("$p"); sb_real "$p"; [ "$SB_REAL" = "$p" ] || write+=("$SB_REAL"); done
+  for p in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do sb_real "$p"; write+=("$SB_REAL"); done
   jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
     --argjson code "$(printf '%s\n' "${SB_CODE[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
@@ -185,7 +223,7 @@ sb_try() {
   # Only what gives something counts: on Linux a denied folder shows as an empty one, and a denied file as /dev/null.
   for p in "${SB_PLACES[@]}"; do
     SB_TRIED=$((SB_TRIED + 1))
-    if [ -d "$p" ]; then ls -A "$p/" 2>/dev/null | grep -q . && hit "$p"
+    if [ -d "$p" ]; then [ -n "$(ls -A "$p/" 2>/dev/null | head -c 1)" ] && hit "$p"
     elif [ -p "$p" ]; then hit "$p" # a pipe isn't opened, which could wait for ever; a denied one can't be seen as one
     elif [ "$(head -c 1 "$p" 2>/dev/null | wc -c | tr -d ' ')" = 1 ]; then hit "$p"; fi
   done

@@ -465,14 +465,16 @@ sandbox_check() {
   # that runs outside (this plugin's and the container script's) also gets a deny rule (sb_settings).
   sb_real "$here/.."; SB_CODE=("$SB_REAL"); sb_real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
-  rests=("${SB_PLACES[@]}" "$SB_FILE" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HOME/.claude.json" "${SB_CODE[@]}")
+  rests=()
+  for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do sb_trail "$p"; rests+=("${SB_TRAIL[@]}"); done
   # apart PATH WHAT: a folder that commands can write must not hold, or lie in, any of them.
   apart() {
     local w
     ! id_hidden "$1" || no "$2 $1 can't be told apart from a missing folder (a link that leads nowhere, or a folder above it that can't be opened)"
     sb_real "$1"; w=$SB_REAL
+    sb_plain "$w" || no "$2 $1 leads to a path with a character that a rule would read as a pattern, or a line break"
     ! sb_in "$home" "$w" || no "$2 $1 is too wide"
-    for p in "${rests[@]}"; do sb_real "$p"; ! sb_near "$w" "$SB_REAL" || no "$2 $1 meets $p, which commands must not change"; done
+    for p in "${rests[@]}"; do ! sb_near "$w" "$p" || no "$2 $1 meets $p, which commands must not change"; done
   }
   for f in ${SB_WRITE[@]+"${SB_WRITE[@]}"}; do apart "$f" "the sandbox file's write entry"; done
   apart "$dir" "the start folder"
@@ -484,7 +486,7 @@ sandbox_check() {
   while [ ! -e "$p/.git" ] && [ "$p" != / ]; do p=$(dirname "$p"); done
   if [ -e "$p/.git" ]; then
     tops+=("$p")
-    p=$(git -C "$dir" worktree list --porcelain 2>/dev/null) && [ "${p#worktree /}" != "$p" ] || no "git can't say which repository the start folder is in"
+    p=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$dir" worktree list --porcelain 2>/dev/null) && [ "${p#worktree /}" != "$p" ] || no "git can't say which repository the start folder is in"
     p=${p%%$'\n'*}; tops+=("${p#worktree }")
   fi
   for f in "${tops[@]}"; do

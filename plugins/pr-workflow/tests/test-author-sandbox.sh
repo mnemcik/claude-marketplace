@@ -82,7 +82,8 @@ part_gets() {
   s "${A[@]}" --full-start; is "a full start" "$rc" 2; has "a full start has it too" "$out" "failIfUnavailable"
   GH_CONFIG_DIR="$tmp/mygh" s "${A[@]}"; has "a moved gh folder" "$out" "$tmp/mygh"
 
-  mkdir "$tmp/real"; ln -s "$tmp/real" "$HOME/w"; echo '{"write":["~/w"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder to write in, also by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$HOME/w\",\"$tmp/real\"]"
+  mkdir "$tmp/real"; ln -s "$tmp/real" "$HOME/w"; echo '{"write":["~/w"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder to write in, by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/real\"]"
+  ln -s "$tmp/later" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "what a link that leads nowhere names" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later\") != null")" true
   mkdir -p "$HOME/.ssh" "$tmp/n1" "$tmp/n2"; echo k > "$tmp/n2/key"; ln -s "$tmp/n1" "$HOME/.ssh/d"; ln -s "$tmp/n2/key" "$tmp/n1/k"; s "${A[@]}"; c=$(conf); is "a link behind a link" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/n2/key\") != null")" true
   ln -s "$tmp/xdg/pr-workflow" "$HOME/cf"; user "$(with ".author_sandbox = \"$HOME/cf/sandbox.json\"")"; s "${A[@]}"; c=$(conf); is "a sandbox file behind a linked folder is denied both ways" "$(j "[\"Edit(/$HOME/cf/sandbox.json)\", \"Edit(/$sbf)\"] - .permissions.deny | length")" 0; reset
   out=$(cd "$tmp" && XDG_CONFIG_HOME=nosuch "$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator o "${A[@]}" 2>&1); is "a relative config folder that isn't there: $out" "$?" 2; c=$(conf); is "it is made absolute" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/nosuch/gh\") != null")" true
@@ -120,6 +121,19 @@ part_paths() {
   bad '{"write":["~/.ssh/x"]}' "must not change"; bad '{"write":["~/.config"]}' "must not change"; bad "{\"write\":[\"$tmp/xdg/pr-workflow\"]}" "must not change"; bad "{\"write\":[\"$tmp/state\"]}" "must not change"; bad "{\"write\":[\"$tmp/cfg/x\"]}" "must not change"; bad '{"write":["~/a"],"protect":["~/a/b"]}' "must not change"
   ln -s "$tmp/keys" "$HOME/l"; bad '{"write":["~/l"]}' "must not change"
   ln -s "$tmp/nowhere" "$HOME/l"; bad '{"write":["~/l"]}' "leads nowhere"
+  mkdir "$tmp/g*" "$tmp/d"$'\n'; for x in "g*" "d"$'\n'; do ln -s "$tmp/$x" "$HOME/q"; bad '{"write":["~/q"]}' "as a pattern"; done
+  mkdir -p "$tmp/dots"; mv "$tmp/cfg/settings.json" "$tmp/dots/s.json"; ln -s "$tmp/dots/s.json" "$tmp/cfg/settings.json"; echo "{\"write\":[\"$tmp/dots\"]}" > "$sbf"; s "${A[@]}"; is "the folder a linked settings file is in" "$rc" 1; has "it says so" "$out" "must not change"; rm "$tmp/cfg/settings.json"; reset
+  # A link through which one of the places is named, in a folder that commands can write.
+  mkdir -p "$tmp/hop"; hop() { echo "{\"write\":[\"$tmp/hop\"]}" > "$sbf"; s "${A[@]}"; is "a link to $1 in a write folder: $out" "$rc" 1; has "$1" "$out" "must not change"; rm "$tmp/hop/l"; reset; }
+  ln -s "$tmp/keys" "$tmp/hop/l"; user "$(with ".gate_app_key_file = \"$tmp/hop/l/gate.pem\"")"; hop "a key"
+  ln -s "$tmp/xdg/pr-workflow" "$tmp/hop/l"; user "$(with ".author_sandbox = \"$tmp/hop/l/sandbox.json\"")"; hop "the sandbox file"
+  ln -s "$rv" "$tmp/hop/l"; plugins ".[1].installPath = \"$tmp/hop/l\""; hop "the review plugin"
+  mkdir "$HOME/.ssh"; echo k > "$tmp/nl"; ln -s "$tmp/nl" "$HOME/.ssh/a"$'\n'"b"; s "${A[@]}"; is "a line break in a link's name" "$rc" 2; c=$(conf); is "what it leads to is closed" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/nl\") != null")" true; reset
+  if [ -d /System/Volumes/Data/private ]; then bad "{\"write\":[\"/System/Volumes/Data$tmp/keys\"]}" "must not change"; bad '{"write":["/System/Volumes/Data"]}' "too wide"; fi
+  # Links that go round, and many of them.
+  mkdir "$HOME/.ssh"; ln -s . "$HOME/.ssh/a"; ln -s .. "$HOME/.ssh/b"; s "${A[@]}"; is "a link to the folder above" "$rc" 1; has "it is too wide" "$out" "is too wide"; rm "$HOME/.ssh/b"
+  ln -s . "$HOME/.ssh/b"; mkdir "$HOME/.ssh/k"; for x in 1 2 3; do ln -s ../k "$HOME/.ssh/k/$x"; done; s "${A[@]}"; is "links that go round: $out" "$rc" 2
+  mkdir "$tmp/many"; for x in $(seq 1 320); do echo > "$tmp/many/$x"; ln -s "$tmp/many/$x" "$HOME/.ssh/m$x"; done; s "${A[@]}"; is "too many links" "$rc" 1; has "it says so" "$out" "more than 300"; reset
   bad '{"write":["~/.claude.json"]}' "must not change"; bad "{\"write\":[\"$rv/skills\"]}" "must not change"; bad "{\"write\":[\"$tmp/plugin/bin\"]}" "must not change"
   # The session's own folders are written to as well.
   far() { s "${A[@]}" "$@"; is "$* (exit): $out" "$rc" 1; has "$*" "$out" "must not change"; hasnt "$*: no command" "$out" "--settings"; reset; }
@@ -145,7 +159,7 @@ part_loose() {
   # A linked worktree: Claude Code reads the main checkout's local settings.
   git -C "$tmp/ws" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x; git -C "$tmp/ws" worktree add -q "$tmp/wt" 2>/dev/null
   wt() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/wt" --orchestrator o "${A[@]}" 2>&1); rc=$?; }
-  wt; is "a worktree: $out" "$rc" 2; echo '{"permissions":{"allow":["Edit(//x)"]}}' > "$tmp/ws/.claude/settings.local.json"; wt; is "the main checkout's local settings" "$rc" 1; has "it names the file" "$out" "$tmp/ws/.claude/settings.local.json"
+  wt; is "a worktree: $out" "$rc" 2; echo '{"permissions":{"allow":["Edit(//x)"]}}' > "$tmp/ws/.claude/settings.local.json"; wt; is "the main checkout's local settings" "$rc" 1; git init -q "$tmp/elsewhere"; export GIT_DIR="$tmp/elsewhere/.git"; wt; unset GIT_DIR; is "also with GIT_DIR set" "$rc" 1; has "it names the file" "$out" "$tmp/ws/.claude/settings.local.json"
   rm "$tmp/ws/.claude/settings.local.json"; echo "gitdir: $tmp/gone" > "$tmp/wt/.git"; wt; is "a repo git can't read" "$rc" 1; has "it says so" "$out" "git can't say"
 }
 # The review plugin.
@@ -185,6 +199,7 @@ part_whoami() {
   for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
   for x in .netrc .git-credentials .config/gh .config/git/credentials; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
   echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
+  mkdir "$HOME/notes"; (cd "$HOME/notes" && seq 1 5000 | xargs touch); w; has "a folder with many files" "$out" "$HOME/notes"; rm -r "${HOME:?}/notes"
   mkfifo "$HOME/notes"; w; has "a pipe is reached, not opened" "$out" "$HOME/notes"; rm "$HOME/notes"
   echo x > "$HOME/linked"; echo "$HOME/linked" > "$tmp/list"; export PR_WORKFLOW_SANDBOX_PLACES="$tmp/list"; w; has "a place only the launcher saw" "$out" "$HOME/linked"; PR_WORKFLOW_SANDBOX_PLACES="$tmp/none"; w; has "its list is gone" "$out" "can't read the launcher's list"; unset PR_WORKFLOW_SANDBOX_PLACES
   : > "$STUB/ghtoken"; w; has "gh's own way" "$out" "gh's saved sign-in"; hasnt "gh: no value" "$out" s3cret; rm "$STUB/ghtoken"
