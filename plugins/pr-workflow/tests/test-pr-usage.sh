@@ -133,6 +133,24 @@ has "limits: one session" '| 0 (0, 0, 0) | 1 (1, 0, 0) | 0 (0, 0, 0) |'; has "li
 has "limits: largest" '| Largest, median | – | 100,000 | – |'; has "limits: idle" '| 0 (–) | 1 (21%) | 0 (–) |'
 has "limits: quiet" 'estimate | 0 (–) | 0 (0%) | 0 (–) |'; has "limits: another hook's notice" "None yet."; has "limits: lines" "0 logs or log folders, 0 lines."
 rm "$P/g.jsonl"
+# A review worker's reviewers count for its session (#88), once per round. An intake with one round of its own; worker 1 with a
+# correctness and a security reviewer (one round), worker 2 with one reviewer (one round), worker 3 that stopped at a deviation
+# (none), and helpers that aren't reviewers: 2 + 2 + 1 = 5 reviewers, 1 + 1 + 1 = 3 rounds. An author whose helper starts one: 1.
+DAY=2026-04-02
+{ role pr-workflow:pr-intake; user 08:00:00 'start: lean'; asst 08:00:01 h1 1000 0 0 0 "$(agent pr-workflow:pr-review-worker 'Review round')"
+  asst 08:00:02 h2 1000 0 0 0 "$(agent $IR 'Correctness review')"; asst 08:00:03 h3 1000 0 0 0 "$(agent $IR 'Security review')"; filler 4; notice 450000; } > "$P/h.jsonl"
+mkdir -p "$P/h/subagents"; S="$P/h/subagents"
+side() { jq -c '.isSidechain = true'; }
+{ asst 08:01:00 w1 1000 0 0 0 "$(agent $IR 'Correctness review')" | side; asst 08:01:01 w2 1000 0 0 0 "$(agent $IR 'Security review')" | side; } > "$S/agent-w1.jsonl"
+asst 08:01:02 r1 1000 0 0 0 "$(sh_ 'git diff')" | side > "$S/agent-r1.jsonl"
+asst 08:02:00 w3 1000 0 0 0 "$(agent $IR 'Correctness review')" | side > "$S/agent-w2.jsonl"
+asst 08:03:00 w4 1000 0 0 0 "$(agent Explore 'Correctness review')" | side > "$S/agent-w3.jsonl"
+{ role pr-workflow:pr-author; user 08:00:00 'start: lean'; asst 08:00:01 k1 1000 0 0 0; filler 5; } > "$P/k.jsonl"
+mkdir -p "$P/k/subagents"; asst 08:01:00 k2 1000 0 0 0 "$(agent $IR 'Correctness review')" | side > "$P/k/subagents/agent-1.jsonl"
+run --since $DAY --until $DAY --dir "$tmp/ws"
+has "workers: reviewers" '| Reviewers per session, mean | – | 5.00 | 1.00 |'; has "workers: rounds" '| Review rounds per session, mean | – | 3.00 | 1.00 |'
+has "workers: the number for #88" '| Review rounds in those, mean | 3.00 |'; hasnt "workers: marker" "$M"
+rm -r "$P/h" "$P/k" "$P/h.jsonl" "$P/k.jsonl"
 # A linked subagents folder counts too.
 mv "$P/a/subagents" "$tmp/subs"; ln -s "$tmp/subs" "$P/a/subagents"
 run --since 2026-03-02 --until 2026-03-03 --dir "$tmp/ws"; [ "$OUT" = "$whole" ] && ok || no "linked subagents folder" "$OUT"

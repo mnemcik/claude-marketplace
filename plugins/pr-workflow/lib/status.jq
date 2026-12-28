@@ -42,15 +42,16 @@ def lc: ascii_downcase;
     | {failed: any($c[]; .state | IN("FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE")),
        running: any($c[]; .state | IN("SUCCESS", "NEUTRAL", "SKIPPED", "STALE", "CANCELLED", "FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE") | not),
        cancelled: any($c[]; .state == "CANCELLED")};
-  # The hand-over that covers the PR's head: its time, or null.
+  # The hand-over that covers the PR's head: its time, or null. A `not ready:` of the maintainer side takes back every
+  # hand-over before it, also that of the head the PR was opened with.
   def handed_over($pr):
     if $pr.draft then null else
       ([$pr.entries[] | select(.kind == "comment" and by_an_author) | . + {sha: (first_line | capture("^head `(?<s>[0-9a-f]{7,40})` ready").s // null)}
         | select(.sha != null)] | sort_by(.created) | last) as $h
-      | if $h == null then (if $pr.last_commit <= $pr.created then $pr.created else null end)
-        elif ($pr.head | startswith($h.sha) | not) then null
-        elif any($pr.entries[]; .login == $owner and .created > $h.created and (first_line | test("^not ready:"))) then null
-        else $h.created end
+      | (if $h == null then (if $pr.last_commit <= $pr.created then $pr.created else null end)
+         elif ($pr.head | startswith($h.sha) | not) then null
+         else $h.created end) as $at
+      | if $at != null and any($pr.entries[]; .login == $owner and .created > $at and (first_line | test("^not ready:"))) then null else $at end
     end;
   # The maintainer's newest result since the hand-over: "not clean" of any head, since the author has to answer it, or
   # "clean" of this one.

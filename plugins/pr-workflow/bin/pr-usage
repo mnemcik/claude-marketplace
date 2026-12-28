@@ -51,7 +51,7 @@ mkdir "$tmp/out" "$tmp/err" || die "can't write to the temporary folder"
 record() {
   { [ -r "$2" ] && jq -c -n -R -L "$lib" --argjson sub "$1" 'include "usage"; log_record' 2>/dev/null < "$2"; } 2>/dev/null || echo '{"unreadable":true}'
 }
-# session FILE: the main log's record with its subagents' cost, or nothing when it isn't one of ours.
+# session FILE: the main log's record with its subagents' cost and the reviewers they started (a review worker's, #88), or nothing when it isn't one of ours.
 session() {
   local r c s subs
   r=$(record false "$1")
@@ -65,6 +65,7 @@ session() {
   subs=$([ ! -d "${1%.jsonl}/subagents" ] || find "${1%.jsonl}/subagents/" -type f -name '*.jsonl' 2>"$tmp/err/$2" | while IFS= read -r f; do record true "$f"; done)
   jq -c -s '.[0] as $m | .[1:] as $s | $m | del(.cwd)
     | .sub_cost = ([$s[].cost // 0] | add // 0) | .sub_unreadable = ([$s[] | select(.unreadable)] | length)
+    | .reviewers += ([$s[].reviewers // 0] | add // 0) | .rounds += ([$s[].rounds // 0] | add // 0)
     | .broken += ([$s[].broken // 0] | add // 0) | .other_model = (.other_model or any($s[]; .other_model == true))' <<< "$r"$'\n'"$subs"
 }
 # Four logs at a time; each writes its own file, so records never mix.

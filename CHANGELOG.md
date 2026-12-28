@@ -290,6 +290,18 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 
 ## pr-workflow
 
+### 0.31.0 — 2026-12-28 — each review round runs in a helper of its own
+
+The intake was replaced after about one and a half reviews, because every review filled its context. ([#88](https://github.com/mnemcik/claude-marketplace/issues/88), [#5](https://github.com/mnemcik/claude-marketplace/issues/5))
+
+- **Added:** the subagent `pr-workflow:pr-review-worker`. The intake starts one for each review round, at most two at once. It does the impact analysis and the correctness review, changes nothing on GitHub, and returns a short result with the texts to post. The intake checks and posts them, and still does the rest itself. When a worker fails, the intake runs the round itself, as before. It needs nested helpers (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` not at 1), and `git` 2.39 or newer to skip a review after a plain update from the default branch.
+- **Changed:** whether a review round is due follows from the newest result on the pull request, and a result is posted last and only for a finished review. So a round that was cut off is found and run again without a hand-over comment.
+- **Added:** `pr-own-change`, a script that says what a pull request itself changed between two of its heads, without what came from the default branch. The intake goes by it when it decides whether a round is due and whether the security check has to run again.
+- **Changed:** a review whose security check couldn't be confirmed by running, with nothing else that blocks, gets no result: you get the question, as before, and the round runs again after your answer. After a review that found something, your answer also starts one on a bot's or a release pull request. Until the check has been confirmed once on a pull request that needs it, no result there is clean.
+- **Changed:** a `not ready:` reply also takes back the head a pull request was opened with; `pr-status` shows the author's step as next. Before, it only took back a "head ready" line.
+- **Changed:** `pr-usage` also counts the reviewers and rounds that a session's helpers started.
+- **Moved:** the rules for the impact analysis, the review, the security lens and the standing decisions' conditions are in the worker's file now, and no longer in `pr-intake`. The size limit for `pr-intake` goes from 100,000 to 99,500 bytes, and the worker's file gets one of 21,000.
+
 ### 0.30.0 — 2026-12-28 — author sessions can run in Claude Code's sandbox
 
 Off until you fill in the new setting `author_sandbox`; needs the author identity and `independent-review` 0.7.0. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456), step 3)
