@@ -58,8 +58,8 @@ rs_look() {
       o = t; e = index(o, " -- "); if (e) o = substr(o, 1, e)
       name = "-"; if (match(o, / --name[ =][^ ]+/)) name = substr(o, RSTART + 8, RLENGTH - 8)
       split("", had)
-      while (match(t, / (--session-id|--resume|-r)[ =][0-9A-Fa-f-]+ /)) {
-        id = tolower(substr(t, RSTART + 1, RLENGTH - 2)); sub(/^[^ =]*[ =]/, "", id); t = substr(t, RSTART + RLENGTH - 1)
+      while (match(t, / ((--session-id|--resume|-r)[ =]|-r)[0-9A-Fa-f-]+ /)) {
+        id = tolower(substr(t, RSTART + 1, RLENGTH - 2)); sub(/^(-r|[^ =]*[ =])[ =]?/, "", id); t = substr(t, RSTART + RLENGTH - 1)
         if (length(id) != 36 || id in had) continue
         had[id] = 1; print id " " $1 " " (o ~ / --settings[ =]/ ? "yes" : "no") " " name } }')
 }

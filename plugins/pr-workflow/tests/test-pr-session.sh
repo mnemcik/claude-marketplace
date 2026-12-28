@@ -797,6 +797,7 @@ rmdir "$odd"; rm "$tmp/pwd"; (cd / && PATH_OUT="$tmp/pwd" bash "$(pl)" </dev/nul
 for v in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME; do
   out=$(export "$v=$tmp/x"$'\n'"role=intake"; run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break in $v" 1 $? "$out" "holds a control character"
 done
+out=$(CLAUDE_CONFIG_DIR="$tmp/x"$'\n' run --role intake --window s-nl --dir "$tmp/ws" --orchestrator o --state-dir "$tmp/nl"); check "[117] a line break at the end" 1 $? "$out" "holds a control character"
 mkdir "$tmp/n"$'\n'"l"; out=$(cd "$tmp/n"$'\n'"l" && run --role intake --window s-nl --dir . --orchestrator o); check "[117] a line break in the folder that --dir . means" 1 $? "$out" "holds a control character"
 # The launcher writes down the folders that decide which settings are read, for every role (#117).
 cat > "$tmp/bin/dirs-stub" <<'EOF2'

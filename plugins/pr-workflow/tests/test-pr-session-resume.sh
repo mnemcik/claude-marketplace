@@ -154,10 +154,11 @@ done <<'FORMS'
 --agent=pr-workflow:pr-author --resume="$S"
 --session-id="$S" --agent pr-workflow:pr-author -- x
 -r "$S" --agent pr-workflow:pr-author
+-r"$S" --agent pr-workflow:pr-author
 --agent pr-workflow:pr-author --name w --settings '{"end_check":"x --resume '"$other"' -- --agent pr-workflow:pr-intake y"}' --session-id "$S" -- text
 --agent pr-workflow:pr-author --settings '{"end_check":"x --session-id y -- z"}' --resume "$S" -- text
 FORMS
-is "all forms were tried" 6 "$n"
+is "all forms were tried" 7 "$n"
 PRE="pr-identity run -- claude" live "$S" a-old; sleep 0.3
 is "the identity's helper alone isn't the session" 0 "$(P --resume a-old >/dev/null; echo $?)"; kill "$PID"; wait "$PID" 2>/dev/null
 # Not now.
@@ -206,6 +207,10 @@ rm "$tmp/hold"; wait "$late"; no "started: opened is gone" [ -e "$D/opened" ]; o
 rm "$D/session"; : > "$D/opened"; is "a newer start that was killed" 1 "$(P --resume a-3 >/dev/null; echo $?)"; rm -r "$D"
 o=$(FAKE_GONE=1 P --role author --window a-7 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start whose window closed" 6 $?; no "it doesn't count" ls "$st"/prompts/a-7.*/opened 2>/dev/null
 o=$(NO_WINDOW=1 P --role author --window a-8 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start without a window" 1 $?; no "it doesn't count either" ls "$st"/prompts/a-8.*/opened 2>/dev/null
+o=$(NO_LIST=1 P --role author --window a-9 --dir "$tmp/ws" --orchestrator o --item "${I}6" --stop spec); is "a start while tmux doesn't answer" 6 $?; ok "it still counts" ls "$st"/prompts/a-9.*/opened >/dev/null; rm -r "$st"/prompts/a-9.*
+# A start folder that is a link: it has to lead where it led at the start.
+mkdir "$tmp/r1" "$tmp/r2"; ln -s "$tmp/r1" "$tmp/rl"; o=$(P --role author --window a-l --dir "$tmp/rl" --orchestrator o --item "${I}41" --stop spec)
+is "a start folder that is a link" 0 "$(P --resume a-l >/dev/null; echo $?)"; rm "$tmp/rl"; ln -s "$tmp/r2" "$tmp/rl"; ref "it leads elsewhere now" 1 "leads to another folder now" a-l
 # Folders and files that aren't the session's own are passed over.
 mv "$A" "$tmp/away"; ln -s "$tmp/away" "$A"; ref "a folder that is a link" 3 "no session" a-3; rm "$A"; mv "$tmp/away" "$A"
 mv "$A/session" "$tmp/s"; ln -s "$tmp/s" "$A/session"; ref "an ID file that is a link" 3 "no session" a-3; rm "$A/session"; mv "$tmp/s" "$A/session"

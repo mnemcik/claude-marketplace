@@ -236,8 +236,9 @@ if [ "$mode" = list ]; then list; exit 0; fi
 
 # --- --resume: the recorded arguments take the place of the given ones ---
 # What has to be put right when this script ends, however it ends (a kill leaves it to the next call).
-run_dir="" held="" watch="" keep=0 pc="$(cd -P "$here" && pwd)/pr-pane-close"
+run_dir="" held="" opened="" watch="" keep=0 pc="$(cd -P "$here" && pwd)/pr-pane-close"
 at_exit() {
+  [ -z "$opened" ] || rm -f "$opened" # no window was opened
   [ "$keep" = 1 ] || [ -z "$watch" ] || bash "$pc" discard "$watch" >/dev/null 2>&1
   [ -z "$held" ] || mv -f "$held" "$run_dir/session" 2>/dev/null || echo "pr-session: can't put $run_dir/session back; rename $held" >&2
 }
@@ -312,14 +313,14 @@ load_record() {
     k=${v%%=*}
     case "$k" in
       add-dir) ;;
-      role|window|dir|orchestrator|item|stop|contract|checkout|branch|tracker|take-over|continue|full|profile|plugin-id|home|config-dir|config-home)
+      role|window|dir|dir-real|orchestrator|item|stop|contract|checkout|branch|tracker|take-over|continue|full|profile|plugin-id|home|config-dir|config-home)
         case "$f" in *"|$k|"*) die "the record of $name isn't valid: $k is there twice" ;; esac; f="$f$k|" ;;
       *) die "the record of $name isn't valid: a line that a start doesn't write" ;;
     esac
     case "$v" in *=*) ;; *) die "the record of $name isn't valid: $k has no value" ;; esac
     case "${v#*=}" in --*) die "the record of $name isn't valid: a value starts with --" ;; esac
   done <<< "$record"
-  f=${f//[!|]/}; [ "${#f}" = 19 ] || die "the record of $name isn't valid: a value is missing"
+  f=${f//[!|]/}; [ "${#f}" = 20 ] || die "the record of $name isn't valid: a value is missing"
   [ "$n" = 1 ] || die "$n start folders hold the session ID $sid"
   role=$(got role) window=$(got window) dir=$(got dir) item=$(got item) stop=$(got stop)
   contract=$(got contract) checkout=$(got checkout) branch=$(got branch) tracker=$(got tracker)
@@ -765,7 +766,10 @@ if [ "$check" = 1 ]; then echo "$window ($sid) can be resumed once it doesn't ru
 if [ "$manual" = 0 ]; then
   dir_a=$(unset CDPATH; cd "$dir" && pwd && echo .) || die "can't open --dir $dir"
   dir_a=${dir_a%.}; dir_a=${dir_a%$'\n'}
-  for v in "$dir_a" "$(env_of HOME)." "$(env_of CLAUDE_CONFIG_DIR)." "$(env_of XDG_CONFIG_HOME)."; do
+  dir_p=$(unset CDPATH; cd "$dir" && pwd -P && echo .) || die "can't open --dir $dir"
+  dir_p=${dir_p%.}; dir_p=${dir_p%$'\n'}
+  if [ "$mode" = resume ] && [ "$dir_p" != "$(got dir-real)" ]; then die "the start folder $dir leads to another folder now: $dir_p"; fi
+  for v in "$dir_a" "$dir_p" "$PWD" "${HOME:-}" "${CLAUDE_CONFIG_DIR:-}" "${XDG_CONFIG_HOME:-}"; do
     has_ctl "$v" && die "the start folder, HOME, CLAUDE_CONFIG_DIR or XDG_CONFIG_HOME holds a control character"
   done
 fi
@@ -929,12 +933,12 @@ fi
 # has a window, until its ID is recorded.
 if [ "$mode" = start ]; then
   {
-    printf '%s\n' "role=$role" "window=$window" "dir=$dir_a" "orchestrator=$orch" "item=$item" "stop=$stop" "contract=$contract" "checkout=$checkout" \
+    printf '%s\n' "role=$role" "window=$window" "dir=$dir_a" "dir-real=$dir_p" "orchestrator=$orch" "item=$item" "stop=$stop" "contract=$contract" "checkout=$checkout" \
       "branch=$branch" "tracker=$tracker" "take-over=$takeover" "continue=$cont" "full=$full" "profile=$profile" "plugin-id=$plugin_id" \
       "home=$(env_of HOME)" "config-dir=$(env_of CLAUDE_CONFIG_DIR)" "config-home=$(env_of XDG_CONFIG_HOME)"
     i=0; [ -z "$checkout" ] || i=1
     for f in ${folders[@]+"${folders[@]:$i}"}; do printf 'add-dir=%s\n' "$f"; done
-  } > "$run_dir/start" && : > "$run_dir/opened" || die "can't write to $run_dir"
+  } > "$run_dir/start" || die "can't write $run_dir/start"
 fi
 
 launcher="$run_dir/launcher.sh"
@@ -962,8 +966,10 @@ EOS
   [ -z "$here_ok" ] || printf '%s || exit 1\n' "$here_ok"
   printf 'exec %s -- "$(cat %q)"\n' "$(printf '%q ' "${args[@]}" | sed 's/ $//')" "$prompt"
 } > "$launcher" || die "can't write $launcher"
+if [ "$mode" = start ]; then opened="$run_dir/opened"; : > "$opened" || die "can't write $opened"; fi
 wid=$(tmux new-window -d -P -F '#{window_id}' -t "$session:" -n "$window" -c / "bash $(printf '%q' "$launcher")") \
-  || { [ "$mode" = resume ] || rm -f "$run_dir/opened"; die "tmux new-window failed"; }
+  || die "tmux new-window failed"
+opened=""
 if [ "$role" = author ]; then
   pinfo=$(tmux display -p -t "$wid" '#{pane_id} #{pane_pid}' 2>/dev/null) || pinfo=""
   watch=$(bash "$pc" create --pane "${pinfo%% *}" --pid "${pinfo#* }" --name "$window" --role author \
@@ -997,13 +1003,13 @@ case "$wait" in ''|*[!0-9]*) wait=20 ;; esac
 t=0
 while :; do
   # On the whole server: the window may have been moved, or its tmux session renamed.
-  wins=$(tmux list-windows -a -F '#{window_id}') || [ "$mode" = start ] || die "tmux doesn't say whether window $window is still there"
+  asked=1; wins=$(tmux list-windows -a -F '#{window_id}') || { asked=0; [ "$mode" = start ]; } || die "tmux doesn't say whether window $window is still there"
   if ! grep -Fxq "$wid" <<< "$wins"; then
     # Exit 6 lets another session take over, so for a resume only when it is certain.
     if [ "$mode" = resume ]; then
       rs_look "${PR_SESSION_CLAUDE:-claude}" || die "window $window is gone, and nobody can tell whether its session runs: $RS_ERROR"
       rs_runs "$sid" && die "window $window is gone, but its session runs (process $RS_PID)"
-    else rm -f "$run_dir/opened"; fi
+    elif [ "$asked" = 1 ]; then rm -f "$run_dir/opened"; fi # else it may be there: tmux didn't answer
     echo "pr-session: window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")$([ "$sandbox" = 0 ] || printf 'is the start folder no longer the one that was checked, a link for example? ')is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))" >&2; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
