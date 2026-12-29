@@ -180,7 +180,10 @@ folder() { # folder <name> <part of the message> <commands that make $f, the sta
 }
 folder "a link as own folder" "or a link" 'mkdir "$f/independent-review" "$f/x"; ln -s "$f/x" "$f/independent-review/snapshots"'
 folder "a link above it" "or a link" 'mkdir "$f/x"; ln -s "$f/x" "$f/independent-review"'
-folder "a file in its place" "can't make" ': > "$f/independent-review"' 2>/dev/null
+folder "a file in its place" "not a folder of yours" ': > "$f/independent-review"'
+folder "a base folder that can't be made" "can't make" ': > "$f/x"; f="$f/x/y"' 2>/dev/null
+f="$t/st-other"; mkdir -p "$f/independent-review"; if chown 1 "$f/independent-review" 2>/dev/null && [ ! -O "$f/independent-review" ]; then folder "one of another user" "not a folder of yours" 'f="$t/st-other"'
+else echo "skipped: a folder of another user (this user can't give one away)"; fi
 folder "one that the group can write" "others can write" 'mkdir -p "$f/independent-review/snapshots"; chmod 770 "$f/independent-review/snapshots"'
 folder "one below a folder that all can write" "others can write" 'mkdir -p "$f/independent-review/snapshots"; chmod 757 "$f/independent-review"'
 folder "a comma in its path" "comma or a quote" 'mkdir "$f/a,b"; f="$f/a,b"'
@@ -188,6 +191,10 @@ folder "a quote in its path" "comma or a quote" 'mkdir "$f/a\"b"; f="$f/a\"b"'
 folder "a line break in its path" "control character" 'mkdir "$f/a"$'"'\n'"'; f="$f/a"$'"'\n'"
 mkdir -p "$t/self/.git/x" "$t/self/state"
 folder "one inside the checkout" "lies in the checkout" 'f="$t/self/state"' "$t/self"
+folder "one inside the checkout that isn't there yet" "lies in the checkout" 'f="$t/self/new/state"' "$t/self"
+[ "$(cd "$t/self" && find . | LC_ALL=C sort | tr '\n' ' ')" = ". ./.git ./.git/x ./state " ] && ok || no "a refused run made a folder in the checkout: $(cd "$t/self" && find .)"
+mkdir "$t/binf"; cp "$t/bin/podman" "$t/bin/sleep" "$t/binf"; printf '#!/bin/bash\nexit 1\n' > "$t/binf/find"; chmod +x "$t/binf/find"; : > "$t/log9"
+out=$(PATH="$t/binf:$PATH" STUB_LOG="$t/log9" bash "$script" "$t/src" img true true 2>&1); rc=$?; [ "$rc" = 2 ] && [ ! -s "$t/log9" ] && ok || no "a check that fails: exit $rc, want 2: $out"
 out=$(env -u XDG_STATE_HOME -u HOME PATH="$t/bin:$PATH" STUB_LOG="$t/log9" bash "$script" "$t/src" img true true 2>&1); [ $? = 2 ] && ok || no "no HOME and no XDG_STATE_HOME: $out"
 mkdir "$t/home"; for v in "" rel; do : > "$t/log9"; env PATH="$t/bin:$PATH" STUB_LOG="$t/log9" HOME="$t/home" XDG_STATE_HOME="$v" bash "$script" "$t/src" img true true >/dev/null 2>&1
   grep -q "source=$t/home/.local/state/independent-review/snapshots/ir-ct-" "$t/log9" && ok || no "XDG_STATE_HOME='$v' doesn't lead to the home folder: $(cat "$t/log9")"; done
@@ -329,6 +336,25 @@ deep="$t/deep/$(printf 'd/%.0s' $(seq 140))"; mkdir -p "$t/deep/.git" "$deep"; e
 mkdir "$t/bin7"; cp "$t/bin/podman" "$t/bin/sleep" "$t/bin7"; printf '#!/bin/bash\npwd >> %q\nexec %q "$@"\n' "$t/pywd" "$real_py" > "$t/bin7/python3"; chmod +x "$t/bin7/python3"; : > "$t/log12"
 PATH="$t/bin7:$PATH" STUB_LOG="$t/log12" bash "$script" "$t/src" img true true >/dev/null 2>&1; rc=$?; [ "$rc" = 0 ] && [ "$(cat "$t/pywd")" = / ] && ok || no "python3 was started in: $(cat "$t/pywd"), exit $rc"
 
+# A clean-up while a run still copies, or right after: the folder is renamed before anything in it is removed, and the run stops.
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$t/rmlog" "$(command -v rm)" > "$t/bin4/rm"; chmod +x "$t/bin4/rm"
+mkdir -p "$t/busy/.git" "$t/busy/d"; echo x > "$t/busy/d/f"; echo x > "$t/busy/g"; call="bash $(printf %q "$script") --clean-up ir-ct-202612290000007a3f- > $(printf %q "$t/cleaned") 2>&1"
+for when in during after; do
+  hook=""; after=:
+  if [ $when = after ]; then after=$call; else hook="import os
+real = os.listdir
+def listdir(d):
+    if not os.path.exists('$t/cleaned'): os.system('''$call''')
+    return real(d)
+os.listdir = listdir"; fi
+  : > "$t/rmlog"; COPY_ENV="CT_NAME_PREFIX=ir-ct-202612290000007a3f" copy "$t/log12" "$hook" "$after" "$t/busy"
+  name=$(sed -n "s|^removed $own/||p" "$t/cleaned" 2>/dev/null)
+  [ "$rc" != 0 ] && [ ! -s "$t/log12" ] && [ -n "$name" ] && ok || no "a clean-up $when the copy: exit $rc, removed '$name': $out $(cat "$t/log12")"
+  [ -s "$t/rmlog" ] && ! grep -qF "/$name" "$t/rmlog" && ok || no "a clean-up $when the copy removes the folder under its own name: $(cat "$t/rmlog")"
+  [ $when = after ] || { [[ $out == *"No such file or directory: '$own/$name/src'"* ]] && ok || no "the copy goes on after a clean-up: $out"; }
+  empty && ok || no "a clean-up $when the copy leaves something: $(ls "$own")"; mv "$t/cleaned" "$t/cleaned.$when"
+done; mv "$t/bin4/rm" "$t/rm-stub"
+
 # What a killed run left goes once it is old; a new one, a link and a folder of another name stay.
 mkdir -p "$own/ir-ct-1-2.abcDEF/src/m" "$own/ir-ct-3-4.abcDEF/src" "$own/other" "$own/ir-ct-5-6.toolong"; : > "$own/ir-ct-1-2.abcDEF/src/m/f"; ln -s "$t/out" "$own/ir-ct-1-2.abcDEF/src/l"; chmod 555 "$own/ir-ct-1-2.abcDEF/src/m"; mkdir -p "$own/ir-ct-1-2.abcDEF/src/none/x"; chmod 000 "$own/ir-ct-1-2.abcDEF/src/none"
 ln -s "$t/out" "$own/ir-ct-7-8.abcDEF"; touch -t 202001010000 "$own/ir-ct-1-2.abcDEF" "$own/other" "$own/ir-ct-5-6.toolong"; touch -h -t 202001010000 "$own/ir-ct-7-8.abcDEF"
@@ -379,7 +405,7 @@ XDG_STATE_HOME="$t/nostate" clean "ir-ct-$run_id-"; [ "$rc" = 0 ] && [ ! -e "$t/
 echo "ir-ct-$run_id-9-stuck" >> "$t/log10.names"; clean "ir-ct-$run_id-"
 [ "$rc" = 1 ] && ok || no "a container that stays: exit $rc, want 1"
 : > "$t/log10.names"; clean "ir-ct-$run_id-"; [ "$rc" = 0 ] && [ -z "$out" ] && ok || no "nothing to clean up: exit $rc: $out"
-PS_FAILS=1; export PS_FAILS; clean "ir-ct-$run_id-"; unset PS_FAILS; [ "$rc" = 1 ] && ok || no "a list that fails: exit $rc, want 1"
+mkdir -p "$own/ir-ct-$run_id-1-2.aaaaaa"; PS_FAILS=1; export PS_FAILS; clean "ir-ct-$run_id-"; unset PS_FAILS; [ "$rc" = 1 ] && empty && ok || no "a list that fails: exit $rc, want 1, and the copies gone: $(ls "$own")"
 for bad in ir-ct ir-ct- "ir-ct-$run_id" "ir-ct-$run_id-sec-" "ir-ct-${run_id%?}-" "ir-ct-${run_id}0-" ir-ct-20261228120000XXXX- "xir-ct-$run_id-" "ir-ct-$run_id-*" "ir-ct-$run_id-
 ir-ct-"; do
   clean "$bad"; [ "$rc" = 2 ] && [ ! -s "$t/log10" ] && ok || no "clean-up with '$bad': exit $rc, want 2, and no call"

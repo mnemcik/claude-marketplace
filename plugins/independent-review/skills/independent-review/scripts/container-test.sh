@@ -85,6 +85,9 @@ def copy(src, dst):
     for n in os.listdir(src):
         if n == ".git":
             continue
+        # A clean-up renames the folder before it removes it: then nothing more is written there.
+        if not os.path.samestat(os.stat(sys.argv[2], follow_symlinks=False), root):
+            raise OSError("another folder is in the place of the copy")
         kind = stat.S_IFMT(os.lstat(n, dir_fd=src).st_mode)
         if kind == stat.S_IFLNK:
             os.symlink(os.readlink(n, dir_fd=src), n, dir_fd=dst)
@@ -166,7 +169,9 @@ except (OSError, ValueError):
 what = "copying the checkout failed (did it change meanwhile?)"
 try:
     if sys.argv[1] == "copy":
-        copy(os.open(".", READ | os.O_DIRECTORY), os.open(sys.argv[2], READ | os.O_DIRECTORY))
+        to = os.open(sys.argv[2], READ | os.O_DIRECTORY)
+        root = os.fstat(to)
+        copy(os.open(".", READ | os.O_DIRECTORY), to)
     else:
         what = "removing a snapshot copy failed"
         drop(os.open(os.path.dirname(sys.argv[2]), READ | os.O_DIRECTORY), os.path.basename(sys.argv[2]))
@@ -186,43 +191,79 @@ find_py() {
 run_py() { find_py && "$python" -I -X utf8 -c "$py" "$@"; }
 
 no_ctl() { case $1 in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac; }
-# The script's own folder. Its real path goes to $own; it is made when $1 is "make".
+# Whether folder $1 is the current folder or lies in it. Compared as folders, not as text: a disk may take two spellings for one.
+in_here() {
+  local d=$1
+  while :; do
+    [ ! "$d" -ef . ] || return 0
+    [ "$d" != / ] || return 1
+    d=${d%/*}; d=${d:-/}
+  done
+}
+# The real path of folder $1. The dot keeps a line break at the end of a name, for the checks after it.
+real_path() { local r; r=$(cd -P "$1" && printf '%s.' "$PWD") || die "can't open the folder $1"; real=${r%.}; }
+usable_path() {
+  no_ctl "$1"
+  case $1 in *[,\"]*) die "the path of the folder for the snapshot copy holds a comma or a quote (it is part of a --mount option): $1" ;; esac
+}
+# The script's own folder. Its real path goes to $own. With "make" it is made where it is missing, one level at a time, each
+# checked before the next, and only outside the checkout, which is the current folder then.
 own=""
 own_folder() {
-  local d p
+  local d p there open real
   case ${XDG_STATE_HOME:-} in /*) d=$XDG_STATE_HOME ;; *) d=${HOME:-}/.local/state ;; esac
   case $d in /.local/state|[!/]*) die "no folder for the snapshot copy: neither XDG_STATE_HOME nor HOME is an absolute path" ;; esac
-  d=$d/independent-review/snapshots
-  if [ "$1" = make ]; then (umask 077 && mkdir -p "$d") || die "can't make the folder for the snapshot copy: $d"
-  elif [ ! -d "$d" ]; then return 0
+  if [ "$1" = make ]; then
+    there=$d
+    while [ ! -d "$there" ]; do there=${there%/*}; there=${there:-/}; done
+    real_path "$there"
+    usable_path "$real${d#"$there"}"
+    ! in_here "$real" || die "the folder for the snapshot copy lies in the checkout: $d"
+    (umask 077 && mkdir -p "$d") || die "can't make the folder for the snapshot copy: $d"
+  elif [ ! -d "$d/independent-review/snapshots" ]; then return 0
   fi
-  for p in "${d%/*}" "$d"; do
+  for p in "$d/independent-review" "$d/independent-review/snapshots"; do
+    # A run that starts at the same time may make it first.
+    [ -e "$p" ] || [ -L "$p" ] || mkdir -m 700 "$p" 2>/dev/null || [ -d "$p" ] || die "can't make the folder for the snapshot copy: $p"
     { [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ]; } || die "not a folder of yours, or a link: $p"
-    [ -z "$(find "$p" -prune \( -perm -020 -o -perm -002 \))" ] || die "others can write to the folder for the snapshot copy: $p"
+    open=$(find "$p" -prune \( -perm -020 -o -perm -002 \)) || die "can't check who can write to the folder for the snapshot copy: $p"
+    [ -z "$open" ] || die "others can write to the folder for the snapshot copy: $p"
   done
-  # The dot keeps a line break at the end of a name, for the check after it.
-  own=$(cd -P "$d" && printf '%s.' "$PWD") || die "can't open the folder for the snapshot copy: $d"
-  own=${own%.}
-  no_ctl "$own"
-  case $own in *[,\"]*) die "the path of the folder for the snapshot copy holds a comma or a quote (it is part of a --mount option): $own" ;; esac
+  real_path "$p"
+  usable_path "$real"
+  [ "$1" != make ] || ! in_here "$real" || die "the folder for the snapshot copy lies in the checkout: $real"
+  own=$real
 }
 # A run's folder there: <container name>.<6 letters or digits>, a real folder. Nothing else is ever removed.
 is_run() {
   local LC_ALL=C re='^[A-Za-z0-9][A-Za-z0-9_.-]*-[0-9]+-[0-9]+\.[A-Za-z0-9]{6}$'
   [[ ${1##*/} =~ $re ]] && [ "${1%/*}" = "$own" ] && [ -d "$1" ] && [ ! -L "$1" ]
 }
-# rm follows no link; what it can't remove (Go's module cache is read-only) goes with the program above.
+# It is renamed first, in one step, to a longer name of the same form: a script that still uses it finds nothing under its own
+# name and stops, instead of going on with a part of the copy. rm follows no link; what it can't remove (Go's module cache is
+# read-only) goes with the program above. Tried again, because such a script can still be writing.
 drop_run() {
+  local gone n
   is_run "$1" || return 0
-  rm -rf "$1" 2>/dev/null || true
-  [ ! -d "$1" ] || run_py drop "$1"
+  gone="${1%.*}-$$-$RANDOM.${1##*.}"
+  { [ ! -e "$gone" ] && [ ! -L "$gone" ] && mv "$1" "$gone"; } || { echo "container-test: can't take away the snapshot copy $1" >&2; return 1; }
+  for n in 1 2 3; do
+    rm -rf "$gone" 2>/dev/null || true
+    [ -d "$gone" ] || return 0
+    if run_py drop "$gone" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  run_py drop "$gone"
 }
 
 clean_up() {
   local LC_ALL=C names n rc=0 re='^ir-ct-[0-9]{14}[0-9a-f]{4}-$'
   [[ $1 =~ $re ]] || die "--clean-up needs the complete prefix of one run: ir-ct-<14 digits and 4 hex digits>-"
-  need_rt
-  names=$("$rt" ps -a --format '{{.Names}}') || { echo "container-test: can't list the containers" >&2; exit 1; }
+  # Without the runtime, or when it doesn't answer, the copies go all the same.
+  names=""
+  if [ -z "$rt" ]; then echo "container-test: neither podman nor docker found" >&2; rc=3
+  else names=$("$rt" ps -a --format '{{.Names}}') || { echo "container-test: can't list the containers" >&2; names="" rc=1; }
+  fi
   while IFS= read -r n; do
     case $n in "$1"*) ;; *) continue ;; esac
     if "$rt" rm -f "$n" >/dev/null; then echo "removed $n"; else echo "container-test: can't remove $n" >&2; rc=1; fi
@@ -303,12 +344,6 @@ case $prefix in
 esac
 name="$prefix-$$-$RANDOM"
 own_folder make
-d=$own
-while :; do # compared as folders, not as text: a disk may take two spellings for one
-  [ ! "$d" -ef . ] || die "the folder for the snapshot copy lies in the checkout: $own"
-  [ "$d" != / ] || break
-  d=${d%/*}; d=${d:-/}
-done
 for d in "$own"/*; do
   if is_run "$d" && [ -n "$(find "$d" -prune -mtime +3)" ]; then drop_run "$d" || true; fi
 done

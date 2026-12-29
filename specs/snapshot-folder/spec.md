@@ -1,6 +1,6 @@
 # Spec: the snapshot copy lies in a folder of the script's own
 
-- **Version:** `independent-review` 0.8.0. Size: **S**, one pull request.
+- **Version:** `independent-review` 0.8.0, marked breaking: Python 3 is needed, and the container runtime has to share another folder. Size: **S**, one pull request.
 - **Based on:** `main` at `81db627`. The script is `skills/independent-review/scripts/container-test.sh`.
 - **Related:** #42 (point 2 is solved here), #14 (one symptom, a copy that stays behind, is solved
   here), #152 (solved here).
@@ -12,8 +12,8 @@
 folder of its own there, `<container name>.<random>`, with the copy in `src` and the empty home in `home`.
 
 **R2. Refusals,** with exit 2 and before the runtime is called: no absolute base folder; the folder or the one above it is a
-link, isn't the user's, or can be written by others; its path holds a comma, a quote or a control character; it can't be made; it
-lies in the checkout.
+link, isn't the user's, or can be written by others; its path holds a comma, a quote or a control character; it can't be made or
+checked; it lies in the checkout. A refused run makes no folder that it would then refuse.
 
 **R3. `--scratch` and `TMPDIR`** no longer say where anything goes. `--scratch` is accepted and prints that it has no effect.
 
@@ -31,7 +31,9 @@ lies in the checkout.
 
 **R6. Cleaning up.** A run removes its folder at its end. `--clean-up` removes a run's containers, then its folders, and prints
 each. A folder older than three to four days, longer than any run can take, goes at the next run. A read-only folder in a copy
-no longer keeps it there. No link is followed, and only folders with the script's own form of name are touched.
+no longer keeps it there. A folder is renamed before it is removed, so a run that still uses it stops instead of going on with a
+part of its copy. `--clean-up` removes the folders also when the runtime is missing or doesn't answer, and then exits with 3 or 1.
+No link is followed, and only folders with the script's own form of name are touched.
 
 **R7. In the copy, the host's git runs only `init`, `add` and `commit`,** with its automatic housekeeping off, so no git process
 outlives the commit, and without the caller's `GIT_*` variables (#152).
