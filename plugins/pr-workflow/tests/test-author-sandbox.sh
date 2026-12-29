@@ -339,13 +339,19 @@ part_tmp() {
   for x in "$tmp/cfg/settings.json" "$tmp/ws/.claude/settings.json" "$tmp/ws/.claude/settings.local.json"; do name_env "$x" '"/x/env"'; refuses "set in $x" "already set in the \`env\` of $x,"; done
   git -c init.defaultBranch=main init -q "$tmp/m"; git -C "$tmp/m" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/m" worktree add -q "$tmp/wt" 2>/dev/null; mkdir "$tmp/m/.claude"
   name_env "$tmp/m/.claude/settings.local.json" '"/x/env"'; s "${A[@]}" --dir "$tmp/wt"; is "set in the main checkout of a worktree" "$rc" 1; has "it says where" "$out" "the \`env\` of $tmp/m/.claude/settings.local.json,"
+  # The order: all four are set, and the first is taken away each time. An empty one hides those after it.
+  mkdir -p "$tmp/wt/.claude"; x="$tmp/wt/.claude"; for f in "$x/settings.local.json" "$x/settings.json" "$tmp/cfg/settings.json"; do name_env "$f" '"/x/env"'; done
+  for f in "$tmp/m/.claude/settings.local.json" "$x/settings.local.json" "$x/settings.json" "$tmp/cfg/settings.json"; do
+    s "${A[@]}" --dir "$tmp/wt"; has "the next in the order" "$out" "the \`env\` of $f,"; name_env "$f" '""'; s "${A[@]}" --dir "$tmp/wt"; is "an empty $f hides the rest: $out" "$rc" 2; name_env "$f" null
+  done
   reset; echo "{\"protect\":[\"$tmp/t\"]}" > "$sbf"; refuses "its place is protected" "where its temporary folder goes"
   s --role intake; hasnt "no other role has one" "$out" TMPDIR; hasnt "nor the variable" "$out" CLAUDE_ENV_FILE
-  user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; hasnt "nor an author without the sandbox" "$out" TMPDIR; reset
+  user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; hasnt "nor an author without the sandbox" "$out" TMPDIR
+  CLAUDE_ENV_FILE=/x/env s "${A[@]}"; is "which starts with the variable set: $out" "$rc" 2; reset; CLAUDE_ENV_FILE=/x/env s --role intake; is "so does the intake: $out" "$rc" 2; reset
 
   # In a window, and a resume. tmux, ps and `claude agents` are stand-ins.
   mkdir "$tmp/bin2"; export PATH="$tmp/bin2:$PATH" TMUX=fake PR_SESSION_WAIT=0 PR_SESSION_CLAUDE_PID=none
-  printf '#!/bin/bash\ncase "$1" in show-environment) case "$*" in *" -g "*) f=global ;; *) f=own ;; esac; cat "$STUB/tmux-$f" 2>/dev/null ;; display) case "$*" in *socket_path*) echo "/s,7,\\$3" ;; *pane_id*) echo "%%7 4242" ;; *) echo sess ;; esac ;; list-windows) case "$*" in *" -a "*) echo "@9" ;; esac ;; new-window) echo "@9" ;; esac\n' > "$tmp/bin2/tmux"
+  printf '#!/bin/bash\ncase "$1" in show-environment) case "$*" in *" -g "*) f=global ;; *"-t =other "*) f=other ;; *) f=own ;; esac; cat "$STUB/tmux-$f" 2>/dev/null ;; display) case "$*" in *socket_path*) echo "/s,7,\\$3" ;; *pane_id*) echo "%%7 4242" ;; *) echo sess ;; esac ;; list-windows) case "$*" in *" -a "*) echo "@9" ;; esac ;; new-window) echo "@9" ;; esac\n' > "$tmp/bin2/tmux"
   printf '#!/bin/bash\necho "1 1 init"\n' > "$tmp/bin2/ps"
   printf '#!/bin/bash\n[ "$1" != agents ] || { echo "[]"; exit; }\nexec "%s/bin/claude" "$@"\n' "$tmp" > "$tmp/bin2/claude"; chmod +x "$tmp"/bin2/*
   s "${A[@]}"; is "a start in a window: $out" "$rc" 0
@@ -356,7 +362,11 @@ part_tmp() {
   echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-own"; rm "$STUB/tmux-global"; s "${A[@]}" --window v; has "set in the tmux session only" "$out" "already set in tmux's environment,"; rm "$STUB/tmux-own"
   r() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w 2>&1 </dev/null); rc=$?; }
   CLAUDE_ENV_FILE=/x/env r; is "a resume follows the same rule" "$rc" 1; has "it says where" "$out" "already set in this shell"
-  out=$(CLAUDE_ENV_FILE=/x/env "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "and --check says so: $out" "$?" 1
+  out=$(CLAUDE_ENV_FILE=/x/env "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "and --check too" "$?" 1; has "it says where" "$out" "already set in this shell"
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-other"; for x in --check ""; do
+    out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w --tmux-session other $x 2>&1 </dev/null); is "set in the named tmux session, resume $x" "$?" 1; has "it says where" "$out" "already set in tmux's environment,"
+  done; rm "$STUB/tmux-other"
+  name_env "$tmp/cfg/settings.json" '"/x/env"'; r; is "a resume looks at the settings too" "$rc" 1; has "it says where" "$out" "already set in the \`env\` of $tmp/cfg/settings.json,"; name_env "$tmp/cfg/settings.json" null
   echo mine > "$a/pr.md"; chmod 777 "$a"; r; is "others could write there: $out" "$rc" 1; has "it says so" "$out" "writable by others"; chmod 700 "$a"; r; is "a resume: $out" "$rc" 0; is "its files are still there" "$(cat "$a/pr.md")" mine; has "the same folder" "$(cat "$d/launcher.sh")" "PR_WORKFLOW_TMPDIR=$a"
   rm -r "$a"; r; is "a resume without the folder: $out" "$rc" 0; [ -d "$a" ] && ok || no "it isn't made again"
   for x in link broken file; do

@@ -3,7 +3,7 @@
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/156
 - **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/156#issuecomment-8175747003, with one addition: a value that a
   `SessionStart` hook writes to its `CLAUDE_ENV_FILE` still reaches the commands (second row of the table below, criterion 10).
-- **Version:** `pr-workflow` 0.33.0, not breaking.
+- **Version:** `pr-workflow` 0.33.0, breaking for setups that set `CLAUDE_ENV_FILE` themselves (R2.1).
 - **Based on:** `main` at `81db627` (0.32.0). Paths are under `plugins/pr-workflow/`.
 
 ## What changes
@@ -45,13 +45,15 @@ start folder (`<window>.XXXXXX`, random). It uses the real path (`/private/tmp/â
 **R2, how commands get it.** `pr-session` writes the script `env.sh` into the start folder, which an author can't change, and
 sets `CLAUDE_ENV_FILE` to it and `PR_WORKFLOW_TMPDIR` to the folder, in the launcher and in the command that `--print` prints.
 `CLAUDE_ENV_FILE` is also in the `env` of the session's `--settings`, by its absolute path.
+
 1. An author doesn't start while `CLAUDE_ENV_FILE` has a value already: in the `env` of a settings file that the session would
    load, in the shell, or, for a window, in tmux's environment. The settings files go first, in the order above, and an empty
    value there counts as none. The refusal names where it is set, and says to remove it or to start without the sandbox. No
    path is looked at. A resume, with `--check` too, follows the same rule. Settings managed for the whole machine aren't
    looked at (README, known gaps).
 
-The script
+The script:
+
 2. makes the folder again if the system cleared it during a long session;
 3. exports `TMPDIR`. When a link, no folder or somebody else's folder is there by then, it says so and sets a `TMPDIR` that
    can't exist, so that what is there isn't used and `whoami` fails.

@@ -785,8 +785,8 @@ sandbox_check() {
   for f in "${tops[@]}"; do
     for w in settings.json settings.local.json; do ! sb_loosens "$f/.claude/$w" "the start folder's settings" || no "$SB_ERROR, which would loosen it"; done
   done
-  # CLAUDE_ENV_FILE has to be the launcher's own (#156). One that is set already would run somebody's file ahead of every
-  # command, or keep the launcher's from running, so it refuses the start. A settings file's `env` goes before the shell's,
+  # CLAUDE_ENV_FILE has to be the launcher's own (#156), and its value in --settings wins over all of these. So one that is
+  # set already would be dropped without a word: it refuses the start instead. A settings file's `env` goes before the shell's,
   # also when it is empty there; the order is the one Claude Code 2.1.358 was seen to use.
   w="" l=""
   for p in "${tops[${#tops[@]}-1]}/.claude/settings.local.json" "$dir/.claude/settings.local.json" "$dir/.claude/settings.json" "$user_settings"; do
@@ -795,9 +795,9 @@ sandbox_check() {
     [ -z "$w" ] || { l="the \`env\` of $p"; break; }
   done
   if [ -z "$w" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then w="=$CLAUDE_ENV_FILE" l="this shell"; fi
-  # A window gets tmux's environment: the tmux session's own, else the global one.
+  # A window gets tmux's environment: the tmux session's own, else the global one. --check has no `session` yet.
   if [ -z "$w" ] && [ "$manual" = 0 ]; then
-    p=$(tmux show-environment ${session:+-t "$session"} CLAUDE_ENV_FILE 2>/dev/null) || p=$(tmux show-environment -g CLAUDE_ENV_FILE 2>/dev/null) || p=""
+    l=${session:-${tsession:+=$tsession}}; p=$(tmux show-environment ${l:+-t "$l"} CLAUDE_ENV_FILE 2>/dev/null) || p=$(tmux show-environment -g CLAUDE_ENV_FILE 2>/dev/null) || p=""
     case "$p" in CLAUDE_ENV_FILE=*) w="=${p#*=}" l="tmux's environment" ;; esac
   fi
   case "$w" in ''|=) ;; *) no "CLAUDE_ENV_FILE is already set in $l, and an author in the sandbox needs it for its own temporary folder. Remove it there, or start without the sandbox" ;; esac
