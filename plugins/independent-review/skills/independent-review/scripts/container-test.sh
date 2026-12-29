@@ -18,13 +18,18 @@
 # from the source) and a dependency cache volume: no home directory, credentials, SSH
 # agent or host paths. It is removed afterwards, also on timeout or interrupt.
 #
+# The copy lies in a folder of the script's own, independent-review/snapshots below
+# $XDG_STATE_HOME (an absolute path; default ~/.local/state), for every call. A folder
+# that a killed run left there goes at a later run, once it is more than three days old.
+# Python 3 makes the copy: without it the script exits 3, as without a runtime.
+#
 # Options, before the four arguments. Each wins over its variable, which still works. With
 # options the whole call is one plain command, which a sandbox's exclusion list can match;
 # with a variable in front it can't.
 #      --name-prefix <prefix>  (CT_NAME_PREFIX)  container name prefix (default ir-ct): the
 #                container is named <prefix>-<pid>-<random>, so --clean-up finds every
 #                container of one run
-#      --scratch <dir>  (TMPDIR)  existing folder for the snapshot copy and the empty home
+#      --scratch <dir>  has no effect any more, and says so; accepted so that older calls run
 #      --cache-key <key>  (CT_CACHE_KEY)  extra cache key, e.g. owner/repo (default: none;
 #                cache per image)
 #      --timeout <seconds>  (CT_TIMEOUT)  per phase, at most 5 digits (default 300; the
@@ -33,7 +38,8 @@
 #      CT_CACHE_DIR  cache path inside the container (default /cache)
 #      CT_ENV  extra `-e` pairs, space-separated, no globbing
 #
-# --clean-up removes every container of one review run and prints each name. It takes only
+# --clean-up removes every container of one review run, then the run's folders with the
+# snapshot copies, and prints each name. It takes only
 # the complete prefix as the skill makes it: ir-ct-, the run id (14 digits and 4 hex
 # digits) and a dash, so a short one can't reach another run's containers.
 #
@@ -64,6 +70,119 @@ else rt=""
 fi
 need_rt() { [ -n "$rt" ] || { echo "container-test: neither podman nor docker found" >&2; exit 3; }; }
 
+# The program for what the shell can't do safely with paths. "copy": the current folder into the one that is named. "drop":
+# removes a folder. Both reach every entry through its opened parent folder and never through a link. "copy" makes every
+# entry new, so two names that the disk takes for one stop it; it opens without waiting, so a pipe can't hold it, and goes
+# by what was opened, not by what was listed. It stands in quotes, not in a here-document, which bash keeps in a temporary
+# file. So: no single quote in it.
+py='
+import os, stat, sys
+
+READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+
+def copy(src, dst, top):
+    for n in os.listdir(src):
+        if top and n == ".git":
+            continue
+        kind = stat.S_IFMT(os.lstat(n, dir_fd=src).st_mode)
+        if kind == stat.S_IFLNK:
+            os.symlink(os.readlink(n, dir_fd=src), n, dir_fd=dst)
+        if kind not in (stat.S_IFDIR, stat.S_IFREG):
+            continue
+        s = os.open(n, READ, dir_fd=src)
+        try:
+            m = os.fstat(s)
+            if stat.S_IFMT(m.st_mode) != kind:
+                raise OSError("%r is another kind of file now" % n)
+            if kind == stat.S_IFDIR:
+                os.mkdir(n, 0o700, dir_fd=dst)
+                d = os.open(n, READ | os.O_DIRECTORY, dir_fd=dst)
+            else:
+                d = os.open(n, NEW, 0o600, dir_fd=dst)
+            try:
+                if kind == stat.S_IFDIR:
+                    copy(s, d, False)
+                else:
+                    while True:
+                        b = os.read(s, 1 << 20)
+                        if not b:
+                            break
+                        while b:
+                            b = b[os.write(d, b):]
+                os.fchmod(d, m.st_mode & 0o777)
+                os.utime(d, ns=(m.st_atime_ns, m.st_mtime_ns))
+            finally:
+                os.close(d)
+        finally:
+            os.close(s)
+
+def drop(parent, n):
+    if not stat.S_ISDIR(os.lstat(n, dir_fd=parent).st_mode):
+        os.unlink(n, dir_fd=parent)
+        return
+    try:
+        d = os.open(n, READ | os.O_DIRECTORY, dir_fd=parent)
+    except PermissionError:
+        if os.chmod not in os.supports_follow_symlinks:
+            raise
+        os.chmod(n, 0o700, dir_fd=parent, follow_symlinks=False)
+        d = os.open(n, READ | os.O_DIRECTORY, dir_fd=parent)
+    try:
+        os.fchmod(d, 0o700)
+        for e in os.listdir(d):
+            drop(d, e)
+    finally:
+        os.close(d)
+    os.rmdir(n, dir_fd=parent)
+
+what = "copying the checkout failed (did it change meanwhile?)"
+try:
+    if sys.argv[1] == "copy":
+        copy(os.open(".", READ | os.O_DIRECTORY), os.open(sys.argv[2], READ | os.O_DIRECTORY), True)
+    else:
+        what = "removing a snapshot copy failed"
+        drop(os.open(os.path.dirname(sys.argv[2]), READ | os.O_DIRECTORY), os.path.basename(sys.argv[2]))
+except FileExistsError as e:
+    sys.exit("container-test: %s: the disk takes two of its names for one: %s" % (what, e))
+except (OSError, RecursionError, NotImplementedError) as e:
+    sys.exit("container-test: %s: %s" % (what, e))
+'
+run_py() { python3 -I -X utf8 -c "$py" "$@"; }
+
+no_ctl() { case $1 in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac; }
+# The script's own folder. Its real path goes to $own; it is made when $1 is "make".
+own=""
+own_folder() {
+  local d p
+  case ${XDG_STATE_HOME:-} in /*) d=$XDG_STATE_HOME ;; *) d=${HOME:-}/.local/state ;; esac
+  case $d in /.local/state|[!/]*) die "no folder for the snapshot copy: neither XDG_STATE_HOME nor HOME is an absolute path" ;; esac
+  d=$d/independent-review/snapshots
+  if [ "$1" = make ]; then (umask 077 && mkdir -p "$d") || die "can't make the folder for the snapshot copy: $d"
+  elif [ ! -d "$d" ]; then return 0
+  fi
+  for p in "${d%/*}" "$d"; do
+    { [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ]; } || die "not a folder of yours, or a link: $p"
+    [ -z "$(find "$p" -prune \( -perm -020 -o -perm -002 \))" ] || die "others can write to the folder for the snapshot copy: $p"
+  done
+  # The dot keeps a line break at the end of a name, for the check after it.
+  own=$(cd -P "$d" && printf '%s.' "$PWD") || die "can't open the folder for the snapshot copy: $d"
+  own=${own%.}
+  no_ctl "$own"
+  case $own in *[,\"]*) die "the path of the folder for the snapshot copy holds a comma or a quote (it is part of a --mount option): $own" ;; esac
+}
+# A run's folder there: <container name>.<6 letters or digits>, a real folder. Nothing else is ever removed.
+is_run() {
+  local LC_ALL=C re='^[A-Za-z0-9][A-Za-z0-9_.-]*-[0-9]+-[0-9]+\.[A-Za-z0-9]{6}$'
+  [[ ${1##*/} =~ $re ]] && [ "${1%/*}" = "$own" ] && [ -d "$1" ] && [ ! -L "$1" ]
+}
+# rm follows no link; what it can't remove (Go's module cache is read-only) goes with the program above.
+drop_run() {
+  is_run "$1" || return 0
+  rm -rf "$1" 2>/dev/null || true
+  [ ! -d "$1" ] || run_py drop "$1"
+}
+
 clean_up() {
   local LC_ALL=C names n rc=0 re='^ir-ct-[0-9]{14}[0-9a-f]{4}-$'
   [[ $1 =~ $re ]] || die "--clean-up needs the complete prefix of one run: ir-ct-<14 digits and 4 hex digits>-"
@@ -72,7 +191,13 @@ clean_up() {
   while IFS= read -r n; do
     case $n in "$1"*) ;; *) continue ;; esac
     if "$rt" rm -f "$n" >/dev/null; then echo "removed $n"; else echo "container-test: can't remove $n" >&2; rc=1; fi
-  done <<< "$names"
+  done < <(printf '%s\n' "$names")
+  own_folder find
+  [ -n "$own" ] || exit $rc
+  for n in "$own/$1"*; do
+    is_run "$n" || continue
+    if drop_run "$n"; then echo "removed $n"; else rc=1; fi
+  done
   exit $rc
 }
 
@@ -84,7 +209,7 @@ while [ $# -gt 0 ]; do
   esac
   case $1 in
     --name-prefix) CT_NAME_PREFIX=$2 ;;
-    --scratch) [ -d "$2" ] || die "--scratch: no such folder: $2"; TMPDIR=$2 ;;
+    --scratch) echo "container-test: --scratch has no effect any more: the snapshot copy lies in the script's own folder" >&2 ;;
     --cache-key) CT_CACHE_KEY=$2 ;;
     --timeout) CT_TIMEOUT=$2 ;;
     --clean-up) [ $# -eq 2 ] || usage; clean_up "$2" ;;
@@ -115,17 +240,12 @@ cache=${CT_CACHE_DIR:-/cache}
 
 need_rt
 [ -d "$src" ] || die "no such checkout: $src"
-# The scratch folder by its real path. The dot keeps a line break at the end of a name, for the check after it.
-TMPDIR=${TMPDIR:-/tmp}
-case $TMPDIR in -*) die "the scratch folder starts with a dash: $TMPDIR" ;; esac
-no_ctl() { case $1 in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac; }
-no_ctl "$src$TMPDIR"
-TMPDIR=$(cd -P "$TMPDIR" && printf '%s.' "$PWD") || die "can't open the scratch folder"
-TMPDIR=${TMPDIR%.}
+python3 -I -c '' >/dev/null 2>&1 || { echo "container-test: python3 not found, or it doesn't start; it copies the checkout" >&2; exit 3; }
+no_ctl "$src"
 # The checkout is entered once, tested from inside and copied from inside: a folder that takes its place on the disk
 # meanwhile is never looked at.
 cd -P "$src" || die "can't open the checkout"
-no_ctl "$TMPDIR$PWD"
+no_ctl "$PWD"
 [ -d ./.git ] || [ -f ./.git ] || die "not a checkout (no .git at its top): $src"
 
 hash() {
@@ -147,14 +267,21 @@ case $prefix in
   *[!"$alnum"_.-]*) echo "container-test: CT_NAME_PREFIX may hold only ASCII letters, digits, _ . -" >&2; exit 2 ;;
 esac
 name="$prefix-$$-$RANDOM"
-work=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-test.XXXXXX")
-case $work in
-  *,*) echo "container-test: TMPDIR must not contain a comma (it is part of a --mount option)" >&2; rm -rf "$work"; exit 2 ;;
-esac
-nohome="" # not one from the environment, which the clean-up would remove
+own_folder make
+d=$own
+while :; do # compared as folders, not as text: a disk may take two spellings for one
+  [ ! "$d" -ef . ] || die "the folder for the snapshot copy lies in the checkout: $own"
+  [ "$d" != / ] || break
+  d=${d%/*}; d=${d:-/}
+done
+for d in "$own"/*; do
+  if is_run "$d" && [ -n "$(find "$d" -prune -mtime +3)" ]; then drop_run "$d" || true; fi
+done
+work=$(mktemp -d "$own/$name.XXXXXX") || die "can't make a folder in $own"
+snap=$work/src nohome=$work/home
 cleanup() {
   "$rt" rm -f "$name" >/dev/null 2>&1 || true
-  rm -rf "$work" ${nohome:+"$nohome"} || true
+  drop_run "$work" || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -163,17 +290,19 @@ trap 'exit 130' INT TERM
 # often call git, so the copy is a fresh repository. Host git runs with no global or
 # system config (no filter drivers, signing or hooks the checkout's .gitattributes
 # could reach), so none of the project's code runs on the host. Symlinks are copied
-# as symlinks, not followed.
-tar --exclude=./.git -cf - . | (cd "$work" && tar -xf -)
+# as symlinks, not followed; sockets, pipes and devices are left out.
+mkdir "$snap" "$nohome"
+run_py copy "$snap" || exit 2
 cd /
 # The exclusion compares letters, the disk may not: with a folder named .Git, git would take over its settings. So the
 # disk is asked.
-{ [ ! -e "$work/.git" ] && [ ! -L "$work/.git" ]; } || die "the copy already holds a .git (is the checkout's spelled differently?), so git would read its settings: $src"
-nohome=$(mktemp -d "${TMPDIR:-/tmp}/ir-container-nohome.XXXXXX")
+{ [ ! -e "$snap/.git" ] && [ ! -L "$snap/.git" ]; } || die "the copy already holds a .git (is the checkout's spelled differently?), so git would read its settings: $src"
+# These three git commands are the only ones that run in the copy on the host. Others (git status, for one) also read the
+# settings of a repository nested in it, which can name programs to start.
 hostgit() {
   # HOME and XDG_CONFIG_HOME too: git older than 2.32 ignores GIT_CONFIG_GLOBAL.
   HOME="$nohome" XDG_CONFIG_HOME="$nohome" \
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$work" \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$snap" \
     -c core.hooksPath=/dev/null -c commit.gpgsign=false \
     -c user.name=snapshot -c user.email=snapshot@invalid "$@"
 }
@@ -185,7 +314,7 @@ vol="ir-cache-$(printf '%s|%s' "$image" "${CT_CACHE_KEY:-}" | hash)"
 "$rt" volume inspect "$vol" >/dev/null 2>&1 || "$rt" volume create "$vol" >/dev/null
 
 common=(--rm --name "$name" --cap-drop=ALL --security-opt=no-new-privileges
-  --pids-limit=1024 --memory=4g -w /src --mount "type=bind,source=$work,target=/src"
+  --pids-limit=1024 --memory=4g -w /src --mount "type=bind,source=$snap,target=/src"
   -e HOME=/tmp -e GOMODCACHE="$cache/gomod" -e GOCACHE=/tmp/gocache
   -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local -e npm_config_cache="$cache/npm")
 set -f
@@ -217,11 +346,10 @@ phase() {
 echo "== prepare (network on, project code must not run): $prepare"
 phase "${common[@]}" -v "$vol:$cache" "$image" sh -c "$prepare"
 
-# The caller may have removed this run's scratch area (and with it the snapshot)
-# while the prepare phase ran: start no further container then. This check is for
+# A --clean-up may have removed this run's folder (and with it the snapshot) while the prepare phase ran: start no further container then. This check is for
 # the message; the guarantee is the --mount bind, which both runtimes refuse when
 # its source is missing (-v would make docker recreate it as root).
-[ -d "$work" ] || { echo "container-test: snapshot gone (run cleaned up); not starting the test phase" >&2; exit 2; }
+[ -d "$snap" ] || { echo "container-test: snapshot gone (run cleaned up); not starting the test phase" >&2; exit 2; }
 echo "== test (network off, cache read-only): $test"
 set +e
 phase "${common[@]}" --network=none -v "$vol:$cache:ro" "$image" sh -c "$test"
