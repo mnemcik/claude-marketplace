@@ -103,6 +103,12 @@ env PATH="$t/bin2:$PATH" STUB_LOG="$t/log4" TMPDIR="$t/tmp" bash "$script" "$t/s
 [ "$rc" = 2 ] && ok || no "removed snapshot: exit $rc, want 2"
 [ "$(grep -c '^run ' "$t/log4")" = 1 ] && ok || no "test phase started after the snapshot was removed"
 
+# The copy goes during the test phase, and the runtime says that all is well: the result doesn't count.
+mkdir -p "$t/bin8"; cp "$t/bin/sleep" "$t/bin8"; printf '#!/bin/bash\ncase "$*" in run*--network=none*) m=$(printf "%%s\\n" "$@" | sed -n "s/^type=bind,source=\\(.*\\),target=.*/\\1/p"); mv "$m" "$m.gone" ;; esac\nexit 0\n' > "$t/bin8/podman"; chmod +x "$t/bin8/podman"
+out=$(PATH="$t/bin8:$PATH" bash "$script" "$t/src" img true true 2>&1); rc=$?; [ "$rc" = 2 ] && [[ $out == *"during the test phase"* ]] && empty && ok || no "a copy that goes during the test phase: exit $rc, want 2: $out"
+# A long prefix: its folder could not be renamed any more.
+run "$t/log3" CT_NAME_PREFIX="$(printf 'a%.0s' $(seq 101))"; rc=$?; [ "$rc" = 2 ] && [ ! -s "$t/log3" ] && ok || no "a prefix of 101 characters: exit $rc, want 2"
+
 # The snapshot is mounted with --mount type=bind (refused for a missing source), never -v.
 grep -Eq -- '--mount type=bind,source=[^ ,]+,target=/src' "$t/log1" && ok || no "snapshot not mounted with --mount type=bind"
 grep -Eq -- ' -v [^ ]+:/src' "$t/log1" && no "snapshot mounted with -v" || ok
@@ -186,6 +192,8 @@ f="$t/st-other"; mkdir -p "$f/independent-review"; if chown 1 "$f/independent-re
 else echo "skipped: a folder of another user (this user can't give one away)"; fi
 folder "one that the group can write" "others can write" 'mkdir -p "$f/independent-review/snapshots"; chmod 770 "$f/independent-review/snapshots"'
 folder "one below a folder that all can write" "others can write" 'mkdir -p "$f/independent-review/snapshots"; chmod 757 "$f/independent-review"'
+folder "a .. in its path" "holds a .." 'f="$f/none/../x"'
+[ -z "$(ls -A "$t/st$n")" ] && ok || no "a path with .. left a folder: $(ls -A "$t/st$n")"
 folder "a comma in its path" "comma or a quote" 'mkdir "$f/a,b"; f="$f/a,b"'
 folder "a quote in its path" "comma or a quote" 'mkdir "$f/a\"b"; f="$f/a\"b"'
 folder "a line break in its path" "control character" 'mkdir "$f/a"$'"'\n'"'; f="$f/a"$'"'\n'"

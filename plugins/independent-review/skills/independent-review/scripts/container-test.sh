@@ -213,6 +213,7 @@ own_folder() {
   local d p there open real
   case ${XDG_STATE_HOME:-} in /*) d=$XDG_STATE_HOME ;; *) d=${HOME:-}/.local/state ;; esac
   case $d in /.local/state|[!/]*) die "no folder for the snapshot copy: neither XDG_STATE_HOME nor HOME is an absolute path" ;; esac
+  case $d/ in */../*) die "the path of the folder for the snapshot copy holds a ..: $d" ;; esac
   if [ "$1" = make ]; then
     there=$d
     while [ ! -d "$there" ]; do there=${there%/*}; there=${there:-/}; done
@@ -342,6 +343,7 @@ esac
 case $prefix in
   *[!"$alnum"_.-]*) echo "container-test: CT_NAME_PREFIX may hold only ASCII letters, digits, _ . -" >&2; exit 2 ;;
 esac
+[ ${#prefix} -le 100 ] || die "the name prefix is longer than 100 characters" # it is part of a folder's name, too
 name="$prefix-$$-$RANDOM"
 own_folder make
 for d in "$own"/*; do
@@ -426,5 +428,7 @@ set +e
 phase "${common[@]}" --network=none -v "$vol:$cache:ro" "$image" sh -c "$test"
 status=$?
 set -e
+# A --clean-up that couldn't stop the container took the copy away under it: what the tests said doesn't count then.
+[ -d "$snap" ] || { echo "container-test: snapshot gone (run cleaned up) during the test phase; its result doesn't count" >&2; exit 2; }
 echo "== exit $status"
 exit $status

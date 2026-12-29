@@ -11,7 +11,7 @@
 `$XDG_STATE_HOME`, if that is an absolute path, else below `~/.local/state`. The folder is made with mode 700. Each run has a
 folder of its own there, `<container name>.<random>`, with the copy in `src` and the empty home in `home`.
 
-**R2. Refusals,** with exit 2 and before the runtime is called: no absolute base folder; the folder or the one above it is a
+**R2. Refusals,** with exit 2 and before the runtime is called: no absolute base folder, or one with a `..` in its path; the folder or the one above it is a
 link, isn't the user's, or can be written by others; its path holds a comma, a quote or a control character; it can't be made or
 checked; it lies in the checkout. A refused run makes no folder that it would then refuse.
 
@@ -32,7 +32,7 @@ checked; it lies in the checkout. A refused run makes no folder that it would th
 **R6. Cleaning up.** A run removes its folder at its end. `--clean-up` removes a run's containers, then its folders, and prints
 each. A folder older than three to four days, longer than any run can take, goes at the next run. A read-only folder in a copy
 no longer keeps it there. A folder is renamed before it is removed, so a run that still uses it stops instead of going on with a
-part of its copy. `--clean-up` removes the folders also when the runtime is missing or doesn't answer, and then exits with 3 or 1.
+part of its copy; one whose copy goes during the test phase exits with 2, whatever the tests said. `--clean-up` removes the folders also when the runtime is missing or doesn't answer, and then exits with 3 or 1.
 No link is followed, and only folders with the script's own form of name are touched.
 
 **R7. In the copy, the host's git runs only `init`, `add` and `commit`,** with its automatic housekeeping off, so no git process
