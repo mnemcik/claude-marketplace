@@ -692,7 +692,7 @@ own_tmp() {
 identity=0 sandbox=0 env_before="" pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
+  local f g w p l i home rests hops tops checked tools ways links texts seen=: met=:
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -795,12 +795,15 @@ sandbox_check() {
   done
   if [ -n "$f" ]; then
     case "$f" in /*) ;; *) f="$dir/$f" ;; esac
+    real "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug"; l=$SB_REAL
     # Looked up once: what is checked here is what env.sh runs. SB_TRAIL holds the folders of the links on the way.
     real "$f"; env_before=$SB_REAL
     sb_plain "$env_before" || no "the path of the file in CLAUDE_ENV_FILE holds a character that a rule would read as a pattern: $env_before"
+    g=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || g=.git
+    case "$g" in /*) ;; *) g="$dir/$g" ;; esac
     # In tmp_root also lies Claude Code's own temporary folder, which every author can write. The next three are folders that
-    # Claude Code itself lets commands write: a linked worktree's Git folder in the main checkout, and two for logs.
-    for w in "$tmp_root" "${tops[${#tops[@]}-1]}/.git" "$home/.npm/_logs" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug" ${SB_WRITE[@]+"${SB_WRITE[@]}"} "$dir" ${folders[@]+"${folders[@]}"}; do
+    # Claude Code itself lets commands write: the Git folder that a linked worktree shares, and two for logs.
+    for w in "$tmp_root" "$g" "$home/.npm/_logs" "$l" ${SB_WRITE[@]+"${SB_WRITE[@]}"} "$dir" ${folders[@]+"${folders[@]}"}; do
       ! sb_in "$env_before" "$w" || no "the file in CLAUDE_ENV_FILE, $env_before, lies in $w, where commands can write"
       for p in ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}; do ! sb_in "$p" "$w" || no "the way to the file in CLAUDE_ENV_FILE, $f, goes through a link or \`..\` in $p, where commands can write"; done
     done

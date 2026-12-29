@@ -356,6 +356,7 @@ part_tmp() {
   echo '{}' > "$tmp/ws/.claude/settings.json"; name_env "$tmp/ws/.claude/settings.json" "$tmp/project.env"; now "the start folder's" project
   echo '{}' > "$tmp/ws/.claude/settings.local.json"; name_env "$tmp/ws/.claude/settings.local.json" "$tmp/local.env"; now "its local one" local
   rm "$tmp"/ws/.claude/settings*; name_env "$tmp/cfg/settings.json" ""; now "an empty one takes the shell's away" ""
+  jq '.env.CLAUDE_ENV_FILE = null' "$tmp/cfg/settings.json" > "$tmp/new"; mv "$tmp/new" "$tmp/cfg/settings.json"; now "null counts as absent" shell
   name_env "$tmp/cfg/settings.json" "$tmp/t/claude/env"; rm -f "$STUB/check"; refuses "one in the user settings that commands can write" "lies in $tmp/t,"
   echo '{}' > "$tmp/ws/.claude/settings.json"; name_env "$tmp/ws/.claude/settings.json" env; refuses "a relative one lies in the start folder" "$tmp/ws/env, lies in $tmp/ws,"
   # A linked worktree: the main checkout's local settings go before its own.
@@ -364,7 +365,9 @@ part_tmp() {
   s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: the main checkout's" "$(run)" "$(own)|m"; rm "$tmp/m/.claude/settings.local.json"
   s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: its own" "$(run)" "$(own)|wt"
   rm "$tmp/wt/.claude/settings.local.json"
-  for x in "$tmp/m/.git" "$HOME/.npm/_logs" "$tmp/cfg/debug"; do mkdir -p "$x"; CLAUDE_ENV_FILE="$x/env"; : > "$x/env"; s "${A[@]}" --dir "$tmp/wt"; is "one in $x, which Claude Code lets commands write" "$rc" 1; has "it says where" "$out" "lies in $x,"; done; unset CLAUDE_ENV_FILE
+  for x in "$tmp/m/.git" "$HOME/.npm/_logs" "$tmp/cfg/debug"; do mkdir -p "$x"; CLAUDE_ENV_FILE="$x/env"; : > "$x/env"; s "${A[@]}" --dir "$tmp/wt"; is "one in $x, which Claude Code lets commands write" "$rc" 1; has "it says where" "$out" "lies in $x,"; done
+  git clone -q --bare "$tmp/m" "$tmp/bare" 2>/dev/null; git -C "$tmp/bare" worktree add -q "$tmp/bt" 2>/dev/null; : > "$tmp/bare/env"
+  CLAUDE_ENV_FILE="$tmp/bare/env" s "${A[@]}" --dir "$tmp/bt"; is "one in the bare repository of a worktree" "$rc" 1; has "it says where" "$out" "lies in $tmp/bare,"; unset CLAUDE_ENV_FILE
   # A relative state folder: the settings win over the variable, and a relative name would be looked up in the start folder.
   reset; out=$(cd "$tmp" && "$BASH" "$ps" --state-dir rel --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}" 2>&1 </dev/null); c=$(conf)
   case "$(j .env.CLAUDE_ENV_FILE)" in "$tmp/rel/prompts/w."??????/env.sh) ok ;; *) no "a relative state folder: $(j .env.CLAUDE_ENV_FILE)" ;; esac
