@@ -229,10 +229,10 @@ own_folder() {
     { [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ]; } || die "not a folder of yours, or a link: $p"
     open=$(find "$p" -prune \( -perm -020 -o -perm -002 \)) || die "can't check who can write to the folder for the snapshot copy: $p"
     [ -z "$open" ] || die "others can write to the folder for the snapshot copy: $p"
+    real_path "$p"
+    usable_path "$real"
+    [ "$1" != make ] || ! in_here "$real" || die "the folder for the snapshot copy lies in the checkout: $real"
   done
-  real_path "$p"
-  usable_path "$real"
-  [ "$1" != make ] || ! in_here "$real" || die "the folder for the snapshot copy lies in the checkout: $real"
   own=$real
 }
 # A run's folder there: <container name>.<6 letters or digits>, a real folder. Nothing else is ever removed.
@@ -240,21 +240,27 @@ is_run() {
   local LC_ALL=C re='^[A-Za-z0-9][A-Za-z0-9_.-]*-[0-9]+-[0-9]+\.[A-Za-z0-9]{6}$'
   [[ ${1##*/} =~ $re ]] && [ "${1%/*}" = "$own" ] && [ -d "$1" ] && [ ! -L "$1" ]
 }
-# It is renamed first, in one step, to a longer name of the same form: a script that still uses it finds nothing under its own
-# name and stops, instead of going on with a part of the copy. rm follows no link; what it can't remove (Go's module cache is
-# read-only) goes with the program above. Tried again, because such a script can still be writing.
+# The one rule between a run and whoever removes its folder, without a lock: the folder is the run's only as long as it stands
+# under its own name. So it is renamed first, in one step, and a run whose folder is gone ends with 2 (cleanup, below). The new
+# name has the same form and prefix, with other numbers in place of the old ones, so it never grows; the 0 in front keeps it
+# apart from a run's own name. When somebody else took the folder first, nothing is left to do. rm follows no link; what it
+# can't remove (Go's module cache is read-only) goes with the program above. Tried again, because the run can still be writing.
 drop_run() {
-  local gone n
+  local gone n err=""
   is_run "$1" || return 0
-  gone="${1%.*}-$$-$RANDOM.${1##*.}"
-  { [ ! -e "$gone" ] && [ ! -L "$gone" ] && mv "$1" "$gone"; } || { echo "container-test: can't take away the snapshot copy $1" >&2; return 1; }
-  for n in 1 2 3; do
+  gone=${1%.*}; gone=${gone%-*}; gone="${gone%-*}-$$-0$RANDOM.${1##*.}"
+  if [ -e "$gone" ] || [ -L "$gone" ] || ! mv "$1" "$gone" 2>/dev/null; then
+    [ -e "$1" ] || return 0
+    echo "container-test: can't take away the snapshot copy $1" >&2; return 1
+  fi
+  for n in 1 2 3 4; do
+    [ "$n" = 1 ] || sleep 1
     rm -rf "$gone" 2>/dev/null || true
     [ -d "$gone" ] || return 0
-    if run_py drop "$gone" 2>/dev/null; then return 0; fi
-    sleep 1
+    if err=$(run_py drop "$gone" 2>&1); then return 0; fi
   done
-  run_py drop "$gone"
+  [ -d "$gone" ] || return 0
+  echo "$err" >&2; return 1
 }
 
 clean_up() {
@@ -351,9 +357,13 @@ for d in "$own"/*; do
 done
 work=$(mktemp -d "$own/$name.XXXXXX") || die "can't make a folder in $own"
 snap=$work/src nohome=$work/home
+# Every end of the run comes through here, wherever it stopped: without its folder, no result of it counts.
 cleanup() {
+  local rc=$?
+  [ -d "$work" ] || { echo "container-test: snapshot gone (run cleaned up); the run doesn't count" >&2; rc=2; }
   "$rt" rm -f "$name" >/dev/null 2>&1 || true
   drop_run "$work" || true
+  exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -419,16 +429,15 @@ phase() {
 echo "== prepare (network on, project code must not run): $prepare"
 phase "${common[@]}" -v "$vol:$cache" "$image" sh -c "$prepare"
 
-# A --clean-up may have removed this run's folder (and with it the snapshot) while the prepare phase ran: start no further container then. This check is for
-# the message; the guarantee is the --mount bind, which both runtimes refuse when
-# its source is missing (-v would make docker recreate it as root).
-[ -d "$snap" ] || { echo "container-test: snapshot gone (run cleaned up); not starting the test phase" >&2; exit 2; }
+# A --clean-up may have taken this run's folder while the prepare phase ran: start no further container then (cleanup says
+# why). The guarantee is the --mount bind, which both runtimes refuse when its source is missing (-v would make docker
+# recreate it as root).
+[ -d "$work" ] || exit 2
 echo "== test (network off, cache read-only): $test"
 set +e
 phase "${common[@]}" --network=none -v "$vol:$cache:ro" "$image" sh -c "$test"
 status=$?
 set -e
-# A --clean-up that couldn't stop the container took the copy away under it: what the tests said doesn't count then.
-[ -d "$snap" ] || { echo "container-test: snapshot gone (run cleaned up) during the test phase; its result doesn't count" >&2; exit 2; }
+[ -d "$work" ] || exit 2 # before the result is printed
 echo "== exit $status"
 exit $status

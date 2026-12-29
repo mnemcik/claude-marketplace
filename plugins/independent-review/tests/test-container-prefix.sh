@@ -87,13 +87,13 @@ x" 'dir:x' 'dir:12/x' 'dir:/x' 'oci:x' 'oci-archive:x' 'docker-archive:x' 'docke
   [ -z "$(ls -A "$t/tmp")" ] && ok || no "image '$bad' left files in TMPDIR"
 done
 
-# A scratch area removed during the prepare phase: the test phase never starts.
+# The run's folder removed during the prepare phase: the test phase never starts.
 cat > "$t/bin2-podman" <<'STUB'
 #!/bin/bash
 printf '%s\n' "$*" >> "$STUB_LOG"
 if [ "$1" = run ]; then
-  # find the snapshot from the --mount type=bind,source=<work>,target=/src option and remove it, as the skill's cleanup does
-  prev=""; for a in "$@"; do if [ "$prev" = --mount ]; then src=${a#*source=}; rm -rf "${src%%,*}"; fi; prev=$a; done
+  # find the run's folder from the --mount type=bind,source=<folder>/src,target=/src option and remove it, as --clean-up does
+  prev=""; for a in "$@"; do if [ "$prev" = --mount ]; then src=${a#*source=}; src=${src%%,*}; rm -rf "${src%/src}"; fi; prev=$a; done
 fi
 exit 0
 STUB
@@ -104,9 +104,9 @@ env PATH="$t/bin2:$PATH" STUB_LOG="$t/log4" TMPDIR="$t/tmp" bash "$script" "$t/s
 [ "$(grep -c '^run ' "$t/log4")" = 1 ] && ok || no "test phase started after the snapshot was removed"
 
 # The copy goes during the test phase, and the runtime says that all is well: the result doesn't count.
-mkdir -p "$t/bin8"; cp "$t/bin/sleep" "$t/bin8"; printf '#!/bin/bash\ncase "$*" in run*--network=none*) m=$(printf "%%s\\n" "$@" | sed -n "s/^type=bind,source=\\(.*\\),target=.*/\\1/p"); mv "$m" "$m.gone" ;; esac\nexit 0\n' > "$t/bin8/podman"; chmod +x "$t/bin8/podman"
-out=$(PATH="$t/bin8:$PATH" bash "$script" "$t/src" img true true 2>&1); rc=$?; [ "$rc" = 2 ] && [[ $out == *"during the test phase"* ]] && empty && ok || no "a copy that goes during the test phase: exit $rc, want 2: $out"
-# A long prefix: its folder could not be renamed any more.
+mkdir -p "$t/bin8"; cp "$t/bin/sleep" "$t/bin8"; printf '#!/bin/bash\ncase "$*" in run*--network=none*) m=$(printf "%%s\\n" "$@" | sed -n "s/^type=bind,source=\\(.*\\),target=.*/\\1/p"); mv "${m%%/src}" "${m%%/src}.gone" ;; esac\nexit 0\n' > "$t/bin8/podman"; chmod +x "$t/bin8/podman"
+out=$(PATH="$t/bin8:$PATH" bash "$script" "$t/src" img true true 2>&1); rc=$?; [ "$rc" = 2 ] && [[ $out == *"snapshot gone"* ]] && [[ $out != *"== exit"* ]] && ok || no "a copy that goes during the test phase: exit $rc, want 2: $out"; rm -rf "${own:?}"/*.gone
+# A long prefix: it is part of a folder's name.
 run "$t/log3" CT_NAME_PREFIX="$(printf 'a%.0s' $(seq 101))"; rc=$?; [ "$rc" = 2 ] && [ ! -s "$t/log3" ] && ok || no "a prefix of 101 characters: exit $rc, want 2"
 
 # The snapshot is mounted with --mount type=bind (refused for a missing source), never -v.
@@ -199,6 +199,9 @@ folder "a quote in its path" "comma or a quote" 'mkdir "$f/a\"b"; f="$f/a\"b"'
 folder "a line break in its path" "control character" 'mkdir "$f/a"$'"'\n'"'; f="$f/a"$'"'\n'"
 mkdir -p "$t/self/.git/x" "$t/self/state"
 folder "one inside the checkout" "lies in the checkout" 'f="$t/self/state"' "$t/self"
+mkdir -p "$t/lvl/independent-review/.git"
+folder "the checkout is the folder above it" "lies in the checkout" 'f="$t/lvl"' "$t/lvl/independent-review"
+[ ! -e "$t/lvl/independent-review/snapshots" ] && ok || no "a refused run made a folder in the checkout above it"
 folder "one inside the checkout that isn't there yet" "lies in the checkout" 'f="$t/self/new/state"' "$t/self"
 [ "$(cd "$t/self" && find . | LC_ALL=C sort | tr '\n' ' ')" = ". ./.git ./.git/x ./state " ] && ok || no "a refused run made a folder in the checkout: $(cd "$t/self" && find .)"
 mkdir "$t/binf"; cp "$t/bin/podman" "$t/bin/sleep" "$t/binf"; printf '#!/bin/bash\nexit 1\n' > "$t/binf/find"; chmod +x "$t/binf/find"; : > "$t/log9"
@@ -346,10 +349,14 @@ PATH="$t/bin7:$PATH" STUB_LOG="$t/log12" bash "$script" "$t/src" img true true >
 
 # A clean-up while a run still copies, or right after: the folder is renamed before anything in it is removed, and the run stops.
 printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$t/rmlog" "$(command -v rm)" > "$t/bin4/rm"; chmod +x "$t/bin4/rm"
-mkdir -p "$t/busy/.git" "$t/busy/d"; echo x > "$t/busy/d/f"; echo x > "$t/busy/g"; call="bash $(printf %q "$script") --clean-up ir-ct-202612290000007a3f- > $(printf %q "$t/cleaned") 2>&1"
-for when in during after; do
-  hook=""; after=:
-  if [ $when = after ]; then after=$call; else hook="import os
+mkdir -p "$t/busy/.git" "$t/busy/d"; echo x > "$t/busy/d/f"; echo x > "$t/busy/g"; real_mkdir=$(command -v mkdir); call="bash $(printf %q "$script") --clean-up ir-ct-202612290000007a3f- > $(printf %q "$t/cleaned") 2>&1"
+cp "$t/bin4/podman" "$t/podman-ls"
+for when in before during after prepare; do
+  hook=""; after=:; rm -f "$t/bin4/mkdir"; cp "$t/podman-ls" "$t/bin4/podman"
+  # Before the copy: at the mkdir in the new folder. In the prepare phase: at the runtime's start, which then refuses the mount.
+  if [ $when = before ]; then printf '#!/bin/bash\ncase $1 in */src) %s ;; esac\nexec %q "$@"\n' "$call" "$real_mkdir" > "$t/bin4/mkdir"; chmod +x "$t/bin4/mkdir"
+  elif [ $when = prepare ]; then printf '#!/bin/bash\n[ "$1" = run ] || exit 0\n%s\nexit 125\n' "$call" > "$t/bin4/podman"
+  elif [ $when = after ]; then after=$call; else hook="import os
 real = os.listdir
 def listdir(d):
     if not os.path.exists('$t/cleaned'): os.system('''$call''')
@@ -357,11 +364,11 @@ def listdir(d):
 os.listdir = listdir"; fi
   : > "$t/rmlog"; COPY_ENV="CT_NAME_PREFIX=ir-ct-202612290000007a3f" copy "$t/log12" "$hook" "$after" "$t/busy"
   name=$(sed -n "s|^removed $own/||p" "$t/cleaned" 2>/dev/null)
-  [ "$rc" != 0 ] && [ ! -s "$t/log12" ] && [ -n "$name" ] && ok || no "a clean-up $when the copy: exit $rc, removed '$name': $out $(cat "$t/log12")"
+  [ "$rc" = 2 ] && [[ $out == *"snapshot gone"* ]] && [ ! -s "$t/log12" ] && [ -n "$name" ] && ok || no "a clean-up $when the copy: exit $rc, removed '$name': $out $(cat "$t/log12")"
   [ -s "$t/rmlog" ] && ! grep -qF "/$name" "$t/rmlog" && ok || no "a clean-up $when the copy removes the folder under its own name: $(cat "$t/rmlog")"
-  [ $when = after ] || { [[ $out == *"No such file or directory: '$own/$name/src'"* ]] && ok || no "the copy goes on after a clean-up: $out"; }
+  [ $when != during ] || { [[ $out == *"No such file or directory: '$own/$name/src'"* ]] && ok || no "the copy goes on after a clean-up: $out"; }
   empty && ok || no "a clean-up $when the copy leaves something: $(ls "$own")"; mv "$t/cleaned" "$t/cleaned.$when"
-done; mv "$t/bin4/rm" "$t/rm-stub"
+done; mv "$t/bin4/rm" "$t/rm-stub"; cp "$t/podman-ls" "$t/bin4/podman"
 
 # What a killed run left goes once it is old; a new one, a link and a folder of another name stay.
 mkdir -p "$own/ir-ct-1-2.abcDEF/src/m" "$own/ir-ct-3-4.abcDEF/src" "$own/other" "$own/ir-ct-5-6.toolong"; : > "$own/ir-ct-1-2.abcDEF/src/m/f"; ln -s "$t/out" "$own/ir-ct-1-2.abcDEF/src/l"; chmod 555 "$own/ir-ct-1-2.abcDEF/src/m"; mkdir -p "$own/ir-ct-1-2.abcDEF/src/none/x"; chmod 000 "$own/ir-ct-1-2.abcDEF/src/none"
@@ -414,6 +421,19 @@ echo "ir-ct-$run_id-9-stuck" >> "$t/log10.names"; clean "ir-ct-$run_id-"
 [ "$rc" = 1 ] && ok || no "a container that stays: exit $rc, want 1"
 : > "$t/log10.names"; clean "ir-ct-$run_id-"; [ "$rc" = 0 ] && [ -z "$out" ] && ok || no "nothing to clean up: exit $rc: $out"
 mkdir -p "$own/ir-ct-$run_id-1-2.aaaaaa"; PS_FAILS=1; export PS_FAILS; clean "ir-ct-$run_id-"; unset PS_FAILS; [ "$rc" = 1 ] && empty && ok || no "a list that fails: exit $rc, want 1, and the copies gone: $(ls "$own")"
+# No runtime at all: the copies go, too. Only these programs are in PATH.
+mkdir "$t/bin9"; for c in find rm mv sleep; do ln -s "$(command -v $c)" "$t/bin9/$c"; done; printf '#!/bin/bash\nexec %q "$@"\n' "$real_py" > "$t/bin9/python3"; chmod +x "$t/bin9/python3"
+b=$(command -v bash); mkdir -p "$own/ir-ct-$run_id-1-2.aaaaaa"; out=$(PATH="$t/bin9" "$b" "$script" --clean-up "ir-ct-$run_id-" 2>&1); rc=$?
+[ "$rc" = 3 ] && empty && [[ $out == *"neither podman nor docker"*"removed $own/ir-ct-$run_id-1-2.aaaaaa"* ]] && ok || no "a clean-up without a runtime: exit $rc, want 3: $out"
+# A folder that can't be removed keeps a name of the same length, however often it is tried; then it goes.
+mkdir "$t/binu"; for c in rm python3; do printf '#!/bin/bash\nexit 1\n' > "$t/binu/$c"; chmod +x "$t/binu/$c"; done; cp "$t/bin4/podman" "$t/bin/sleep" "$t/binu"
+mkdir -p "$own/ir-ct-$run_id-sec-1-2.aaaaaa"; stuck=""
+for i in 1 2 3; do PATH="$t/binu:$PATH" STUB_LOG="$t/log10" bash "$script" --clean-up "ir-ct-$run_id-" >/dev/null 2>&1; stuck="$stuck $?"; done
+[ "$stuck" = " 1 1 1" ] && [[ $(ls "$own") =~ ^ir-ct-$run_id-sec-[0-9]+-0[0-9]+\.aaaaaa$ ]] && ok || no "a folder that stays: exits$stuck, $(ls "$own")"
+clean "ir-ct-$run_id-"; [ "$rc" = 0 ] && empty && ok || no "a folder that stayed before: exit $rc: $out"
+# Somebody else takes the folder first: nothing is left to do.
+mkdir "$t/binm"; printf '#!/bin/bash\n%q "$1" %q\nexit 1\n' "$(command -v mv)" "$t/taken" > "$t/binm/mv"; chmod +x "$t/binm/mv"; cp "$t/bin4/podman" "$t/binm"; mkdir -p "$own/ir-ct-$run_id-1-2.aaaaaa"
+out=$(PATH="$t/binm:$PATH" STUB_LOG="$t/log10" bash "$script" --clean-up "ir-ct-$run_id-" 2>&1); rc=$?; [ "$rc" = 0 ] && [ -d "$t/taken" ] && ok || no "a folder that somebody else took: exit $rc, want 0: $out"
 for bad in ir-ct ir-ct- "ir-ct-$run_id" "ir-ct-$run_id-sec-" "ir-ct-${run_id%?}-" "ir-ct-${run_id}0-" ir-ct-20261228120000XXXX- "xir-ct-$run_id-" "ir-ct-$run_id-*" "ir-ct-$run_id-
 ir-ct-"; do
   clean "$bad"; [ "$rc" = 2 ] && [ ! -s "$t/log10" ] && ok || no "clean-up with '$bad': exit $rc, want 2, and no call"

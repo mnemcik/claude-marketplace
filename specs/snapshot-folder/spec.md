@@ -32,7 +32,7 @@ checked; it lies in the checkout. A refused run makes no folder that it would th
 **R6. Cleaning up.** A run removes its folder at its end. `--clean-up` removes a run's containers, then its folders, and prints
 each. A folder older than three to four days, longer than any run can take, goes at the next run. A read-only folder in a copy
 no longer keeps it there. A folder is renamed before it is removed, so a run that still uses it stops instead of going on with a
-part of its copy; one whose copy goes during the test phase exits with 2, whatever the tests said. `--clean-up` removes the folders also when the runtime is missing or doesn't answer, and then exits with 3 or 1.
+part of its copy. A run whose folder is gone exits with 2, at whatever step, and whatever the tests said. `--clean-up` removes the folders also when the runtime is missing or doesn't answer, and then exits with 3 or 1.
 No link is followed, and only folders with the script's own form of name are touched.
 
 **R7. In the copy, the host's git runs only `init`, `add` and `commit`,** with its automatic housekeeping off, so no git process
