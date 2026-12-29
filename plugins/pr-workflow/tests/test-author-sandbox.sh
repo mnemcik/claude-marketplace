@@ -12,7 +12,7 @@ tmp=$(cd -P "$(mktemp -d)" && pwd) && [ -n "$tmp" ] || exit 1
 trap 'chmod -R u+rwX "${tmp:?}"; rm -rf "${tmp:?}"' EXIT
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg" "$tmp/ws/.claude" "$tmp/xdg/pr-workflow" "$tmp/keys" "$tmp/co" "$tmp/t"
 export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/cfg" XDG_CONFIG_HOME="$tmp/xdg" XDG_STATE_HOME="$tmp/state" STUB="$tmp/stub" GIT_CONFIG_NOSYSTEM=1 PR_SESSION_TMP="$tmp/t"
-unset PR_WORKFLOW_PROFILE GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR TMUX PR_IDENTITY_DIR SSH_AUTH_SOCK PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE CLAUDE_CODE_TMPDIR GIT_CONFIG_COUNT
+unset PR_WORKFLOW_PROFILE GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR TMUX PR_IDENTITY_DIR SSH_AUTH_SOCK PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE GIT_CONFIG_COUNT
 pass=0 fail=0
 ok() { pass=$((pass+1)); }
 no() { fail=$((fail+1)); echo "FAIL: $1"; }
@@ -319,8 +319,7 @@ part_tmp() {
   for x in "$a" "$b"; do [ -d "$x" ] && ok || no "no folder $x"; is "only for the user" "$(ls -ld "$x" | cut -c1-10)" drwx------; done
   # envf: the script that Claude Code runs before each command. run: what TMPDIR is after it.
   envf() { eval "printf '%s' $(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*CLAUDE_ENV_FILE=\(.*env\.sh\) .*/\1/p')"; }
-  run() { TMPDIR=/shared "$sh" -c '. "$1"; printf "%s|%s" "$TMPDIR" "${EARLIER:-}"' x "$e" 2>&1; }
-  mkdir "$tmp/it's a"; echo 'EARLIER=yes TMPDIR=/other' > "$tmp/it's a/env"
+  run() { TMPDIR=/shared "$sh" -c '. "$1"; printf "%s|" "$TMPDIR"' x "$e" 2>&1; }
   e=$(envf); for sh in bash zsh; do
     command -v $sh >/dev/null || { echo "$sh isn't here: skipped" >&2; continue; }
     is "$sh: TMPDIR" "$(run)" "$b|"; rmdir "$b"; is "$sh: the folder was cleared" "$(run)" "$b|"; is "$sh: it is there again, for the user only" "$(ls -ld "$b" | cut -c1-10)" drwx------
@@ -328,75 +327,36 @@ part_tmp() {
   for sh in bash zsh; do command -v $sh >/dev/null || continue
     for x in "$tmp/co" "$tmp/none"; do rm -rf "$b"; ln -s "$x" "$b"; has "$sh: a link to $x came in its place" "$(run)" "is a link, no folder"; hasnt "$sh: it isn't used" "$(run)" "$b|"; done; rm "$b"
   done
-  mkdir -p "$tmp/w"; echo "{\"write\":[\"$tmp/w\"]}" > "$sbf"; : > "$tmp/w/env"; rm -f "$STUB/check"
-  export CLAUDE_ENV_FILE="$tmp/w/env"; refuses "an earlier file that commands can write" "$tmp/w/env, lies in $tmp/w,"
-  : > "$tmp/ws/env"; CLAUDE_ENV_FILE="$tmp/ws/env"; refuses "one in the start folder" "$tmp/ws/env, lies in $tmp/ws,"; rm "$tmp/ws/env"
-  mkdir -p "$tmp/t/claude"; : > "$tmp/t/claude/env"; CLAUDE_ENV_FILE="$tmp/t/claude/env"; refuses "one beside the temporary folders" "lies in $tmp/t"
-  # The checkout and an added folder. refuses takes no more arguments, so A gets them for a moment.
-  : > "$tmp/co/env"; mkdir "$tmp/add"; : > "$tmp/add/env"; A+=(--checkout "$tmp/co" --add-dir "$tmp/add")
-  CLAUDE_ENV_FILE="$tmp/co/env"; refuses "one in the checkout" "$tmp/co/env, lies in $tmp/co,"; CLAUDE_ENV_FILE="$tmp/add/env"; refuses "one in an added folder" "$tmp/add/env, lies in $tmp/add,"
-  A=("${A[@]:0:6}"); rm "$tmp/co/env"
-  # A link on the way, in a place that commands can write, to a file that they can't.
-  : > "$tmp/env"; ln -s "$tmp/env" "$tmp/t/claude/l"; ln -s "$tmp" "$tmp/t/claude/d"; ln -s "$tmp/env" "$tmp/w/l"
-  for x in "$tmp/t/claude/l" "$tmp/t/claude/d/env" "$tmp/t/claude/../../env"; do CLAUDE_ENV_FILE=$x; refuses "a way through the temporary folders: $x" "goes through a link or"; done
-  echo "{\"write\":[\"$tmp/w\"]}" > "$sbf"; CLAUDE_ENV_FILE="$tmp/w/l"; refuses "a link in a folder that commands can write" "in $tmp/w, where commands can write"
-  : > "$tmp/e[1]"; CLAUDE_ENV_FILE="$tmp/e[1]"; refuses "a path that a rule would read as a pattern" "read as a pattern"; unset CLAUDE_ENV_FILE; rm "$tmp/t/claude/l" "$tmp/t/claude/d"
-  CLAUDE_ENV_FILE="$tmp/it's a/env" s "${A[@]}"; b=$(own); e=$(envf); for sh in bash zsh; do command -v $sh >/dev/null || continue; is "$sh: an earlier file still counts" "$(run)" "$b|yes"; done
-  c=$(conf); is "the Edit tool can't change it" "$(j ".permissions.deny | index(\"Edit(/$tmp/it's a/env)\") != null")" true; is "nor can a command" "$(j '.sandbox.filesystem.denyWrite | tojson')" "[\"$tmp/it's a/env\"]"; is "the settings name the launcher's file" "$(j .env.CLAUDE_ENV_FILE)" "$e"
-  CLAUDE_ENV_FILE="$tmp/gone" s "${A[@]}"; e=$(envf); sh=bash; is "an earlier file that is gone" "$(run)" "$(own)|"
-  if [ "$(id -u)" != 0 ]; then
-    echo 'EARLIER=yes' > "$tmp/shut"; CLAUDE_ENV_FILE="$tmp/shut" s "${A[@]}"; b=$(own); e=$(envf); chmod 000 "$tmp/shut"
-    for sh in bash zsh; do command -v $sh >/dev/null || continue; x=$(run); has "$sh: one that can't be read is named" "$x" "can't read $tmp/shut,"; has "$sh: TMPDIR is set all the same" "$x" "$b|"; done
-    # From inside a Mac's sandbox bash sees no such file at all.
-    rm -f "$tmp/shut"; has "one that looks missing is named too" "$(run)" "can't read $tmp/shut,"
-  fi
-  # A settings file's `env` goes before the shell's, and of the settings files the more local one.
-  name_env() { jq --arg f "$2" '.env.CLAUDE_ENV_FILE = $f' "$1" > "$tmp/new" && mv "$tmp/new" "$1"; }
-  for x in shell user project local; do echo "EARLIER=$x" > "$tmp/$x.env"; done; sh=bash; export CLAUDE_ENV_FILE="$tmp/shell.env"
-  now() { s "${A[@]}"; e=$(envf); is "$1" "$(run)" "$(own)|$2"; }
-  now "the shell's" shell; name_env "$tmp/cfg/settings.json" "$tmp/user.env"; now "the user settings'" user
-  echo '{}' > "$tmp/ws/.claude/settings.json"; name_env "$tmp/ws/.claude/settings.json" "$tmp/project.env"; now "the start folder's" project
-  echo '{}' > "$tmp/ws/.claude/settings.local.json"; name_env "$tmp/ws/.claude/settings.local.json" "$tmp/local.env"; now "its local one" local
-  rm "$tmp"/ws/.claude/settings*; name_env "$tmp/cfg/settings.json" ""; now "an empty one takes the shell's away" ""
-  jq '.env.CLAUDE_ENV_FILE = null' "$tmp/cfg/settings.json" > "$tmp/new"; mv "$tmp/new" "$tmp/cfg/settings.json"; now "null counts as absent" shell
-  name_env "$tmp/cfg/settings.json" "$tmp/t/claude/env"; rm -f "$STUB/check"; refuses "one in the user settings that commands can write" "lies in $tmp/t,"
-  echo '{}' > "$tmp/ws/.claude/settings.json"; name_env "$tmp/ws/.claude/settings.json" env; refuses "a relative one lies in the start folder" "$tmp/ws/env, lies in $tmp/ws,"
-  # A linked worktree: the main checkout's local settings go before its own.
-  mkdir "$tmp/m"; git -C "$tmp/m" init -q; git -C "$tmp/m" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/m" worktree add -q "$tmp/wt" 2>/dev/null
-  for x in m wt; do mkdir "$tmp/$x/.claude"; echo "EARLIER=$x" > "$tmp/$x.env"; echo '{}' > "$tmp/$x/.claude/settings.local.json"; name_env "$tmp/$x/.claude/settings.local.json" "$tmp/$x.env"; done
-  s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: the main checkout's" "$(run)" "$(own)|m"; rm "$tmp/m/.claude/settings.local.json"
-  s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: its own" "$(run)" "$(own)|wt"
-  rm "$tmp/wt/.claude/settings.local.json"
-  for x in "$tmp/m/.git" "$HOME/.npm/_logs" "$tmp/cfg/debug" "$HOME/.claude/debug"; do mkdir -p "$x"; CLAUDE_ENV_FILE="$x/env"; : > "$x/env"; s "${A[@]}" --dir "$tmp/wt"; is "one in $x, which Claude Code lets commands write" "$rc" 1; has "it says where" "$out" "lies in $x,"; done
-  git clone -q --bare "$tmp/m" "$tmp/bare" 2>/dev/null; git -C "$tmp/bare" worktree add -q "$tmp/bt" 2>/dev/null; : > "$tmp/bare/env"
-  CLAUDE_ENV_FILE="$tmp/bare/env" s "${A[@]}" --dir "$tmp/bt"; is "one in the bare repository of a worktree" "$rc" 1; has "it says where" "$out" "lies in $tmp/bare,"
-  CLAUDE_ENV_FILE="$tmp/bare/env" s "${A[@]}" --checkout "$tmp/bt"; has "the same for a checkout" "$out" "lies in $tmp/bare,"
-  # Claude Code's temporary folder where it was moved: from the shell, and from a settings file, which goes first.
-  reset; mkdir -p "$tmp/mv" "$tmp/mv2"; : > "$tmp/mv/env"; : > "$tmp/mv2/env"; CLAUDE_ENV_FILE="$tmp/mv/env"
-  CLAUDE_CODE_TMPDIR="$tmp/mv" s "${A[@]}"; is "one in a moved temporary folder" "$rc" 1; has "it says where" "$out" "lies in $tmp/mv,"
-  jq --arg d "$tmp/mv2" '.env.CLAUDE_CODE_TMPDIR = $d' "$tmp/cfg/settings.json" > "$tmp/new"; mv "$tmp/new" "$tmp/cfg/settings.json"
-  CLAUDE_ENV_FILE="$tmp/mv2/env" CLAUDE_CODE_TMPDIR="$tmp/mv" s "${A[@]}"; has "one that a settings file moved" "$out" "lies in $tmp/mv2,"
-  reset; CLAUDE_CODE_TMPDIR="$tmp/mv2" s "${A[@]}"; is "one elsewhere: $out" "$rc" 2; hasnt "the caller's isn't passed on" "$out" CLAUDE_CODE_TMPDIR
-  # What can't be followed, and what jq would write differently.
-  ln -s "$tmp/loop" "$tmp/loop"; CLAUDE_ENV_FILE="$tmp/loop"; s "${A[@]}"; is "links in a circle" "$rc" 1; has "it names the setting and the file" "$out" "the file in CLAUDE_ENV_FILE, $tmp/loop: "
-  CLAUDE_ENV_FILE="$tmp/"$'\xff'; s "${A[@]}"; is "a path that isn't UTF-8" "$rc" 1; has "it says so" "$out" "isn't valid UTF-8"; unset CLAUDE_ENV_FILE
-  # A relative state folder: the settings win over the variable, and a relative name would be looked up in the start folder.
-  reset; out=$(cd "$tmp" && "$BASH" "$ps" --state-dir rel --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}" 2>&1 </dev/null); c=$(conf)
+  c=$(conf); is "the settings name the script too, which wins over a settings file" "$(j .env.CLAUDE_ENV_FILE)" "$e"
+  # A relative state folder: a relative name would be looked up in the start folder.
+  out=$(cd "$tmp" && "$BASH" "$ps" --state-dir rel --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}" 2>&1 </dev/null); c=$(conf)
   case "$(j .env.CLAUDE_ENV_FILE)" in "$tmp/rel/prompts/w."??????/env.sh) ok ;; *) no "a relative state folder: $(j .env.CLAUDE_ENV_FILE)" ;; esac
+  # One that is set already. name_env FILE VALUE: into a settings file.
+  name_env() { [ -e "$1" ] || echo '{}' > "$1"; jq --argjson v "$2" '.env.CLAUDE_ENV_FILE = $v' "$1" > "$tmp/new" && mv "$tmp/new" "$1"; }
+  rm -f "$STUB/check"; export CLAUDE_ENV_FILE=/x/env; refuses "set in the shell" "already set in this shell"
+  name_env "$tmp/cfg/settings.json" null; s "${A[@]}"; has "null in the settings counts as absent" "$out" "already set in this shell"
+  name_env "$tmp/cfg/settings.json" '""'; s "${A[@]}"; is "an empty one takes the shell's away: $out" "$rc" 2; unset CLAUDE_ENV_FILE; reset
+  for x in "$tmp/cfg/settings.json" "$tmp/ws/.claude/settings.json" "$tmp/ws/.claude/settings.local.json"; do name_env "$x" '"/x/env"'; refuses "set in $x" "already set in the \`env\` of $x,"; done
+  git -c init.defaultBranch=main init -q "$tmp/m"; git -C "$tmp/m" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/m" worktree add -q "$tmp/wt" 2>/dev/null; mkdir "$tmp/m/.claude"
+  name_env "$tmp/m/.claude/settings.local.json" '"/x/env"'; s "${A[@]}" --dir "$tmp/wt"; is "set in the main checkout of a worktree" "$rc" 1; has "it says where" "$out" "the \`env\` of $tmp/m/.claude/settings.local.json,"
   reset; echo "{\"protect\":[\"$tmp/t\"]}" > "$sbf"; refuses "its place is protected" "where its temporary folder goes"
   s --role intake; hasnt "no other role has one" "$out" TMPDIR; hasnt "nor the variable" "$out" CLAUDE_ENV_FILE
   user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; hasnt "nor an author without the sandbox" "$out" TMPDIR; reset
 
   # In a window, and a resume. tmux, ps and `claude agents` are stand-ins.
   mkdir "$tmp/bin2"; export PATH="$tmp/bin2:$PATH" TMUX=fake PR_SESSION_WAIT=0 PR_SESSION_CLAUDE_PID=none
-  printf '#!/bin/bash\ncase "$1" in show-environment) cat "$STUB/tmuxenv" 2>/dev/null ;; display) case "$*" in *socket_path*) echo "/s,7,\\$3" ;; *pane_id*) echo "%%7 4242" ;; *) echo sess ;; esac ;; list-windows) case "$*" in *" -a "*) echo "@9" ;; esac ;; new-window) echo "@9" ;; esac\n' > "$tmp/bin2/tmux"
+  printf '#!/bin/bash\ncase "$1" in show-environment) case "$*" in *" -g "*) f=global ;; *) f=own ;; esac; cat "$STUB/tmux-$f" 2>/dev/null ;; display) case "$*" in *socket_path*) echo "/s,7,\\$3" ;; *pane_id*) echo "%%7 4242" ;; *) echo sess ;; esac ;; list-windows) case "$*" in *" -a "*) echo "@9" ;; esac ;; new-window) echo "@9" ;; esac\n' > "$tmp/bin2/tmux"
   printf '#!/bin/bash\necho "1 1 init"\n' > "$tmp/bin2/ps"
   printf '#!/bin/bash\n[ "$1" != agents ] || { echo "[]"; exit; }\nexec "%s/bin/claude" "$@"\n' "$tmp" > "$tmp/bin2/claude"; chmod +x "$tmp"/bin2/*
   s "${A[@]}"; is "a start in a window: $out" "$rc" 0
   for f in "$tmp"/ss/prompts/w.*/session; do d=${f%/session}; done; a="$tmp/t/pr-${d##*/}"
   bash "$d/launcher.sh" >/dev/null 2>&1; has "the launcher passes the folder" "$(cat "$STUB/env")" "PR_WORKFLOW_TMPDIR=$a"; has "and the script" "$(cat "$STUB/env")" "CLAUDE_ENV_FILE=$d/env.sh"
-  echo "CLAUDE_CODE_TMPDIR=$tmp/mv" > "$STUB/tmuxenv"; CLAUDE_ENV_FILE="$tmp/mv/env" s "${A[@]}" --window v; is "a moved temporary folder that only tmux names" "$rc" 1; has "it says where" "$out" "lies in $tmp/mv,"; rm "$STUB/tmuxenv"
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-global"; s "${A[@]}" --window v; is "set in tmux" "$rc" 1; has "it says so" "$out" "already set in tmux's environment,"
+  s "${A[@]}" --window v --print; is "a start by hand doesn't get tmux's: $out" "$rc" 2
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-own"; rm "$STUB/tmux-global"; s "${A[@]}" --window v; has "set in the tmux session only" "$out" "already set in tmux's environment,"; rm "$STUB/tmux-own"
   r() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w 2>&1 </dev/null); rc=$?; }
+  CLAUDE_ENV_FILE=/x/env r; is "a resume follows the same rule" "$rc" 1; has "it says where" "$out" "already set in this shell"
+  out=$(CLAUDE_ENV_FILE=/x/env "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "and --check says so: $out" "$?" 1
   echo mine > "$a/pr.md"; chmod 777 "$a"; r; is "others could write there: $out" "$rc" 1; has "it says so" "$out" "writable by others"; chmod 700 "$a"; r; is "a resume: $out" "$rc" 0; is "its files are still there" "$(cat "$a/pr.md")" mine; has "the same folder" "$(cat "$d/launcher.sh")" "PR_WORKFLOW_TMPDIR=$a"
   rm -r "$a"; r; is "a resume without the folder: $out" "$rc" 0; [ -d "$a" ] && ok || no "it isn't made again"
   for x in link broken file; do
@@ -404,6 +364,8 @@ part_tmp() {
     out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "--check refuses a $x too: $out" "$?" 1
     r; is "a $x in its place: $out" "$rc" 1; has "it says so" "$out" "temporary folder $a is a link"
   done
+  # Last, because a start that works replaces the stand-in's window w.
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-global"; echo -CLAUDE_ENV_FILE > "$STUB/tmux-own"; s "${A[@]}" --window v; is "taken away in the tmux session: $out" "$rc" 0
 }
 
 # --- whoami, from inside. The real pr-identity; it stops at the sandbox before it asks GitHub.

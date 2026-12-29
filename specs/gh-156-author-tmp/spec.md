@@ -23,6 +23,7 @@ sandbox (one can't be started inside another):
 |---|---|
 | `CLAUDE_ENV_FILE` set before the start, naming a script that exports `TMPDIR` | The Bash tool's commands get that `TMPDIR` instead of the one they had, in a new session and after `--resume`. |
 | The same with a `SessionStart` hook that appends a variable to the file it gets in `CLAUDE_ENV_FILE` | The hook gets a file of the session's own, not the one set before the start, which stays unchanged. The commands get both the `TMPDIR` and the hook's variable, in a new session and after `--resume`. |
+| `CLAUDE_ENV_FILE` in the `env` of settings files too | A settings file's goes before the shell's, also when it is empty there. The order: the main checkout's local file, the start folder's local file, its `settings.json`, the user settings. One in `--settings` goes before all of them, and the hook's variable still arrives with it. |
 | Write tool, file in a folder that is no working folder | Asks for permission. |
 | The same with the allow rule `Edit(//<folder>/**)` | Writes, and the Read tool reads there too. |
 | `mktemp -d` on a Mac with `TMPDIR` set | Ignores `TMPDIR` and uses the Mac's own temporary folder (`/var/folders/â€¦/T`), with a random name. |
@@ -43,9 +44,14 @@ start folder (`<window>.XXXXXX`, random). It uses the real path (`/private/tmp/â
 
 **R2, how commands get it.** `pr-session` writes the script `env.sh` into the start folder, which an author can't change, and
 sets `CLAUDE_ENV_FILE` to it and `PR_WORKFLOW_TMPDIR` to the folder, in the launcher and in the command that `--print` prints.
+`CLAUDE_ENV_FILE` is also in the `env` of the session's `--settings`, by its absolute path.
+1. An author doesn't start while `CLAUDE_ENV_FILE` has a value already: in the `env` of a settings file that the session would
+   load, in the shell, or, for a window, in tmux's environment. The settings files go first, in the order above, and an empty
+   value there counts as none. The refusal names where it is set, and says to remove it or to start without the sandbox. No
+   path is looked at. A resume, with `--check` too, follows the same rule. Settings managed for the whole machine aren't
+   looked at (README, known gaps).
+
 The script
-1. first runs the file that `CLAUDE_ENV_FILE` named before, if there was one. The start is refused when that file lies in
-   `/tmp` or in a folder that the author may write;
 2. makes the folder again if the system cleared it during a long session;
 3. exports `TMPDIR`. When a link, no folder or somebody else's folder is there by then, it says so and sets a `TMPDIR` that
    can't exist, so that what is there isn't used and `whoami` fails.
@@ -103,9 +109,10 @@ comes back as a question. Linux stays not tried, like the rest of the sandbox (#
 1. A sandboxed start makes the folder (mode 700, real path); two starts of one window name get two folders.
 2. The settings hold exactly one more `allowWrite` entry and one more allow rule, both for that folder.
 3. `env.sh`, run by bash and by zsh, exports that `TMPDIR`, makes a missing folder again, doesn't use a link in its place,
-   and still applies an earlier `CLAUDE_ENV_FILE`, also one with a space or a quote in its path. One that the author could
-   write refuses the start.
-4. The launcher and the printed command set both variables.
+   and runs no other file. A `CLAUDE_ENV_FILE` that is set already, in each of the places of R2.1, refuses a start and a
+   resume, and the message names the place.
+4. The launcher and the printed command set both variables, and the settings hold `CLAUDE_ENV_FILE` by its absolute path, also
+   with a relative `--state-dir`.
 5. A resume keeps the folder and its files, makes a missing one, and refuses a link, a file and somebody else's folder.
 6. A sandbox file that protects `/tmp` refuses the start.
 7. `whoami` passes with the right folder, fails with another or a read-only one, and checks nothing without the variable.

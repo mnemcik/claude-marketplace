@@ -689,10 +689,10 @@ own_tmp() {
   { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -z "$(find "$1" -prune \( -perm -020 -o -perm -002 \) -print 2>&1)" ]; } \
     || die "the author's temporary folder $1 is a link, no folder, somebody else's, or writable by others; remove it, then try again"
 }
-identity=0 sandbox=0 env_before="" pi="$(cd -P "$here" && pwd)/pr-identity"
+identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p l i open env_given home rests hops tops checked tools ways links texts seen=: met=:
+  local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -785,49 +785,22 @@ sandbox_check() {
   for f in "${tops[@]}"; do
     for w in settings.json settings.local.json; do ! sb_loosens "$f/.claude/$w" "the start folder's settings" || no "$SB_ERROR, which would loosen it"; done
   done
-  # named VAR: the value of VAR that the session would get, into f. A settings file's `env` goes before the shell's, also
-  # when it is empty there; the order is the one Claude Code 2.1.358 was seen to use.
-  named() {
-    local p w
-    f=${!1:-}
-    for p in "${tops[${#tops[@]}-1]}/.claude/settings.local.json" "$dir/.claude/settings.local.json" "$dir/.claude/settings.json" "$user_settings"; do
-      [ -e "$p" ] || continue
-      w=$(jq -r --arg k "$1" 'select((.env | type) == "object" and .env[$k] != null) | "=\(.env[$k])"' "$p" 2>/dev/null) || no "can't read $1 in $p"
-      [ -z "$w" ] || { f=${w#=}; break; }
-    done
-    case "$f" in ''|/*) ;; *) f="$dir/$f" ;; esac
-  }
-  # The file that CLAUDE_ENV_FILE names already, which the session runs before each command (#156).
-  named CLAUDE_ENV_FILE
-  if [ -n "$f" ]; then
-    env_given=$f
-    # Where commands can write: besides the settings' own folders, those that Claude Code itself opens. These are its
-    # temporary folder (in tmp_root, or where CLAUDE_CODE_TMPDIR says), two kinds for logs, and the Git folder that a
-    # linked worktree shares.
-    open=("$tmp_root" ${SB_WRITE[@]+"${SB_WRITE[@]}"} "$dir" ${folders[@]+"${folders[@]}"})
-    named CLAUDE_CODE_TMPDIR
-    # A window gets tmux's own value and not the caller's, so that one is looked at too.
-    [ "$manual" = 1 ] || for w in -g ""; do
-      p=$(tmux show-environment ${w:+"$w"} CLAUDE_CODE_TMPDIR 2>/dev/null) || continue
-      case "$p" in CLAUDE_CODE_TMPDIR=/*) real "${p#*=}"; open+=("$SB_REAL") ;; esac
-    done
-    for p in ${f:+"$f"} "$HOME/.npm/_logs" "$HOME/.claude/debug" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug"; do real "$p"; open+=("$SB_REAL"); done
-    for w in "$dir" ${folders[@]+"${folders[@]}"}; do
-      p=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$w" rev-parse --git-common-dir 2>/dev/null) || continue
-      case "$p" in /*) ;; *) p="$w/$p" ;; esac
-      real "$p"; open+=("$SB_REAL")
-    done
-    # Looked up once: what is checked here is what env.sh runs. SB_TRAIL holds the folders of the links on the way.
-    sb_real "$env_given" || no "the file in CLAUDE_ENV_FILE, $env_given: $SB_STOP"
-    env_before=$SB_REAL
-    sb_plain "$env_before" || no "the path of the file in CLAUDE_ENV_FILE holds a character that a rule would read as a pattern: $env_before"
-    # jq replaces bytes that aren't valid UTF-8, and the rules for this file would then name another one.
-    [ "$(jq -nr --arg p "$env_before" '$p' 2>/dev/null)" = "$env_before" ] || no "the path of the file in CLAUDE_ENV_FILE isn't valid UTF-8: $env_before"
-    for w in "${open[@]}"; do
-      ! sb_in "$env_before" "$w" || no "the file in CLAUDE_ENV_FILE, $env_before, lies in $w, where commands can write"
-      for p in ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}; do ! sb_in "$p" "$w" || no "the way to the file in CLAUDE_ENV_FILE, $env_given, goes through a link or \`..\` in $p, where commands can write"; done
-    done
+  # CLAUDE_ENV_FILE has to be the launcher's own (#156). One that is set already would run somebody's file ahead of every
+  # command, or keep the launcher's from running, so it refuses the start. A settings file's `env` goes before the shell's,
+  # also when it is empty there; the order is the one Claude Code 2.1.358 was seen to use.
+  w="" l=""
+  for p in "${tops[${#tops[@]}-1]}/.claude/settings.local.json" "$dir/.claude/settings.local.json" "$dir/.claude/settings.json" "$user_settings"; do
+    [ -e "$p" ] || continue
+    w=$(jq -r 'select((.env | type) == "object" and .env.CLAUDE_ENV_FILE != null) | "=\(.env.CLAUDE_ENV_FILE)"' "$p" 2>/dev/null) || no "can't read \`env\` in $p"
+    [ -z "$w" ] || { l="the \`env\` of $p"; break; }
+  done
+  if [ -z "$w" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then w="=$CLAUDE_ENV_FILE" l="this shell"; fi
+  # A window gets tmux's environment: the tmux session's own, else the global one.
+  if [ -z "$w" ] && [ "$manual" = 0 ]; then
+    p=$(tmux show-environment ${session:+-t "$session"} CLAUDE_ENV_FILE 2>/dev/null) || p=$(tmux show-environment -g CLAUDE_ENV_FILE 2>/dev/null) || p=""
+    case "$p" in CLAUDE_ENV_FILE=*) w="=${p#*=}" l="tmux's environment" ;; esac
   fi
+  case "$w" in ''|=) ;; *) no "CLAUDE_ENV_FILE is already set in $l, and an author in the sandbox needs it for its own temporary folder. Remove it there, or start without the sandbox" ;; esac
   sandbox=1
 }
 if [ "$role" = author ]; then
@@ -975,15 +948,9 @@ if [ "$sandbox" = 1 ]; then
   PR_WORKFLOW_TMPDIR="$tmp_root/pr-${run_dir##*/}" t=$PR_WORKFLOW_TMPDIR
   if [ "$mode" = start ] || { [ ! -e "$t" ] && [ ! -L "$t" ]; }; then mkdir -m 700 "$t" || die "can't make the author's temporary folder $t"; fi
   own_tmp "$t"
-  settings=$(sb_settings "$settings" "$t" "$run_dir/env.sh" "$env_before") && [ -n "$settings" ] || die "can't build the sandbox's settings"
+  settings=$(sb_settings "$settings" "$t" "$run_dir/env.sh") && [ -n "$settings" ] || die "can't build the sandbox's settings"
   CLAUDE_ENV_FILE="$run_dir/env.sh"
   {
-    # Whether the file is there is asked here: from inside the sandbox, a file that can't be read can look like none.
-    if [ -n "$env_before" ]; then
-      printf 'if [ -r %q ]; then . %q; ' "$env_before" "$env_before"
-      [ ! -e "$env_before" ] || printf 'else echo "pr-workflow: can'"'"'t read "%q", which CLAUDE_ENV_FILE named before, so what it sets is missing" >&2; ' "$env_before"
-      printf 'fi\n'
-    fi
     # The system can clear the folder in a long session. What somebody else put in its place isn't used: TMPDIR then
     # names a folder that can't be there, so whoami fails.
     printf '[ -d %q ] || mkdir -m 700 %q\n' "$t" "$t"
