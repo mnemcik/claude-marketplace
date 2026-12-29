@@ -330,7 +330,8 @@ part_tmp() {
   done
   mkdir -p "$tmp/w"; echo "{\"write\":[\"$tmp/w\"]}" > "$sbf"; : > "$tmp/w/env"; rm -f "$STUB/check"
   export CLAUDE_ENV_FILE="$tmp/w/env"; refuses "an earlier file that commands can write" "meets $tmp/w/env"
-  : > "$tmp/ws/env"; CLAUDE_ENV_FILE="$tmp/ws/env"; refuses "one in the start folder" "meets $tmp/ws/env"; rm "$tmp/ws/env"; unset CLAUDE_ENV_FILE
+  : > "$tmp/ws/env"; CLAUDE_ENV_FILE="$tmp/ws/env"; refuses "one in the start folder" "meets $tmp/ws/env"; rm "$tmp/ws/env"
+  mkdir -p "$tmp/t/claude"; : > "$tmp/t/claude/env"; CLAUDE_ENV_FILE="$tmp/t/claude/env"; refuses "one beside the temporary folders" "lies in $tmp/t"; unset CLAUDE_ENV_FILE
   CLAUDE_ENV_FILE="$tmp/it's a/env" s "${A[@]}"; b=$(own); e=$(envf); for sh in bash zsh; do command -v $sh >/dev/null || continue; is "$sh: an earlier file still counts" "$(run)" "$b|yes"; done
   CLAUDE_ENV_FILE="$tmp/gone" s "${A[@]}"; e=$(envf); sh=bash; is "an earlier file that is gone" "$(run)" "$(own)|"
   reset; echo "{\"protect\":[\"$tmp/t\"]}" > "$sbf"; refuses "its place is protected" "where its temporary folder goes"
@@ -346,7 +347,7 @@ part_tmp() {
   for f in "$tmp"/ss/prompts/w.*/session; do d=${f%/session}; done; a="$tmp/t/pr-${d##*/}"
   bash "$d/launcher.sh" >/dev/null 2>&1; has "the launcher passes the folder" "$(cat "$STUB/env")" "PR_WORKFLOW_TMPDIR=$a"; has "and the script" "$(cat "$STUB/env")" "CLAUDE_ENV_FILE=$d/env.sh"
   r() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w 2>&1 </dev/null); rc=$?; }
-  echo mine > "$a/pr.md"; chmod 777 "$a"; r; is "private again" "$(ls -ld "$a" | cut -c1-10)" drwx------; is "a resume: $out" "$rc" 0; is "its files are still there" "$(cat "$a/pr.md")" mine; has "the same folder" "$(cat "$d/launcher.sh")" "PR_WORKFLOW_TMPDIR=$a"
+  echo mine > "$a/pr.md"; chmod 777 "$a"; r; is "others could write there: $out" "$rc" 1; has "it says so" "$out" "writable by others"; chmod 700 "$a"; r; is "a resume: $out" "$rc" 0; is "its files are still there" "$(cat "$a/pr.md")" mine; has "the same folder" "$(cat "$d/launcher.sh")" "PR_WORKFLOW_TMPDIR=$a"
   rm -r "$a"; r; is "a resume without the folder: $out" "$rc" 0; [ -d "$a" ] && ok || no "it isn't made again"
   for x in link broken file; do
     rm -rf "$a"; case $x in link) ln -s "$tmp/co" "$a" ;; broken) ln -s "$tmp/none" "$a" ;; file) : > "$a" ;; esac

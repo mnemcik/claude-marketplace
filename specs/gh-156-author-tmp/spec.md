@@ -35,8 +35,8 @@ The docs describe `CLAUDE_ENV_FILE` as a script that runs before each Bash comma
 **R1, the folder.** For an author in the sandbox, `pr-session` makes `/tmp/pr-<name>`, mode 700, where `<name>` is that of the
 start folder (`<window>.XXXXXX`, random). It uses the real path (`/private/tmp/â€¦` on a Mac) everywhere.
 1. A new start refuses when something of that name is there already.
-2. A resume uses the same folder again. It makes it anew when it is gone, and refuses when what is there is a link, no folder, or
-   somebody else's; `--resume --check` says the same. It sets the mode to 700 again.
+2. A resume uses the same folder again. It makes it anew when it is gone, and refuses when what is there is a link, no folder,
+   somebody else's, or one that others can write; `--resume --check` says the same.
 3. A start is refused when `/tmp` lies in a protected place, or in another folder that commands must not change (the plugin's
    state, the config folders, the plugins).
 4. Nothing removes the folder at the end. It is left to the system's own clearing of `/tmp`, like today's files.
@@ -44,11 +44,11 @@ start folder (`<window>.XXXXXX`, random). It uses the real path (`/private/tmp/â
 **R2, how commands get it.** `pr-session` writes the script `env.sh` into the start folder, which an author can't change, and
 sets `CLAUDE_ENV_FILE` to it and `PR_WORKFLOW_TMPDIR` to the folder, in the launcher and in the command that `--print` prints.
 The script
-1. first runs the file that `CLAUDE_ENV_FILE` named before, if there was one. The start is refused when a folder that the
-   author may write holds that file;
+1. first runs the file that `CLAUDE_ENV_FILE` named before, if there was one. The start is refused when that file lies in
+   `/tmp` or in a folder that the author may write;
 2. makes the folder again if the system cleared it during a long session;
 3. exports `TMPDIR`. When a link, no folder or somebody else's folder is there by then, it says so and sets a `TMPDIR` that
-   can't exist, so that nothing is written to another place and `whoami` fails.
+   can't exist, so that what is there isn't used and `whoami` fails.
 
 It works in zsh and bash.
 
