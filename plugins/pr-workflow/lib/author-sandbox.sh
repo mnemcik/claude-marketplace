@@ -270,7 +270,7 @@ sb_review() {
 # sb_settings BASE TMPDIR ENV BEFORE: the session's settings with the sandbox, from BASE, the author's temporary folder and
 # the values above, on the standard output. The Edit rule is for the Write tool, which would ask at a folder that is no
 # working folder. ENV is the launcher's file for CLAUDE_ENV_FILE: only here does it win over a settings file's `env`. BEFORE
-# is the file it runs first, or empty.
+# is the file it runs first, or empty; neither a command nor the Edit tool may change it.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
 # SB_WRITE holds the real paths by now, the ones the launcher checked: on a Mac, /tmp is a link, and the sandbox looks at
@@ -287,7 +287,7 @@ sb_settings() {
     | .env.CLAUDE_ENV_FILE = $env
     | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
         excludedCommands: ["\($script) *"],
-        filesystem: {denyRead: $places, allowWrite: ($write + [$tmpdir])},
+        filesystem: ({denyRead: $places, allowWrite: ($write + [$tmpdir])} + (if $before == "" then {} else {denyWrite: [$before]} end)),
         network: {allowedDomains: (["github.com", "api.github.com"] + [range(0; 20), range(30; 50), range(100; 200) | "productionresultssa\(.).blob.core.windows.net"] + $hosts),
           strictAllowlist: true, allowLocalBinding: $ports}}'
 }

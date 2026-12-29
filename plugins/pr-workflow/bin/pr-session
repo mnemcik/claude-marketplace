@@ -790,7 +790,7 @@ sandbox_check() {
   f=${CLAUDE_ENV_FILE:-}
   for p in "${tops[${#tops[@]}-1]}/.claude/settings.local.json" "$dir/.claude/settings.local.json" "$dir/.claude/settings.json" "$user_settings"; do
     [ -e "$p" ] || continue
-    w=$(jq -r 'select((.env | type) == "object" and (.env | has("CLAUDE_ENV_FILE"))) | "=\(.env.CLAUDE_ENV_FILE)"' "$p" 2>/dev/null) || no "can't read CLAUDE_ENV_FILE in $p"
+    w=$(jq -r 'select((.env | type) == "object" and .env.CLAUDE_ENV_FILE != null) | "=\(.env.CLAUDE_ENV_FILE)"' "$p" 2>/dev/null) || no "can't read CLAUDE_ENV_FILE in $p"
     [ -z "$w" ] || { f=${w#=}; break; }
   done
   if [ -n "$f" ]; then
@@ -798,8 +798,9 @@ sandbox_check() {
     # Looked up once: what is checked here is what env.sh runs. SB_TRAIL holds the folders of the links on the way.
     real "$f"; env_before=$SB_REAL
     sb_plain "$env_before" || no "the path of the file in CLAUDE_ENV_FILE holds a character that a rule would read as a pattern: $env_before"
-    # In tmp_root also lies Claude Code's own temporary folder, which every author can write.
-    for w in "$tmp_root" ${SB_WRITE[@]+"${SB_WRITE[@]}"} "$dir" ${folders[@]+"${folders[@]}"}; do
+    # In tmp_root also lies Claude Code's own temporary folder, which every author can write. The next three are folders that
+    # Claude Code itself lets commands write: a linked worktree's Git folder in the main checkout, and two for logs.
+    for w in "$tmp_root" "${tops[${#tops[@]}-1]}/.git" "$home/.npm/_logs" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug" ${SB_WRITE[@]+"${SB_WRITE[@]}"} "$dir" ${folders[@]+"${folders[@]}"}; do
       ! sb_in "$env_before" "$w" || no "the file in CLAUDE_ENV_FILE, $env_before, lies in $w, where commands can write"
       for p in ${SB_TRAIL[@]+"${SB_TRAIL[@]}"}; do ! sb_in "$p" "$w" || no "the way to the file in CLAUDE_ENV_FILE, $f, goes through a link or \`..\` in $p, where commands can write"; done
     done
@@ -906,8 +907,9 @@ fi
 if [ "$mode" = start ]; then
   run_dir=$(mktemp -d "$state_dir/prompts/$window.XXXXXX") || die "can't create a folder under $state_dir/prompts"
 fi
-# Absolute, because the window opens in / and the session in its own folder: --state-dir may be relative.
-if [ "$manual" = 0 ]; then f=$(unset CDPATH; cd -- "$run_dir" && pwd) || die "can't open $run_dir"; run_dir=$f; fi
+# Absolute, because the window opens in / and the session in its own folder: --state-dir may be relative. The sandbox's
+# settings name a file in it, which would else be looked up in a folder that commands can write.
+if [ "$manual" = 0 ] || [ "$sandbox" = 1 ]; then f=$(unset CDPATH; cd -- "$run_dir" && pwd) || die "can't open $run_dir"; run_dir=$f; fi
 if [ "$mode" = start ]; then
   prompt="$run_dir/prompt.md"
 else

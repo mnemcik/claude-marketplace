@@ -342,7 +342,7 @@ part_tmp() {
   echo "{\"write\":[\"$tmp/w\"]}" > "$sbf"; CLAUDE_ENV_FILE="$tmp/w/l"; refuses "a link in a folder that commands can write" "in $tmp/w, where commands can write"
   : > "$tmp/e[1]"; CLAUDE_ENV_FILE="$tmp/e[1]"; refuses "a path that a rule would read as a pattern" "read as a pattern"; unset CLAUDE_ENV_FILE; rm "$tmp/t/claude/l" "$tmp/t/claude/d"
   CLAUDE_ENV_FILE="$tmp/it's a/env" s "${A[@]}"; b=$(own); e=$(envf); for sh in bash zsh; do command -v $sh >/dev/null || continue; is "$sh: an earlier file still counts" "$(run)" "$b|yes"; done
-  c=$(conf); is "the Edit tool can't change it" "$(j ".permissions.deny | index(\"Edit(/$tmp/it's a/env)\") != null")" true; is "the settings name the launcher's file" "$(j .env.CLAUDE_ENV_FILE)" "$e"
+  c=$(conf); is "the Edit tool can't change it" "$(j ".permissions.deny | index(\"Edit(/$tmp/it's a/env)\") != null")" true; is "nor can a command" "$(j '.sandbox.filesystem.denyWrite | tojson')" "[\"$tmp/it's a/env\"]"; is "the settings name the launcher's file" "$(j .env.CLAUDE_ENV_FILE)" "$e"
   CLAUDE_ENV_FILE="$tmp/gone" s "${A[@]}"; e=$(envf); sh=bash; is "an earlier file that is gone" "$(run)" "$(own)|"
   if [ "$(id -u)" != 0 ]; then
     echo 'EARLIER=yes' > "$tmp/shut"; CLAUDE_ENV_FILE="$tmp/shut" s "${A[@]}"; b=$(own); e=$(envf); chmod 000 "$tmp/shut"
@@ -362,7 +362,12 @@ part_tmp() {
   mkdir "$tmp/m"; git -C "$tmp/m" init -q; git -C "$tmp/m" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/m" worktree add -q "$tmp/wt" 2>/dev/null
   for x in m wt; do mkdir "$tmp/$x/.claude"; echo "EARLIER=$x" > "$tmp/$x.env"; echo '{}' > "$tmp/$x/.claude/settings.local.json"; name_env "$tmp/$x/.claude/settings.local.json" "$tmp/$x.env"; done
   s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: the main checkout's" "$(run)" "$(own)|m"; rm "$tmp/m/.claude/settings.local.json"
-  s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: its own" "$(run)" "$(own)|wt"; unset CLAUDE_ENV_FILE
+  s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: its own" "$(run)" "$(own)|wt"
+  rm "$tmp/wt/.claude/settings.local.json"
+  for x in "$tmp/m/.git" "$HOME/.npm/_logs" "$tmp/cfg/debug"; do mkdir -p "$x"; CLAUDE_ENV_FILE="$x/env"; : > "$x/env"; s "${A[@]}" --dir "$tmp/wt"; is "one in $x, which Claude Code lets commands write" "$rc" 1; has "it says where" "$out" "lies in $x,"; done; unset CLAUDE_ENV_FILE
+  # A relative state folder: the settings win over the variable, and a relative name would be looked up in the start folder.
+  reset; out=$(cd "$tmp" && "$BASH" "$ps" --state-dir rel --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}" 2>&1 </dev/null); c=$(conf)
+  case "$(j .env.CLAUDE_ENV_FILE)" in "$tmp/rel/prompts/w."??????/env.sh) ok ;; *) no "a relative state folder: $(j .env.CLAUDE_ENV_FILE)" ;; esac
   reset; echo "{\"protect\":[\"$tmp/t\"]}" > "$sbf"; refuses "its place is protected" "where its temporary folder goes"
   s --role intake; hasnt "no other role has one" "$out" TMPDIR; hasnt "nor the variable" "$out" CLAUDE_ENV_FILE
   user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; hasnt "nor an author without the sandbox" "$out" TMPDIR; reset
