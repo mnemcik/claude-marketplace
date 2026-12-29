@@ -296,7 +296,7 @@ All authors in the sandbox shared one `$TMPDIR`, and one of them posted another'
 
 - **Changed:** `pr-session` makes the folder `/tmp/pr-<window>.<random>` for each sandboxed author and points `$TMPDIR` there. A resumed session gets the same one back. The author's Write tool may write there without a question. Other roles and authors without the sandbox start as before.
 - **Added:** `pr-identity whoami` fails in such a session when `$TMPDIR` is another folder or can't be written, and prints the folder. Authors that already run aren't checked.
-- **Changed:** if you set `CLAUDE_ENV_FILE` yourself, in the shell or in a settings file, its file still runs before each command of an author, unless it lies in a protected place, which the sandbox can't read. An author no longer starts when that file lies in `/tmp` or in a folder the author may write, or is reached through a link there.
+- **Changed:** if you set `CLAUDE_ENV_FILE` yourself, in the shell or in a settings file, its file still runs before each command of an author, unless it lies in a protected place, which the sandbox can't read. An author no longer starts when that file lies in `/tmp` or in a folder the author may write, or is reached through a link or `..` there, or when its path holds a character that a rule would read as a pattern.
 - **Docs:** the README says which temporary folders an author can still write, and what the sandbox file's `write` has to do with it.
 
 ### 0.32.0 — 2026-12-28 — a run's sessions can be listed, and a cut-off one comes back with its settings
