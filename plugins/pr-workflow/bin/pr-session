@@ -684,7 +684,9 @@ elif [ "$manual" = 0 ]; then
 fi
 
 # The author identity: read where the session itself will read it, and checked with GitHub.
-identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
+# own_tmp FOLDER: refuses what isn't a folder of the user's own at the place of an author's temporary folder.
+own_tmp() { { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; } || die "the author's temporary folder $1 is a link, no folder, or somebody else's; remove it, then try again"; }
+identity=0 sandbox=0 env_before="" pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
   local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
@@ -706,10 +708,13 @@ sandbox_check() {
   real "$here/.."; SB_CODE=("$SB_REAL"); real "$SB_REVIEW"; SB_CODE+=("$SB_REAL")
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
   rests=() hops=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
-  for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
+  for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}" ${CLAUDE_ENV_FILE:+"$CLAUDE_ENV_FILE"}; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
   # The author's own temporary folder is made in there later (#156).
   real "${PR_SESSION_TMP:-/tmp}"; tmp_root=$SB_REAL
   for p in "${rests[@]}"; do ! sb_in "$tmp_root" "$p" || no "$tmp_root, where its temporary folder goes, lies in $p, which commands must not change"; done
+  # Here too, so that --check says what a resume would do.
+  if [ "$mode" = resume ]; then p="$tmp_root/pr-${run_dir##*/}"; { [ ! -e "$p" ] && [ ! -L "$p" ]; } || own_tmp "$p"; fi
+  [ -z "${CLAUDE_ENV_FILE:-}" ] || { real "$CLAUDE_ENV_FILE"; env_before=$SB_REAL; }
   # The Edit tool isn't held by the sandbox, so these get a deny rule too (sb_settings), with a profile or without.
   SB_KEEP=(); for p in "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow"; do
     real "$p"; sb_plain "$SB_REAL" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $SB_REAL"; SB_KEEP+=("$SB_REAL")
@@ -923,12 +928,16 @@ if [ "$sandbox" = 1 ]; then
   # Claude Code gives all sandboxed commands one $TMPDIR, and runs the file in CLAUDE_ENV_FILE before each of them.
   PR_WORKFLOW_TMPDIR="$tmp_root/pr-${run_dir##*/}" t=$PR_WORKFLOW_TMPDIR
   if [ "$mode" = start ] || { [ ! -e "$t" ] && [ ! -L "$t" ]; }; then mkdir -m 700 "$t" || die "can't make the author's temporary folder $t"; fi
-  { [ -d "$t" ] && [ ! -L "$t" ] && [ -O "$t" ]; } || die "the author's temporary folder $t is a link, no folder, or somebody else's; remove it, then try again"
+  own_tmp "$t"
+  chmod 700 "$t" || die "can't make the author's temporary folder $t private"
   settings=$(sb_settings "$settings" "$t") && [ -n "$settings" ] || die "can't build the sandbox's settings"
-  p=$(env_of CLAUDE_ENV_FILE) CLAUDE_ENV_FILE="$run_dir/env.sh"
+  CLAUDE_ENV_FILE="$run_dir/env.sh"
   {
-    [ -z "$p" ] || printf '[ ! -r %q ] || . %q\n' "$p" "$p"
-    printf '[ -d %q ] || mkdir -m 700 %q\nexport TMPDIR=%q\n' "$t" "$t" "$t"
+    [ -z "$env_before" ] || printf '[ ! -r %q ] || . %q\n' "$env_before" "$env_before"
+    # The system can clear the folder in a long session. What somebody else put in its place isn't used: with a TMPDIR that
+    # can't be there, a command fails instead of writing elsewhere, and so does whoami.
+    printf '[ -d %q ] || mkdir -m 700 %q\n' "$t" "$t"
+    printf 'if [ -d %q ] && [ ! -L %q ] && [ -O %q ]; then export TMPDIR=%q; else export TMPDIR=/dev/null/no-folder; echo "pr-workflow: the temporary folder "%q" is a link, no folder, or not yours" >&2; fi\n' "$t" "$t" "$t" "$t" "$t"
   } > "$CLAUDE_ENV_FILE" || die "can't write $CLAUDE_ENV_FILE"
 fi
 

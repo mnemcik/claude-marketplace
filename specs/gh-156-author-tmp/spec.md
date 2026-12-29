@@ -36,16 +36,19 @@ The docs describe `CLAUDE_ENV_FILE` as a script that runs before each Bash comma
 start folder (`<window>.XXXXXX`, random). It uses the real path (`/private/tmp/…` on a Mac) everywhere.
 1. A new start refuses when something of that name is there already.
 2. A resume uses the same folder again. It makes it anew when it is gone, and refuses when what is there is a link, no folder, or
-   somebody else's.
-3. A start is refused when `/tmp` lies in a protected place.
+   somebody else's; `--resume --check` says the same. It sets the mode to 700 again.
+3. A start is refused when `/tmp` lies in a protected place, or in another folder that commands must not change (the plugin's
+   state, the config folders, the plugins).
 4. Nothing removes the folder at the end. It is left to the system's own clearing of `/tmp`, like today's files.
 
 **R2, how commands get it.** `pr-session` writes the script `env.sh` into the start folder, which an author can't change, and
 sets `CLAUDE_ENV_FILE` to it and `PR_WORKFLOW_TMPDIR` to the folder, in the launcher and in the command that `--print` prints.
 The script
-1. first runs the file that `CLAUDE_ENV_FILE` named before, if there was one;
+1. first runs the file that `CLAUDE_ENV_FILE` named before, if there was one. The start is refused when a folder that the
+   author may write holds that file;
 2. makes the folder again if the system cleared it during a long session;
-3. exports `TMPDIR`.
+3. exports `TMPDIR`. When a link, no folder or somebody else's folder is there by then, it says so and sets a `TMPDIR` that
+   can't exist, so that nothing is written to another place and `whoami` fails.
 
 It works in zsh and bash.
 
@@ -53,8 +56,8 @@ It works in zsh and bash.
 rules, so that the Write tool doesn't stop at a question. Nothing else is opened. It isn't an added working folder, because a
 new one can bring up a trust question at each start.
 
-**R4, the check from inside.** When `PR_WORKFLOW_TMPDIR` is set, `pr-identity whoami` fails if `TMPDIR` is another folder or
-can't be written, and names both. Otherwise it prints the line `temporary folder: <folder>`. Without the variable (authors that
+**R4, the check from inside.** When `PR_WORKFLOW_TMPDIR` is set, `pr-identity whoami` fails if `TMPDIR` is another folder (it
+names both) or can't be written. Otherwise it prints the line `temporary folder: <folder>`. Without the variable (authors that
 started before the update) nothing is checked, so the update stops no running author (compare #153).
 
 **R5, texts.**
@@ -99,8 +102,9 @@ comes back as a question. Linux stays not tried, like the rest of the sandbox (#
 
 1. A sandboxed start makes the folder (mode 700, real path); two starts of one window name get two folders.
 2. The settings hold exactly one more `allowWrite` entry and one more allow rule, both for that folder.
-3. `env.sh`, run by bash and by zsh, exports that `TMPDIR`, makes a missing folder again, and still applies an earlier
-   `CLAUDE_ENV_FILE`, also one with a space or a quote in its path.
+3. `env.sh`, run by bash and by zsh, exports that `TMPDIR`, makes a missing folder again, doesn't use a link in its place,
+   and still applies an earlier `CLAUDE_ENV_FILE`, also one with a space or a quote in its path. One that the author could
+   write refuses the start.
 4. The launcher and the printed command set both variables.
 5. A resume keeps the folder and its files, makes a missing one, and refuses a link, a file and somebody else's folder.
 6. A sandbox file that protects `/tmp` refuses the start.

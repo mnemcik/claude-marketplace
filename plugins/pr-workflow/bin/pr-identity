@@ -6,7 +6,7 @@
 #   pr-identity check                                  is the setup complete, with no more rights than agreed?
 #   pr-identity run -- COMMAND…                        start a command with the identity
 #   pr-identity whoami --expect LOGIN                  which account gh works as here; fails unless it is LOGIN, or when
-#                                                      author_sandbox is filled in and the sandbox doesn't hold
+#                                                      author_sandbox is filled in and the sandbox or its temporary folder isn't right
 #   pr-identity checkout OWNER/REPO DIR [--branch B]   make an author's clone
 #   pr-identity fork -- gh …                           (inside run) one gh command as the push App, for the forks
 #
