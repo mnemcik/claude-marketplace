@@ -139,8 +139,10 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 ### 0.8.0 — 2026-12-29 — the snapshot copy lies in a folder of the script's own
 
 - **Changed:** `container-test.sh` keeps its snapshot copy of the checkout in `~/.local/state/independent-review/snapshots/` (below `$XDG_STATE_HOME` if that is set), whatever `--scratch` and `TMPDIR` say. `--scratch` is still accepted, has no effect and says so. The skill no longer passes it. If your container runtime doesn't share the home folder, share this one with it.
-- **Changed:** the copy is made by a small reader in Python instead of `tar`. It copies links as links, keeps permissions and times, and leaves out pipes, sockets and devices. A checkout in which a folder or file goes or changes its kind while it is copied, or that holds two names which the disk takes for one, stops the run with a message. **Python 3 is now needed on the host**; without it the script exits 3, as without Podman or Docker.
+- **Changed:** the copy is made by a small reader in Python instead of `tar`. It copies links as links, keeps permissions and times, and leaves out pipes, sockets and devices, and every `.git`: the files of submodules and vendored repositories are plain files in the copy, without a history of their own. A checkout in which a folder or file goes or changes its kind while it is copied, or that holds two names which the disk takes for one, stops the run with a message. **Python 3 is now needed on the host**; without it the script exits 3, as without Podman or Docker.
 - **Added:** `--clean-up` also removes the snapshot copies of that review run. A copy that a killed run left behind is removed by a later run after three to four days, also when a read-only module cache lies in it ([#14](https://github.com/mnemcik/claude-marketplace/issues/14) describes that symptom; its main problem stays open).
+- **Changed:** git's automatic housekeeping is off in the copy, so no git process outlives the commit.
+- **Fixed:** the host's git takes over no `GIT_*` variable from the caller. ([#152](https://github.com/mnemcik/claude-marketplace/issues/152))
 - This also settles point 2 of [#42](https://github.com/mnemcik/claude-marketplace/issues/42).
 
 ### 0.7.0 — 2026-12-28 — (breaking) the container script takes options, and cleans up a run

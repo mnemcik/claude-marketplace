@@ -2,7 +2,8 @@
 
 - **Version:** `independent-review` 0.8.0. Size: **S**, one pull request.
 - **Based on:** `main` at `81db627`. The script is `skills/independent-review/scripts/container-test.sh`.
-- **Related:** #42 (point 2 is solved here), #14 (one symptom, a copy that stays behind, is solved here).
+- **Related:** #42 (point 2 is solved here), #14 (one symptom, a copy that stays behind, is solved
+  here), #152 (solved here).
 
 ## What changes
 
@@ -19,19 +20,21 @@ lies in the checkout.
 **R4. The copy** is made by a small Python program instead of `tar`:
 - every entry is reached through its opened parent folder, on both sides, never through a link and never through `..`;
 - it goes by what was opened, not by what was listed, and opening never waits;
-- links are copied as links; permissions and times are kept; pipes, sockets and devices are left out;
+- links are copied as links; files and folders below the top keep their permissions (not setuid, setgid and sticky) and times; pipes, sockets and devices are left out;
 - every entry of the copy is new: two names that the disk takes for one stop the run;
+- a file is read up to the size it had when it was opened;
 - an entry that goes or becomes another kind of file meanwhile stops the run;
-- the top `.git` is left out, and the check for one that is spelled differently stays.
+- every `.git` is left out, at the top and below, so the copy's own repository is the only one in it; one that is spelled
+  differently and that the disk takes for a `.git` stops the run.
 
-**R5. Python 3** is needed on the host. Without it the script exits 3, as without a runtime.
+**R5. Python 3** is needed on the host. It is looked up once, from `/`, and called by its full path. Without it the script exits 3, as without a runtime.
 
 **R6. Cleaning up.** A run removes its folder at its end. `--clean-up` removes a run's containers, then its folders, and prints
 each. A folder older than three to four days, longer than any run can take, goes at the next run. A read-only folder in a copy
 no longer keeps it there. No link is followed, and only folders with the script's own form of name are touched.
 
-**R7. In the copy, the host's git runs only `init`, `add` and `commit`.** Other commands also read the settings of a repository
-nested in the copy.
+**R7. In the copy, the host's git runs only `init`, `add` and `commit`,** with its automatic housekeeping off, so no git process
+outlives the commit, and without the caller's `GIT_*` variables (#152).
 
 **R8. Texts.** The skill passes no `--scratch` and makes no scratch areas. The README names the folder and Python.
 
@@ -46,6 +49,6 @@ folder, which Podman's machine and Docker Desktop share by default. The system d
 2. Each refusal of R2 exits 2 and doesn't call the runtime.
 3. A folder or file that becomes a link, a pipe or another kind between the look at it and its opening stops the run, and the
    copy holds nothing but the checkout's own files. The test makes the change at a fixed point.
-4. A copy has the checkout's files, links, permissions and times.
+4. A copy has the checkout's files, links, permissions and times, as far as R4 says.
 5. Nothing stays behind after a run, and `--clean-up` takes only its own run's folders.
 6. The suites pass on macOS (bash 3.2) and in a Debian container, and a real container run works.

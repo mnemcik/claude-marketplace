@@ -76,14 +76,14 @@ need_rt() { [ -n "$rt" ] || { echo "container-test: neither podman nor docker fo
 # by what was opened, not by what was listed. It stands in quotes, not in a here-document, which bash keeps in a temporary
 # file. So: no single quote in it.
 py='
-import os, stat, sys
+import os, resource, stat, sys
 
 READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 
-def copy(src, dst, top):
+def copy(src, dst):
     for n in os.listdir(src):
-        if top and n == ".git":
+        if n == ".git":
             continue
         kind = stat.S_IFMT(os.lstat(n, dir_fd=src).st_mode)
         if kind == stat.S_IFLNK:
@@ -102,12 +102,16 @@ def copy(src, dst, top):
                 d = os.open(n, NEW, 0o600, dir_fd=dst)
             try:
                 if kind == stat.S_IFDIR:
-                    copy(s, d, False)
+                    copy(s, d)
+                    if taken(".git", d):
+                        raise OSError("%r holds a .git that is spelled differently" % n)
                 else:
-                    while True:
-                        b = os.read(s, 1 << 20)
+                    left = m.st_size # not to its end: a file that keeps growing has none
+                    while left > 0:
+                        b = os.read(s, min(left, 1 << 20))
                         if not b:
                             break
+                        left -= len(b)
                         while b:
                             b = b[os.write(d, b):]
                 os.fchmod(d, m.st_mode & 0o777)
@@ -117,6 +121,24 @@ def copy(src, dst, top):
         finally:
             os.close(s)
 
+def taken(n, d):
+    try:
+        os.lstat(n, dir_fd=d)
+        return True
+    except FileNotFoundError:
+        return False
+
+def allow(parent, n):
+    # Lets the user into a folder that has no permissions, without following a link: Linux has no chmod for that.
+    if os.chmod in os.supports_follow_symlinks:
+        os.chmod(n, 0o700, dir_fd=parent, follow_symlinks=False)
+        return
+    d = os.open(n, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=parent)
+    try:
+        os.chmod("/proc/self/fd/%d" % d, 0o700)
+    finally:
+        os.close(d)
+
 def drop(parent, n):
     if not stat.S_ISDIR(os.lstat(n, dir_fd=parent).st_mode):
         os.unlink(n, dir_fd=parent)
@@ -124,9 +146,7 @@ def drop(parent, n):
     try:
         d = os.open(n, READ | os.O_DIRECTORY, dir_fd=parent)
     except PermissionError:
-        if os.chmod not in os.supports_follow_symlinks:
-            raise
-        os.chmod(n, 0o700, dir_fd=parent, follow_symlinks=False)
+        allow(parent, n)
         d = os.open(n, READ | os.O_DIRECTORY, dir_fd=parent)
     try:
         os.fchmod(d, 0o700)
@@ -136,10 +156,17 @@ def drop(parent, n):
         os.close(d)
     os.rmdir(n, dir_fd=parent)
 
+# Each level of folders takes up to two open files; the usual limit on a Mac is 256.
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+try:
+    resource.setrlimit(resource.RLIMIT_NOFILE, (4096 if hard == resource.RLIM_INFINITY else max(soft, min(hard, 4096)), hard))
+except (OSError, ValueError):
+    pass
+
 what = "copying the checkout failed (did it change meanwhile?)"
 try:
     if sys.argv[1] == "copy":
-        copy(os.open(".", READ | os.O_DIRECTORY), os.open(sys.argv[2], READ | os.O_DIRECTORY), True)
+        copy(os.open(".", READ | os.O_DIRECTORY), os.open(sys.argv[2], READ | os.O_DIRECTORY))
     else:
         what = "removing a snapshot copy failed"
         drop(os.open(os.path.dirname(sys.argv[2]), READ | os.O_DIRECTORY), os.path.basename(sys.argv[2]))
@@ -148,7 +175,15 @@ except FileExistsError as e:
 except (OSError, RecursionError, NotImplementedError) as e:
     sys.exit("container-test: %s: %s" % (what, e))
 '
-run_py() { python3 -I -X utf8 -c "$py" "$@"; }
+# The interpreter by its full path, looked up from /: a version manager's python3 chooses one by files in the current folder,
+# and the copy is made from inside the checkout.
+python=""
+find_py() {
+  [ -z "$python" ] || return 0
+  python=$(cd / && python3 -I -c 'import sys; print(sys.executable)' 2>/dev/null) || python=""
+  case $python in /*) ;; *) python=""; echo "container-test: python3 not found, or it doesn't start; it copies the checkout" >&2; return 1 ;; esac
+}
+run_py() { find_py && "$python" -I -X utf8 -c "$py" "$@"; }
 
 no_ctl() { case $1 in *[[:cntrl:]]*) die "a folder's path holds a control character" ;; esac; }
 # The script's own folder. Its real path goes to $own; it is made when $1 is "make".
@@ -240,7 +275,7 @@ cache=${CT_CACHE_DIR:-/cache}
 
 need_rt
 [ -d "$src" ] || die "no such checkout: $src"
-python3 -I -c '' >/dev/null 2>&1 || { echo "container-test: python3 not found, or it doesn't start; it copies the checkout" >&2; exit 3; }
+find_py || exit 3
 no_ctl "$src"
 # The checkout is entered once, tested from inside and copied from inside: a folder that takes its place on the disk
 # meanwhile is never looked at.
@@ -287,7 +322,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # A snapshot copy, so nothing the tests write lands in the reviewed checkout. Tests
-# often call git, so the copy is a fresh repository. Host git runs with no global or
+# often call git, so the copy is a fresh repository, the only one in it: every .git of the checkout stays out. Host git runs with no global or
 # system config (no filter drivers, signing or hooks the checkout's .gitattributes
 # could reach), so none of the project's code runs on the host. Symlinks are copied
 # as symlinks, not followed; sockets, pipes and devices are left out.
@@ -297,15 +332,16 @@ cd /
 # The exclusion compares letters, the disk may not: with a folder named .Git, git would take over its settings. So the
 # disk is asked.
 { [ ! -e "$snap/.git" ] && [ ! -L "$snap/.git" ]; } || die "the copy already holds a .git (is the checkout's spelled differently?), so git would read its settings: $src"
-# These three git commands are the only ones that run in the copy on the host. Others (git status, for one) also read the
-# settings of a repository nested in it, which can name programs to start.
+# These three git commands are the only ones that run in the copy on the host, and nothing of git's runs on once they have
+# ended (gc, maintenance): from then on the copy is the container's.
 hostgit() {
   # HOME and XDG_CONFIG_HOME too: git older than 2.32 ignores GIT_CONFIG_GLOBAL.
   HOME="$nohome" XDG_CONFIG_HOME="$nohome" \
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$snap" \
-    -c core.hooksPath=/dev/null -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null -c commit.gpgsign=false -c gc.auto=0 -c maintenance.auto=false \
     -c user.name=snapshot -c user.email=snapshot@invalid "$@"
 }
+for v in "${!GIT_@}"; do unset "$v"; done # the caller's, a git hook's for one: they could name another repository
 hostgit init -q
 hostgit add -A
 hostgit commit -q --no-verify -m snapshot

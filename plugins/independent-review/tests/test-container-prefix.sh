@@ -198,7 +198,7 @@ out=$(env PATH="$t/bin5:$PATH" STUB_LOG="$t/log9" bash "$script" "$t/src" img tr
 # A stub python3 for the copy: HOOK (Python) runs before the script's program and can change its calls, AFTER (shell) runs
 # in the finished copy. The podman stub lists what is in the folder it is given.
 real_py=$(command -v python3)
-printf '#!/bin/bash\n[ "${6:-}" = copy ] || exec %q "$@"\n%q -I -X utf8 -c "$HOOK"$'"'\n'"'"$5" copy "$7"; rc=$?\n(cd "$7" && eval "$AFTER")\nexit $rc\n' "$real_py" "$real_py" > "$t/bin4/python3"; chmod +x "$t/bin4/python3"
+printf '#!/bin/bash\ncase "${3:-}" in *sys.executable*) echo "$0"; exit ;; esac\n[ "${6:-}" = copy ] || exec %q "$@"\n%q -I -X utf8 -c "$HOOK"$'"'\n'"'"$5" copy "$7"; rc=$?\n(cd "$7" && eval "$AFTER")\nexit $rc\n' "$real_py" "$real_py" > "$t/bin4/python3"; chmod +x "$t/bin4/python3"
 copy() { # copy <log> <HOOK> <AFTER> <checkout>
   : > "$1"; out=$(env ${COPY_ENV:+"$COPY_ENV"} HOOK="$2" AFTER="$3" PATH="${COPY_PATH:-}$t/bin4:$PATH" STUB_LOG="$1" TMPDIR="$t/tmp" bash "$script" "$4" img true true 2>&1); rc=$?
 }
@@ -220,12 +220,13 @@ copy "$t/log13" "" "" "$t/sw/a"; rm "$t/bin4/mktemp"
 [ -e "$t/sw/a2" ] && ok || no "the checkout wasn't swapped"
 [ "$rc" = 0 ] && grep -qx ./checked "$t/log13" && ! grep -qx ./other "$t/log13" && ok || no "a swapped checkout: exit $rc: $out $(cat "$t/log13")"
 
-# What is copied: folders, files, links as links, with permissions and times; no pipe, and not the top .git.
+# What is copied: folders, files, links as links, with permissions and times; no pipe, and no .git, at the top or below.
 c="$t/full"; mkdir -p "$c/.git" "$c/d/e" "$c/sub/.git" "$c/ro"; echo a > "$c/d/e/a b"; echo x > "$c/run.sh"; chmod 755 "$c/run.sh"; echo r > "$c/d/r"; chmod 444 "$c/d/r"; echo é > "$c/é"; printf 'n' > "$c/n"$'\n'
-ln -s "$t/keep-out" "$c/l"; ln -s d "$c/ld"; mkfifo "$c/pipe"; echo x > "$c/ro/x"; chmod 555 "$c/ro"; touch -t 202001020304 "$c/d/r"; echo x > "$c/sub/.git/x"; echo top > "$c/.git/top"
+ln -s "$t/keep-out" "$c/l"; ln -s d "$c/ld"; mkfifo "$c/pipe"; echo x > "$c/ro/x"; chmod 555 "$c/ro"; touch -t 202001020304 "$c/d/r"; echo x > "$c/sub/.git/x"; echo s > "$c/sub/s"; mkdir "$c/subfile"; echo "gitdir: $t/elsewhere" > "$c/subfile/.git"; echo top > "$c/.git/top"
 list() { python3 -I -X utf8 -c 'import os, sys
 for d, ds, fs in os.walk(sys.argv[1]):
-    if d == sys.argv[1] and ".git" in ds: ds.remove(".git")
+    if ".git" in ds: ds.remove(".git")
+    if ".git" in fs: fs.remove(".git")
     for n in ds + fs:
         p = os.path.join(d, n); m = os.lstat(p); link = os.path.islink(p)
         if n != "pipe": print(ascii(os.path.relpath(p, sys.argv[1])), oct(m.st_mode), None if link else m.st_mtime_ns, os.readlink(p) if link else open(p).read() if n in fs else "")' "$1" | LC_ALL=C sort; }
@@ -233,7 +234,7 @@ want=$(list "$c")
 export KEEP="$t/kept"; mkdir "$KEEP"; copy "$t/log12" "" 'cp -Rp . "$KEEP"' "$c"
 [ "$rc" = 0 ] && [ "$(list "$KEEP")" = "$want" ] && ok || no "the copy differs from the checkout: exit $rc: $out
 $(diff <(printf '%s\n' "$want") <(list "$KEEP"))"
-[ -L "$KEEP/l" ] && [ -L "$KEEP/ld" ] && [ ! -e "$KEEP/pipe" ] && [ -f "$KEEP/sub/.git/x" ] && [ ! -e "$KEEP/.git" ] && [ -f "$KEEP/n"$'\n' ] && [ "$(ls -ld "$KEEP/ro" | cut -c1-10)" = dr-xr-xr-x ] && ok || no "links, a pipe, .git, a name with a line break or a folder's permissions: $(ls -la "$KEEP")"
+[ -L "$KEEP/l" ] && [ -L "$KEEP/ld" ] && [ ! -e "$KEEP/pipe" ] && [ -f "$KEEP/sub/s" ] && [ ! -e "$KEEP/sub/.git" ] && [ ! -e "$KEEP/subfile/.git" ] && [ ! -e "$KEEP/.git" ] && [ -f "$KEEP/n"$'\n' ] && [ "$(ls -ld "$KEEP/ro" | cut -c1-10)" = dr-xr-xr-x ] && ok || no "links, a pipe, .git, a name with a line break or a folder's permissions: $(ls -la "$KEEP")"
 empty && ok || no "a copy with a read-only folder stays behind: $(ls -A "$own")"
 
 chmod 755 "$KEEP/ro"
@@ -291,8 +292,45 @@ elif hdiutil create -quiet -size 8m -fs "Case-sensitive HFS+" -volname ircs "$t/
   hdiutil detach -quiet "$t/cs" >/dev/null 2>&1 || hdiutil detach -quiet -force "$t/cs"
 else echo "skipped: two names on a real disk (no disk image here)"; fi
 
+# A nested .git in other letters, where the disk takes it for .git: the run stops.
+rm -rf "$t/ch"; mkdir -p "$t/ch/.git" "$t/ch/sub/.Git"; echo x > "$t/ch/sub/.Git/config"
+if [ -e "$t/ch/sub/.git" ]; then copy "$t/log12" "" : "$t/ch"; [ "$rc" = 2 ] && [ ! -s "$t/log12" ] && ok || no "a nested .Git: exit $rc: $out"; case $out in *"spelled differently"*) ok ;; *) no "a nested .Git, message: $out" ;; esac; fi
+
+# After a commit of more files than git's limit for loose objects (about 6,700), no git process is left and nothing gets packed.
+real_git=$(command -v git); mkdir -p "$t/bin6" "$t/big/.git"; cp "$t/bin4/python3" "$t/bin4/sleep" "$t/bin6"
+python3 -I -c 'import sys
+for i in range(7500): open("%s/f%d" % (sys.argv[1], i), "w").write(str(i))' "$t/big"
+printf '#!/bin/bash\nexport GIT_TRACE=%q\nexec %q "$@"\n' "$t/trace" "$real_git" > "$t/bin6/git"
+printf '#!/bin/bash\n[ "$1" = run ] || exit 0\nm=$(printf "%%s\\n" "$@" | sed -n "s/^type=bind,source=\\(.*\\),target=.*/\\1/p"); %q 1\n{ echo run; ls "$m/.git/objects/pack"; } >> "$STUB_LOG"\n' "$(command -v sleep)" > "$t/bin6/podman"
+chmod +x "$t/bin6/git" "$t/bin6/podman"; : > "$t/log12"
+out=$(HOOK="" AFTER=: PATH="$t/bin6:$PATH" STUB_LOG="$t/log12" bash "$script" "$t/big" img true true 2>&1); rc=$?
+[ "$rc" = 0 ] && grep -q 'git.* commit' "$t/trace" && ! grep -q 'run_command:' "$t/trace" && ok || no "git starts a process of its own: exit $rc: $out $(grep run_command: "$t/trace")"
+[ "$(cat "$t/log12")" = "run
+run" ] && ok || no "git packed the copy: $(cat "$t/log12")"
+
+# GIT_* variables of the caller, as in a git hook, reach neither another repository nor the copy's.
+git init -q "$t/victim"; : > "$t/log12"
+GIT_DIR="$t/victim/.git" GIT_WORK_TREE="$t/victim" GIT_INDEX_FILE="$t/victim/i" HOOK="" AFTER=: PATH="$t/bin4:$PATH" STUB_LOG="$t/log12" bash "$script" "$t/src" img true true >/dev/null 2>&1; rc=$?
+[ "$rc" = 0 ] && [ -z "$(git -C "$t/victim" for-each-ref)" ] && [ ! -e "$t/victim/i" ] && [ -s "$t/log12" ] && ok || no "GIT_DIR of the caller: exit $rc, $(git -C "$t/victim" for-each-ref)"
+
+# A file that grows while it is read is copied up to its size at the start; a deep tree is copied with a low limit on open files.
+mkdir -p "$t/grow/.git" "$t/grown"; echo start > "$t/grow/f"
+KEEP="$t/grown" copy "$t/log12" "import os, signal
+signal.alarm(20)
+real = os.read
+def read(s, n):
+    with open('$t/grow/f', 'a') as f: f.write('more')
+    return real(s, n)
+os.read = read" 'cp -Rp . "$KEEP"' "$t/grow"; [ "$rc" = 0 ] && [ "$(cat "$t/grown/f")" = start ] && ok || no "a file that grows: exit $rc: $out"
+deep="$t/deep/$(printf 'd/%.0s' $(seq 140))"; mkdir -p "$t/deep/.git" "$deep"; echo x > "${deep}f"
+(ulimit -S -n 256; copy "$t/log12" "" : "$t/deep"; [ "$rc" = 0 ] && empty) && ok || no "a deep tree"
+
+# The interpreter is looked up outside the checkout, once, and called by its path.
+mkdir "$t/bin7"; cp "$t/bin/podman" "$t/bin/sleep" "$t/bin7"; printf '#!/bin/bash\npwd >> %q\nexec %q "$@"\n' "$t/pywd" "$real_py" > "$t/bin7/python3"; chmod +x "$t/bin7/python3"; : > "$t/log12"
+PATH="$t/bin7:$PATH" STUB_LOG="$t/log12" bash "$script" "$t/src" img true true >/dev/null 2>&1; rc=$?; [ "$rc" = 0 ] && [ "$(cat "$t/pywd")" = / ] && ok || no "python3 was started in: $(cat "$t/pywd"), exit $rc"
+
 # What a killed run left goes once it is old; a new one, a link and a folder of another name stay.
-mkdir -p "$own/ir-ct-1-2.abcDEF/src/m" "$own/ir-ct-3-4.abcDEF/src" "$own/other" "$own/ir-ct-5-6.toolong"; : > "$own/ir-ct-1-2.abcDEF/src/m/f"; ln -s "$t/out" "$own/ir-ct-1-2.abcDEF/src/l"; chmod 555 "$own/ir-ct-1-2.abcDEF/src/m"
+mkdir -p "$own/ir-ct-1-2.abcDEF/src/m" "$own/ir-ct-3-4.abcDEF/src" "$own/other" "$own/ir-ct-5-6.toolong"; : > "$own/ir-ct-1-2.abcDEF/src/m/f"; ln -s "$t/out" "$own/ir-ct-1-2.abcDEF/src/l"; chmod 555 "$own/ir-ct-1-2.abcDEF/src/m"; mkdir -p "$own/ir-ct-1-2.abcDEF/src/none/x"; chmod 000 "$own/ir-ct-1-2.abcDEF/src/none"
 ln -s "$t/out" "$own/ir-ct-7-8.abcDEF"; touch -t 202001010000 "$own/ir-ct-1-2.abcDEF" "$own/other" "$own/ir-ct-5-6.toolong"; touch -h -t 202001010000 "$own/ir-ct-7-8.abcDEF"
 run "$t/log1"; [ "$(ls "$own" | tr '\n' ' ')" = "ir-ct-3-4.abcDEF ir-ct-5-6.toolong ir-ct-7-8.abcDEF other " ] && [ "$(cat "$t/out/f")" = outside ] && ok || no "old leftovers: $(ls "$own")"
 rm -rf "${own:?}"/*
