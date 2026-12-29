@@ -329,11 +329,40 @@ part_tmp() {
     for x in "$tmp/co" "$tmp/none"; do rm -rf "$b"; ln -s "$x" "$b"; has "$sh: a link to $x came in its place" "$(run)" "is a link, no folder"; hasnt "$sh: it isn't used" "$(run)" "$b|"; done; rm "$b"
   done
   mkdir -p "$tmp/w"; echo "{\"write\":[\"$tmp/w\"]}" > "$sbf"; : > "$tmp/w/env"; rm -f "$STUB/check"
-  export CLAUDE_ENV_FILE="$tmp/w/env"; refuses "an earlier file that commands can write" "meets $tmp/w/env"
-  : > "$tmp/ws/env"; CLAUDE_ENV_FILE="$tmp/ws/env"; refuses "one in the start folder" "meets $tmp/ws/env"; rm "$tmp/ws/env"
-  mkdir -p "$tmp/t/claude"; : > "$tmp/t/claude/env"; CLAUDE_ENV_FILE="$tmp/t/claude/env"; refuses "one beside the temporary folders" "lies in $tmp/t"; unset CLAUDE_ENV_FILE
+  export CLAUDE_ENV_FILE="$tmp/w/env"; refuses "an earlier file that commands can write" "$tmp/w/env, lies in $tmp/w,"
+  : > "$tmp/ws/env"; CLAUDE_ENV_FILE="$tmp/ws/env"; refuses "one in the start folder" "$tmp/ws/env, lies in $tmp/ws,"; rm "$tmp/ws/env"
+  mkdir -p "$tmp/t/claude"; : > "$tmp/t/claude/env"; CLAUDE_ENV_FILE="$tmp/t/claude/env"; refuses "one beside the temporary folders" "lies in $tmp/t"
+  # The checkout and an added folder. refuses takes no more arguments, so A gets them for a moment.
+  : > "$tmp/co/env"; mkdir "$tmp/add"; : > "$tmp/add/env"; A+=(--checkout "$tmp/co" --add-dir "$tmp/add")
+  CLAUDE_ENV_FILE="$tmp/co/env"; refuses "one in the checkout" "$tmp/co/env, lies in $tmp/co,"; CLAUDE_ENV_FILE="$tmp/add/env"; refuses "one in an added folder" "$tmp/add/env, lies in $tmp/add,"
+  A=("${A[@]:0:6}"); rm "$tmp/co/env"
+  # A link on the way, in a place that commands can write, to a file that they can't.
+  : > "$tmp/env"; ln -s "$tmp/env" "$tmp/t/claude/l"; ln -s "$tmp" "$tmp/t/claude/d"; ln -s "$tmp/env" "$tmp/w/l"
+  for x in "$tmp/t/claude/l" "$tmp/t/claude/d/env" "$tmp/t/claude/../../env"; do CLAUDE_ENV_FILE=$x; refuses "a way through the temporary folders: $x" "goes through a link or"; done
+  echo "{\"write\":[\"$tmp/w\"]}" > "$sbf"; CLAUDE_ENV_FILE="$tmp/w/l"; refuses "a link in a folder that commands can write" "in $tmp/w, where commands can write"
+  : > "$tmp/e[1]"; CLAUDE_ENV_FILE="$tmp/e[1]"; refuses "a path that a rule would read as a pattern" "read as a pattern"; unset CLAUDE_ENV_FILE; rm "$tmp/t/claude/l" "$tmp/t/claude/d"
   CLAUDE_ENV_FILE="$tmp/it's a/env" s "${A[@]}"; b=$(own); e=$(envf); for sh in bash zsh; do command -v $sh >/dev/null || continue; is "$sh: an earlier file still counts" "$(run)" "$b|yes"; done
+  c=$(conf); is "the Edit tool can't change it" "$(j ".permissions.deny | index(\"Edit(/$tmp/it's a/env)\") != null")" true; is "the settings name the launcher's file" "$(j .env.CLAUDE_ENV_FILE)" "$e"
   CLAUDE_ENV_FILE="$tmp/gone" s "${A[@]}"; e=$(envf); sh=bash; is "an earlier file that is gone" "$(run)" "$(own)|"
+  if [ "$(id -u)" != 0 ]; then
+    echo 'EARLIER=yes' > "$tmp/shut"; CLAUDE_ENV_FILE="$tmp/shut" s "${A[@]}"; b=$(own); e=$(envf); chmod 000 "$tmp/shut"
+    for sh in bash zsh; do command -v $sh >/dev/null || continue; x=$(run); has "$sh: one that can't be read is named" "$x" "can't read $tmp/shut,"; has "$sh: TMPDIR is set all the same" "$x" "$b|"; done
+  fi
+  # A settings file's `env` goes before the shell's, and of the settings files the more local one.
+  name_env() { jq --arg f "$2" '.env.CLAUDE_ENV_FILE = $f' "$1" > "$tmp/new" && mv "$tmp/new" "$1"; }
+  for x in shell user project local; do echo "EARLIER=$x" > "$tmp/$x.env"; done; sh=bash; export CLAUDE_ENV_FILE="$tmp/shell.env"
+  now() { s "${A[@]}"; e=$(envf); is "$1" "$(run)" "$(own)|$2"; }
+  now "the shell's" shell; name_env "$tmp/cfg/settings.json" "$tmp/user.env"; now "the user settings'" user
+  echo '{}' > "$tmp/ws/.claude/settings.json"; name_env "$tmp/ws/.claude/settings.json" "$tmp/project.env"; now "the start folder's" project
+  echo '{}' > "$tmp/ws/.claude/settings.local.json"; name_env "$tmp/ws/.claude/settings.local.json" "$tmp/local.env"; now "its local one" local
+  rm "$tmp"/ws/.claude/settings*; name_env "$tmp/cfg/settings.json" ""; now "an empty one takes the shell's away" ""
+  name_env "$tmp/cfg/settings.json" "$tmp/t/claude/env"; rm -f "$STUB/check"; refuses "one in the user settings that commands can write" "lies in $tmp/t,"
+  echo '{}' > "$tmp/ws/.claude/settings.json"; name_env "$tmp/ws/.claude/settings.json" env; refuses "a relative one lies in the start folder" "$tmp/ws/env, lies in $tmp/ws,"
+  # A linked worktree: the main checkout's local settings go before its own.
+  mkdir "$tmp/m"; git -C "$tmp/m" init -q; git -C "$tmp/m" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/m" worktree add -q "$tmp/wt" 2>/dev/null
+  for x in m wt; do mkdir "$tmp/$x/.claude"; echo "EARLIER=$x" > "$tmp/$x.env"; echo '{}' > "$tmp/$x/.claude/settings.local.json"; name_env "$tmp/$x/.claude/settings.local.json" "$tmp/$x.env"; done
+  s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: the main checkout's" "$(run)" "$(own)|m"; rm "$tmp/m/.claude/settings.local.json"
+  s "${A[@]}" --dir "$tmp/wt"; e=$(envf); is "a worktree: its own" "$(run)" "$(own)|wt"; unset CLAUDE_ENV_FILE
   reset; echo "{\"protect\":[\"$tmp/t\"]}" > "$sbf"; refuses "its place is protected" "where its temporary folder goes"
   s --role intake; hasnt "no other role has one" "$out" TMPDIR; hasnt "nor the variable" "$out" CLAUDE_ENV_FILE
   user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; hasnt "nor an author without the sandbox" "$out" TMPDIR; reset
