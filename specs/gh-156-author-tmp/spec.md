@@ -1,7 +1,9 @@
 # Spec: each sandboxed author has a temporary folder of its own (#156)
 
 - **Item:** https://github.com/mnemcik/claude-marketplace/issues/156
-- **Version:** `pr-workflow`, the next free minor, not breaking.
+- **Agreed:** https://github.com/mnemcik/claude-marketplace/issues/156#issuecomment-8175747003, with one addition: a value that a
+  `SessionStart` hook writes to its `CLAUDE_ENV_FILE` still reaches the commands (second row of the table below, criterion 10).
+- **Version:** `pr-workflow` 0.33.0, not breaking.
 - **Based on:** `main` at `81db627` (0.32.0). Paths are under `plugins/pr-workflow/`.
 
 ## What changes
@@ -20,6 +22,7 @@ sandbox (one can't be started inside another):
 | Tried | Result |
 |---|---|
 | `CLAUDE_ENV_FILE` set before the start, naming a script that exports `TMPDIR` | The Bash tool's commands get that `TMPDIR` instead of the one they had, in a new session and after `--resume`. |
+| The same with a `SessionStart` hook that appends a variable to the file it gets in `CLAUDE_ENV_FILE` | The hook gets a file of the session's own, not the one set before the start, which stays unchanged. The commands get both the `TMPDIR` and the hook's variable, in a new session and after `--resume`. |
 | Write tool, file in a folder that is no working folder | Asks for permission. |
 | The same with the allow rule `Edit(//<folder>/**)` | Writes, and the Read tool reads there too. |
 | `mktemp -d` on a Mac with `TMPDIR` set | Ignores `TMPDIR` and uses the Mac's own temporary folder (`/var/folders/…/T`), with a random name. |
@@ -104,6 +107,8 @@ comes back as a question. Linux stays not tried, like the rest of the sandbox (#
 7. `whoami` passes with the right folder, fails with another or a read-only one, and checks nothing without the variable.
 8. Intake, orchestrator and an author without the sandbox start exactly as before.
 9. All suites pass; the version is bumped in its three places.
+10. What a `SessionStart` hook writes to its `CLAUDE_ENV_FILE` still reaches the commands, in a new session and after a resume.
+    Shown by the trial above, because Claude Code does it and not this plugin.
 
 ## Not taken
 
@@ -128,4 +133,5 @@ Searched: the titles of all open issues and of those closed since 2026-09-30 in 
 | #157, reading the start folders | Same start folder; `env.sh` is one more file in it, and no reader has to know it | Stays, comes after this one. |
 | #153, the switch stops running authors | `whoami` gets a new check | Stays; R4 avoids the same effect. |
 | #33 (closed), prompt files named by window only | The same kind of mix-up, solved with a random folder for each start | Its outcome is reused: the same name. |
+| mnemcik/consigliere#500 (closed), git hooks in the sandbox | Hit the same behaviour of `mktemp` on a Mac | Nothing to do; it supports keeping the Mac's temporary folder under `write`. |
 | mnemcik/consigliere#456, the sandbox | Where the sandbox was agreed | R3 adds one folder of the author's own to what it may write. |

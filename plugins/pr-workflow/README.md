@@ -276,7 +276,7 @@ The setting is the absolute path of your **sandbox file**, for example `~/.confi
 | Key | Adds |
 |---|---|
 | `hosts` | hosts that commands may reach, besides `github.com`, `api.github.com` and the hosts GitHub serves CI logs from |
-| `write` | folders that commands may write, besides the session's working folders and Claude Code's own temporary folder. Not one that is on your `PATH`, or holds or lies in one that is, or that a tool there is linked to (refused), and not one that holds a shell's start-up file such as `~/.zshrc` (not checked): both decide what runs outside the sandbox. What such a tool itself loads, such as a script's libraries, isn't followed |
+| `write` | folders that commands may write, besides the session's working folders, its temporary folder and Claude Code's own. Not one that is on your `PATH`, or holds or lies in one that is, or that a tool there is linked to (refused), and not one that holds a shell's start-up file such as `~/.zshrc` (not checked): both decide what runs outside the sandbox. What such a tool itself loads, such as a script's libraries, isn't followed |
 | `local_ports` | `true` lets tests start a local web server. On a Mac it also lets every command connect to all services that listen on this machine: leave it off while one runs there that asks for no sign-in |
 | `protect` | more places that nobody in the session may read |
 
@@ -291,7 +291,9 @@ Any other key refuses the start. The file must be yours, no link, and writable b
 - `PATH` holds an entry that is empty, relative or can't be followed or listed, or one that meets a folder the session may write: a `write` entry, the start folder, the checkout or an added folder (a checkout whose `node_modules/.bin` is on `PATH`, for example). Tools there that are links count by where they lead;
 - the `independent-review` plugin is missing, off, listed twice or older than 0.7.0. Its container script is the only command that runs outside the sandbox, by the exact path of the installed version. After an update of that plugin, authors that already run keep the old path.
 
-**The author checks the result.** `pr-identity whoami`, which it runs at its start and after a compaction, tries to open each protected place, to get at the saved sign-ins, to reach the SSH agent and to write into the plugin's state folder. If one attempt works, it fails and names it, and the author stops. `whoami` prints how many places it tried.
+**Each author has a temporary folder of its own**, `/tmp/pr-<window>.<random>` (#156), and `$TMPDIR` in its commands is that folder. A resumed session gets the same one back; the system clears it like the rest of `/tmp`. `pr-session` sets it through Claude Code's `CLAUDE_ENV_FILE`; a file that variable named before is still run first.
+
+**The author checks the result.** `pr-identity whoami`, which it runs at its start and after a compaction, tries to open each protected place, to get at the saved sign-ins, to reach the SSH agent and to write into the plugin's state folder. If one attempt works, it fails and names it, and the author stops. `whoami` prints how many places it tried. It also fails when `$TMPDIR` isn't the author's own folder or can't be written.
 
 **An author started by hand** needs the command that `pr-session --print` prints. Run it in a shell with the same `PATH`, because that one was checked. A plain `pr-identity run -- claude` has no sandbox, and `whoami` stops it.
 
@@ -322,6 +324,7 @@ It holds against mistakes and misled sessions. It isn't a wall.
 11. **Settings managed for the whole machine** can widen the sandbox like your own settings, and the launcher doesn't look at them.
 12. **`independent-review` is known by its name.** A plugin of that name from another marketplace gets the same exclusion when it is the only one installed.
 13. **The look at `PATH` has rare holes.** A `write` entry that names exactly the file a linked tool leads to, not its folder, is accepted, so name only folders there. Linked tools are also missed when listing a folder on `PATH` fails for another reason than its permissions, when a link in it can't be read while another one's target holds a line break, or when a folder on the way has a `:` in its name.
+14. **Temporary folders of other sessions.** Its own folder keeps an author's files from being mixed up with another's; it doesn't stop one that writes elsewhere on purpose. Claude Code's own `/tmp/claude-<uid>` can always be written. With `/tmp` under `write`, so can everything there, the other authors' folders included: leave it out unless a tool needs it. The Mac's own temporary folder (`getconf DARWIN_USER_TEMP_DIR`) is shared in the same way, but there a script that calls `mktemp` without a path fails without it.
 
 ### pr-own-change
 

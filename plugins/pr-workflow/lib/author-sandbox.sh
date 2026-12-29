@@ -267,23 +267,24 @@ sb_review() {
   { [ -f "$SB_SCRIPT" ] && [ -x "$SB_SCRIPT" ]; } || { SB_ERROR="independent-review's container script isn't there: $SB_SCRIPT"; return 1; }
 }
 
-# sb_settings BASE: the session's settings with the sandbox, from BASE and the values above, on the standard output.
+# sb_settings BASE TMPDIR: the session's settings with the sandbox, from BASE, the author's temporary folder and the values
+# above, on the standard output. The Edit rule is for the Write tool, which would ask at a folder that is no working folder.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
 # SB_WRITE holds the real paths by now, the ones the launcher checked: on a Mac, /tmp is a link, and the sandbox looks at
 # real paths. They aren't looked up again, because a link could have changed since.
 sb_settings() {
-  jq -nc --argjson base "$1" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
+  jq -nc --argjson base "$1" --arg tmpdir "$2" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
     --argjson code "$(printf '%s\n' "${SB_CODE[@]}" "${SB_KEEP[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
     --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
     --argjson write "$(printf '%s\n' ${SB_WRITE[@]+"${SB_WRITE[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
     $base
     | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given] | unique | map("Edit(/\(.))")) + (($code | unique | map("Edit(/\(.)/**)")) - $base.permissions.deny))
-    | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)"])
+    | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)", "Edit(/\($tmpdir)/**)"])
     | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
         excludedCommands: ["\($script) *"],
-        filesystem: {denyRead: $places, allowWrite: $write},
+        filesystem: {denyRead: $places, allowWrite: ($write + [$tmpdir])},
         network: {allowedDomains: (["github.com", "api.github.com"] + [range(0; 20), range(30; 50), range(100; 200) | "productionresultssa\(.).blob.core.windows.net"] + $hosts),
           strictAllowlist: true, allowLocalBinding: $ports}}'
 }

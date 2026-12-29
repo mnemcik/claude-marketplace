@@ -290,6 +290,14 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 
 ## pr-workflow
 
+### 0.33.0 — 2026-12-29 — each sandboxed author has a temporary folder of its own
+
+All authors in the sandbox shared one `$TMPDIR`, and one of them posted another's draft from a file of the same name. ([#156](https://github.com/mnemcik/claude-marketplace/issues/156))
+
+- **Changed:** `pr-session` makes the folder `/tmp/pr-<window>.<random>` for each sandboxed author and points `$TMPDIR` there. A resumed session gets the same one back. The author's Write tool may write there without a question. Other roles and authors without the sandbox start as before.
+- **Added:** `pr-identity whoami` fails in such a session when `$TMPDIR` is another folder or can't be written, and prints the folder. Authors that already run aren't checked.
+- **Docs:** the README says which temporary folders an author can still write, and what the sandbox file's `write` has to do with it.
+
 ### 0.32.0 — 2026-12-28 — a run's sessions can be listed, and a cut-off one comes back with its settings
 
 After a restart of tmux or the machine, the orchestrator couldn't tell which sessions still ran, and one that was reopened by hand came back without its settings, identity and sandbox. ([#117](https://github.com/mnemcik/claude-marketplace/issues/117), [#145](https://github.com/mnemcik/claude-marketplace/issues/145))
