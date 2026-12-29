@@ -105,7 +105,7 @@ export LC_ALL=C
 role="" window="" dir="" orch="" item="" stop="" contract="" checkout="" branch="" tracker="" takeover="" cont=0 full=0
 profile="" plugin_id=""
 adddirs=()
-mode=start check=0 target="" tsession="" tsocket="" other="" # --list, --resume
+mode=start check=0 target="" tsession="" tsocket="" session="" other="" # --list, --resume
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow/sessions" print=0
 # Every message goes through msg: it can name a file or folder that a session made, so no control character is printed
 # (the ones that has_ctl knows).

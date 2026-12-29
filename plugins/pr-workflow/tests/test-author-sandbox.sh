@@ -364,7 +364,7 @@ part_tmp() {
   CLAUDE_ENV_FILE=/x/env r; is "a resume follows the same rule" "$rc" 1; has "it says where" "$out" "already set in this shell"
   out=$(CLAUDE_ENV_FILE=/x/env "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "and --check too" "$?" 1; has "it says where" "$out" "already set in this shell"
   echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-other"; for x in --check ""; do
-    out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w --tmux-session other $x 2>&1 </dev/null); is "set in the named tmux session, resume $x" "$?" 1; has "it says where" "$out" "already set in tmux's environment,"
+    out=$(session=mine "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --tmux-session other $x 2>&1 </dev/null); is "set in the named tmux session, resume $x" "$?" 1; has "it says where" "$out" "already set in tmux's environment,"
   done; rm "$STUB/tmux-other"
   name_env "$tmp/cfg/settings.json" '"/x/env"'; r; is "a resume looks at the settings too" "$rc" 1; has "it says where" "$out" "already set in the \`env\` of $tmp/cfg/settings.json,"; name_env "$tmp/cfg/settings.json" null
   echo mine > "$a/pr.md"; chmod 777 "$a"; r; is "others could write there: $out" "$rc" 1; has "it says so" "$out" "writable by others"; chmod 700 "$a"; r; is "a resume: $out" "$rc" 0; is "its files are still there" "$(cat "$a/pr.md")" mine; has "the same folder" "$(cat "$d/launcher.sh")" "PR_WORKFLOW_TMPDIR=$a"
