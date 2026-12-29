@@ -10,9 +10,9 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 pi="$here/bin/pr-identity"
 tmp=$(cd -P "$(mktemp -d)" && pwd) && [ -n "$tmp" ] || exit 1
 trap 'chmod -R u+rwX "${tmp:?}"; rm -rf "${tmp:?}"' EXIT
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg" "$tmp/ws/.claude" "$tmp/xdg/pr-workflow" "$tmp/keys" "$tmp/co"
-export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/cfg" XDG_CONFIG_HOME="$tmp/xdg" XDG_STATE_HOME="$tmp/state" STUB="$tmp/stub" GIT_CONFIG_NOSYSTEM=1
-unset PR_WORKFLOW_PROFILE GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR TMUX PR_IDENTITY_DIR SSH_AUTH_SOCK PR_WORKFLOW_SANDBOX_PLACES GIT_CONFIG_COUNT
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/cfg" "$tmp/ws/.claude" "$tmp/xdg/pr-workflow" "$tmp/keys" "$tmp/co" "$tmp/t"
+export HOME="$tmp/home" CLAUDE_CONFIG_DIR="$tmp/cfg" XDG_CONFIG_HOME="$tmp/xdg" XDG_STATE_HOME="$tmp/state" STUB="$tmp/stub" GIT_CONFIG_NOSYSTEM=1 PR_SESSION_TMP="$tmp/t"
+unset PR_WORKFLOW_PROFILE GH_TOKEN GITHUB_TOKEN GH_CONFIG_DIR TMUX PR_IDENTITY_DIR SSH_AUTH_SOCK PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE GIT_CONFIG_COUNT
 pass=0 fail=0
 ok() { pass=$((pass+1)); }
 no() { fail=$((fail+1)); echo "FAIL: $1"; }
@@ -22,7 +22,7 @@ hasnt() { case "$2" in *"$3"*) no "$1: '$3' in: $2" ;; *) ok ;; esac; }
 
 # A copy of the plugin whose `pr-identity check` passes: GitHub isn't here.
 cp -R "$here" "$tmp/plugin"
-printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; [ ! -e "$STUB/swap" ] || . "$STUB/swap"; exit 0; }\n[ "$1" = run ] && { echo ran >> "$STUB/ran"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
+printf '#!/bin/bash\n[ "$1" = check ] && { echo checked >> "$STUB/check"; [ ! -e "$STUB/swap" ] || . "$STUB/swap"; exit 0; }\n[ "$1" = run ] && { echo ran >> "$STUB/ran"; env > "$STUB/env"; exit 0; }\nexit 9\n' > "$tmp/plugin/bin/pr-identity"
 ps="$tmp/plugin/bin/pr-session"
 # claude: only the plugin list.
 rv="$tmp/cache/m/independent-review/0.7.0"; mkdir -p "$rv/skills/independent-review/scripts"
@@ -53,6 +53,8 @@ s() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orc
 A=(--role author --item https://github.com/o/r/issues/1 --stop spec)
 # conf: the settings of the printed command, as JSON.
 conf() { local q; q=$(printf '%s\n' "$out" | tail -n 1 | sed 's/.*--settings \(.*\) --no-chrome.*/\1/'); eval "printf '%s' $q"; }
+# own: the author's temporary folder, as the printed command names it.
+own() { printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_TMPDIR=\([^ ]*\) .*/\1/p'; }
 j() { printf '%s' "$c" | jq -r "$1"; }
 refuses() { s "${A[@]}"; is "$1 (exit): $out" "$rc" 1; has "$1" "$out" "$2"; hasnt "$1: no command" "$out" "--settings"; [ ! -e "$STUB/check" ] && ok || no "$1: GitHub was asked first"; reset; }
 
@@ -65,8 +67,8 @@ part_gets() {
   s "${A[@]}" --checkout "$tmp/co"; is "it starts: $out" "$rc" 2; c=$(conf)
   is "the sandbox's switches" "$(j '.sandbox | [.enabled, .failIfUnavailable, .allowUnsandboxedCommands, .enableWeakerNetworkIsolation, .network.strictAllowlist, .network.allowLocalBinding] | map(tostring) | join(" ")')" "true true false true true true"
   is "the one exclusion" "$(j '.sandbox.excludedCommands | tojson')" "[\"$script *\"]"
-  is "its allow rule, the only one" "$(j '.permissions.allow | tojson')" "[\"Bash($script *)\"]"
-  is "writing" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$HOME/Library/Caches/go-build\",\"/opt/x\"]"
+  x=$(own); is "its allow rules, no more" "$(j '.permissions.allow | tojson')" "[\"Bash($script *)\",\"Edit(/$x/**)\"]"
+  is "writing" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$HOME/Library/Caches/go-build\",\"/opt/x\",\"$x\"]"
   h=$(j '.sandbox.network.allowedDomains[]'); for x in github.com api.github.com productionresultssa0.blob.core.windows.net productionresultssa199.blob.core.windows.net proxy.golang.org '*.example.com:443'; do grep -Fxq -- "$x" <<< "$h" && ok || no "host $x is missing"; done
   is "no other host" "$(wc -l <<< "$h" | tr -d ' ')" 144
   places="$tmp/keys/gate.pem $tmp/keys/au.pem $tmp/dot/real.pem $tmp/keys/pu.pem $HOME/.ssh $tmp/dot/id $HOME/.config/gh $tmp/xdg/gh $HOME/.netrc $HOME/.git-credentials $HOME/.config/git/credentials $tmp/xdg/git/credentials $HOME/.local/share/containers/podman/machine $HOME/notes"
@@ -80,7 +82,7 @@ part_gets() {
   is "what was denied before still is" "$(j '.permissions.deny | index("Agent(pr-intake)") != null')" true
   is "the checkout is a working folder" "$(j '.permissions.additionalDirectories | tojson')" "[\"$tmp/co\"]"
   l=$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_SANDBOX_PLACES=\([^ ]*\) .*/\1/p'); is "the session gets the list" "$(sort "$l")" "$(j '.sandbox.filesystem.denyRead[]' | sort)"
-  reset; s "${A[@]}"; c=$(conf); is "an empty sandbox file" "$(j '[.sandbox.filesystem.allowWrite, .sandbox.network.allowLocalBinding, (.sandbox.network.allowedDomains | length)] | tojson')" "[[],false,142]"
+  reset; s "${A[@]}"; c=$(conf); is "an empty sandbox file" "$(j '[(.sandbox.filesystem.allowWrite | length), .sandbox.network.allowLocalBinding, (.sandbox.network.allowedDomains | length)] | tojson')" "[1,false,142]"
   s "${A[@]}" --full-start; is "a full start" "$rc" 2; has "a full start has it too" "$out" "failIfUnavailable"
   XDG_DATA_HOME="$tmp/data" s "${A[@]}"; has "a moved folder of Podman's" "$out" "$tmp/data/containers/podman/machine"
   GH_CONFIG_DIR="$tmp/mygh" s "${A[@]}"; has "a moved gh folder" "$out" "$tmp/mygh"
@@ -95,7 +97,7 @@ part_gets() {
   s "${A[@]}"; c=$(conf); mkdir -p "$tmp/state"; for p in "$tmp/xdg/pr-workflow/profiles" "$tmp/ss" "$tmp/state/pr-workflow"; do is "can't be edited, also without a profile: $p" "$(j ".permissions.deny | map(select(. == \"Edit(/$p/**)\")) | length")" 1; done
   if [ "$(uname -s)" = Darwin ] && [ -d "/System/Volumes/Data$tmp/co" ]; then s "${A[@]}" --checkout "/System/Volumes/Data$tmp/co"; c=$(conf); x=$(cat "$(printf '%s\n' "$out" | tail -n 1 | sed 's/.*"$(cat \(.*\))".*/\1/')"); has "a second name: the session is told the name it is granted" "$x" "checkout: $(j '.permissions.additionalDirectories[0]')"$'\n'; fi
 
-  if [ -L /tmp ]; then echo '{"write":["/tmp"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder behind a link that root owns, by its real path" "$(j '.sandbox.filesystem.allowWrite | tojson')" '["/private/tmp"]'; reset; fi
+  if [ -L /tmp ]; then echo '{"write":["/tmp"]}' > "$sbf"; s "${A[@]}"; c=$(conf); is "a folder behind a link that root owns, by its real path" "$(j '.sandbox.filesystem.allowWrite[0]')" /private/tmp; reset; fi
   ln -s "$tmp/later" "$HOME/.netrc"; s "${A[@]}"; c=$(conf); is "what a link that leads nowhere names" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/later\") != null")" true
   mkdir -p "$HOME/.ssh" "$tmp/n1" "$tmp/n2"; echo k > "$tmp/n2/key"; ln -s "$tmp/n1" "$HOME/.ssh/d"; ln -s "$tmp/n2/key" "$tmp/n1/k"; s "${A[@]}"; c=$(conf); is "a link behind a link" "$(j ".sandbox.filesystem.denyRead | index(\"$tmp/n2/key\") != null")" true
   ln -s "$tmp/xdg/pr-workflow" "$HOME/cf"; user "$(with ".author_sandbox = \"$HOME/cf/sandbox.json\"")"; s "${A[@]}"; c=$(conf); is "a sandbox file behind a linked folder is denied both ways" "$(j "[\"Edit(/$HOME/cf/sandbox.json)\", \"Edit(/$sbf)\"] - .permissions.deny | length")" 0; reset
@@ -155,7 +157,7 @@ part_paths() {
   # The path that was checked is the one that is used, also when it becomes a link during GitHub's check.
   mkdir "$tmp/one"; echo "{\"write\":[\"$tmp/one\"]}" > "$sbf"
   printf 'rmdir %q; ln -s %q %q\n' "$tmp/one" "$tmp/keys" "$tmp/one" > "$STUB/swap"
-  s "${A[@]}"; is "a folder that is swapped during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\"]"
+  s "${A[@]}"; is "a folder that is swapped during the start: $out" "$rc" 2; c=$(conf); is "the checked folder to write in" "$(j '.sandbox.filesystem.allowWrite | tojson')" "[\"$tmp/one\",\"$(own)\"]"
   # The start folder has to be the checked one when the session starts too: the launcher in tmux has the same line (below).
   reset; mkdir "$tmp/sd" "$tmp/sd2"; s "${A[@]}" --dir "$tmp/sd"; c=$(printf '%s\n' "$out" | tail -n 1)
   (eval "$c") >/dev/null 2>&1; is "the checked folder starts" "$(cat "$STUB/ran" 2>/dev/null)" ran; rm -f "$STUB/ran"
@@ -309,6 +311,73 @@ part_walk() {
   [ $n -ge 50 ] && ok || no "only $n of the generated paths exist"
 }
 
+# --- The author's own temporary folder (#156).
+part_tmp() {
+  local a b e x sh r d f
+  reset; s "${A[@]}"; a=$(own); s "${A[@]}"; b=$(own); [ "$a" != "$b" ] && ok || no "two starts share $a"
+  case "$a" in "$tmp/t/pr-w."??????) ok ;; *) no "the folder's name: $a" ;; esac
+  for x in "$a" "$b"; do [ -d "$x" ] && ok || no "no folder $x"; is "only for the user" "$(ls -ld "$x" | cut -c1-10)" drwx------; done
+  # envf: the script that Claude Code runs before each command. run: what TMPDIR is after it.
+  envf() { eval "printf '%s' $(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*CLAUDE_ENV_FILE=\(.*env\.sh\) .*/\1/p')"; }
+  run() { TMPDIR=/shared "$sh" -c '. "$1"; printf "%s|" "$TMPDIR"' x "$e" 2>&1; }
+  e=$(envf); for sh in bash zsh; do
+    command -v $sh >/dev/null || { echo "$sh isn't here: skipped" >&2; continue; }
+    is "$sh: TMPDIR" "$(run)" "$b|"; rmdir "$b"; is "$sh: the folder was cleared" "$(run)" "$b|"; is "$sh: it is there again, for the user only" "$(ls -ld "$b" | cut -c1-10)" drwx------
+  done
+  for sh in bash zsh; do command -v $sh >/dev/null || continue
+    for x in "$tmp/co" "$tmp/none"; do rm -rf "$b"; ln -s "$x" "$b"; has "$sh: a link to $x came in its place" "$(run)" "is a link, no folder"; hasnt "$sh: it isn't used" "$(run)" "$b|"; done; rm "$b"
+  done
+  c=$(conf); is "the settings name the script too, which wins over a settings file" "$(j .env.CLAUDE_ENV_FILE)" "$e"
+  # A relative state folder: a relative name would be looked up in the start folder.
+  out=$(cd "$tmp" && "$BASH" "$ps" --state-dir rel --window w --dir "$tmp/ws" --orchestrator orch "${A[@]}" 2>&1 </dev/null); c=$(conf)
+  case "$(j .env.CLAUDE_ENV_FILE)" in "$tmp/rel/prompts/w."??????/env.sh) ok ;; *) no "a relative state folder: $(j .env.CLAUDE_ENV_FILE)" ;; esac
+  # One that is set already. name_env FILE VALUE: into a settings file.
+  name_env() { [ -e "$1" ] || echo '{}' > "$1"; jq --argjson v "$2" '.env.CLAUDE_ENV_FILE = $v' "$1" > "$tmp/new" && mv "$tmp/new" "$1"; }
+  rm -f "$STUB/check"; export CLAUDE_ENV_FILE=/x/env; refuses "set in the shell" "already set in this shell"
+  name_env "$tmp/cfg/settings.json" null; s "${A[@]}"; has "null in the settings counts as absent" "$out" "already set in this shell"
+  name_env "$tmp/cfg/settings.json" '""'; s "${A[@]}"; is "an empty one takes the shell's away: $out" "$rc" 2; unset CLAUDE_ENV_FILE; reset
+  for x in "$tmp/cfg/settings.json" "$tmp/ws/.claude/settings.json" "$tmp/ws/.claude/settings.local.json"; do name_env "$x" '"/x/env"'; refuses "set in $x" "already set in the \`env\` of $x,"; done
+  git -c init.defaultBranch=main init -q "$tmp/m"; git -C "$tmp/m" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/m" worktree add -q "$tmp/wt" 2>/dev/null; mkdir "$tmp/m/.claude"
+  name_env "$tmp/m/.claude/settings.local.json" '"/x/env"'; s "${A[@]}" --dir "$tmp/wt"; is "set in the main checkout of a worktree" "$rc" 1; has "it says where" "$out" "the \`env\` of $tmp/m/.claude/settings.local.json,"
+  # The order: all four are set, and the first is taken away each time. An empty one hides those after it.
+  mkdir -p "$tmp/wt/.claude"; x="$tmp/wt/.claude"; for f in "$x/settings.local.json" "$x/settings.json" "$tmp/cfg/settings.json"; do name_env "$f" '"/x/env"'; done
+  for f in "$tmp/m/.claude/settings.local.json" "$x/settings.local.json" "$x/settings.json" "$tmp/cfg/settings.json"; do
+    s "${A[@]}" --dir "$tmp/wt"; has "the next in the order" "$out" "the \`env\` of $f,"; name_env "$f" '""'; s "${A[@]}" --dir "$tmp/wt"; is "an empty $f hides the rest: $out" "$rc" 2; name_env "$f" null
+  done
+  reset; echo "{\"protect\":[\"$tmp/t\"]}" > "$sbf"; refuses "its place is protected" "where its temporary folder goes"
+  s --role intake; hasnt "no other role has one" "$out" TMPDIR; hasnt "nor the variable" "$out" CLAUDE_ENV_FILE
+  user "$(with 'del(.author_sandbox)')"; s "${A[@]}"; hasnt "nor an author without the sandbox" "$out" TMPDIR
+  CLAUDE_ENV_FILE=/x/env s "${A[@]}"; is "which starts with the variable set: $out" "$rc" 2; reset; CLAUDE_ENV_FILE=/x/env s --role intake; is "so does the intake: $out" "$rc" 2; reset
+
+  # In a window, and a resume. tmux, ps and `claude agents` are stand-ins.
+  mkdir "$tmp/bin2"; export PATH="$tmp/bin2:$PATH" TMUX=fake PR_SESSION_WAIT=0 PR_SESSION_CLAUDE_PID=none
+  printf '#!/bin/bash\ncase "$1" in show-environment) case "$*" in *" -g "*) f=global ;; *"-t =other "*) f=other ;; *) f=own ;; esac; cat "$STUB/tmux-$f" 2>/dev/null ;; display) case "$*" in *socket_path*) echo "/s,7,\\$3" ;; *pane_id*) echo "%%7 4242" ;; *) echo sess ;; esac ;; list-windows) case "$*" in *" -a "*) echo "@9" ;; esac ;; new-window) echo "@9" ;; esac\n' > "$tmp/bin2/tmux"
+  printf '#!/bin/bash\necho "1 1 init"\n' > "$tmp/bin2/ps"
+  printf '#!/bin/bash\n[ "$1" != agents ] || { echo "[]"; exit; }\nexec "%s/bin/claude" "$@"\n' "$tmp" > "$tmp/bin2/claude"; chmod +x "$tmp"/bin2/*
+  s "${A[@]}"; is "a start in a window: $out" "$rc" 0
+  for f in "$tmp"/ss/prompts/w.*/session; do d=${f%/session}; done; a="$tmp/t/pr-${d##*/}"
+  bash "$d/launcher.sh" >/dev/null 2>&1; has "the launcher passes the folder" "$(cat "$STUB/env")" "PR_WORKFLOW_TMPDIR=$a"; has "and the script" "$(cat "$STUB/env")" "CLAUDE_ENV_FILE=$d/env.sh"
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-global"; s "${A[@]}" --window v; is "set in tmux" "$rc" 1; has "it says so" "$out" "already set in tmux's environment,"
+  s "${A[@]}" --window v --print; is "a start by hand doesn't get tmux's: $out" "$rc" 2
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-own"; rm "$STUB/tmux-global"; s "${A[@]}" --window v; has "set in the tmux session only" "$out" "already set in tmux's environment,"; rm "$STUB/tmux-own"
+  r() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w 2>&1 </dev/null); rc=$?; }
+  CLAUDE_ENV_FILE=/x/env r; is "a resume follows the same rule" "$rc" 1; has "it says where" "$out" "already set in this shell"
+  out=$(CLAUDE_ENV_FILE=/x/env "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "and --check too" "$?" 1; has "it says where" "$out" "already set in this shell"
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-other"; for x in --check ""; do
+    out=$(session=mine "$BASH" "$ps" --state-dir "$tmp/ss" --resume w --tmux-session other $x 2>&1 </dev/null); is "set in the named tmux session, resume $x" "$?" 1; has "it says where" "$out" "already set in tmux's environment,"
+  done; rm "$STUB/tmux-other"
+  name_env "$tmp/cfg/settings.json" '"/x/env"'; r; is "a resume looks at the settings too" "$rc" 1; has "it says where" "$out" "already set in the \`env\` of $tmp/cfg/settings.json,"; name_env "$tmp/cfg/settings.json" null
+  echo mine > "$a/pr.md"; chmod 777 "$a"; r; is "others could write there: $out" "$rc" 1; has "it says so" "$out" "writable by others"; chmod 700 "$a"; r; is "a resume: $out" "$rc" 0; is "its files are still there" "$(cat "$a/pr.md")" mine; has "the same folder" "$(cat "$d/launcher.sh")" "PR_WORKFLOW_TMPDIR=$a"
+  rm -r "$a"; r; is "a resume without the folder: $out" "$rc" 0; [ -d "$a" ] && ok || no "it isn't made again"
+  for x in link broken file; do
+    rm -rf "$a"; case $x in link) ln -s "$tmp/co" "$a" ;; broken) ln -s "$tmp/none" "$a" ;; file) : > "$a" ;; esac
+    out=$("$BASH" "$ps" --state-dir "$tmp/ss" --resume w --check 2>&1 </dev/null); is "--check refuses a $x too: $out" "$?" 1
+    r; is "a $x in its place: $out" "$rc" 1; has "it says so" "$out" "temporary folder $a is a link"
+  done
+  # Last, because a start that works replaces the stand-in's window w.
+  echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-global"; echo -CLAUDE_ENV_FILE > "$STUB/tmux-own"; s "${A[@]}" --window v; is "taken away in the tmux session: $out" "$rc" 0
+}
+
 # --- whoami, from inside. The real pr-identity; it stops at the sandbox before it asks GitHub.
 part_whoami() {
   [ "$(id -u)" != 0 ] || return 0 # root reads everything
@@ -334,6 +403,10 @@ part_whoami() {
   echo "$HOME/.1password/agent.sock" > "$STUB/agents"; w; has "an agent at a usual place" "$out" "the SSH agent at $HOME/.1password"; rm "$STUB/agents"
   free; w; has "the state folder" "$out" "writing to the plugin's state folder"; is "the try leaves nothing there" "$(ls -A "$tmp/state/pr-workflow")" ""
   user "$(with 'del(.author_sandbox)')"; for k in gate au pu; do echo x > "$tmp/keys/$k.pem"; done; w; has "without the setting nothing is tried" "$out" "$past"
+  held; mkdir "$tmp/t/me" "$tmp/t/ro"; chmod 500 "$tmp/t/ro"; export PR_WORKFLOW_TMPDIR="$tmp/t/me"
+  TMPDIR="$tmp/t/me" w; has "its own temporary folder" "$out" "$past"; is "the try leaves nothing there either" "$(ls -A "$tmp/t/me")" ""
+  TMPDIR="$tmp" w; has "another temporary folder" "$out" "TMPDIR is $tmp, not this author's own"; (unset TMPDIR; w; has "no TMPDIR" "$out" "TMPDIR is not set"; [ "$fail" = 0 ]) && ok || no "without TMPDIR"
+  PR_WORKFLOW_TMPDIR="$tmp/t/ro" TMPDIR="$tmp/t/ro" w; has "one that can't be written" "$out" "can't write to"; unset PR_WORKFLOW_TMPDIR
   held; echo '{"x":1}' > "$sbf"; w; has "a faulty sandbox file" "$out" "unknown key"
   held; user "$(with '.author_sandbox = 5')"; w; has "a faulty setting" "$out" "must be a string"; free
 }
@@ -341,7 +414,7 @@ part_whoami() {
 # Each part has a folder of its own, so they run side by side.
 if [ -n "${PART:-}" ]; then "part_$PART"; echo "$pass $fail"; exit 0; fi
 res=$(mktemp -d "$tmp/res.XXXXXX")
-parts="gets file paths walk loose review profile whoami"
+parts="gets file paths walk loose review profile tmp whoami"
 for p in $parts; do PART=$p "$BASH" "$0" > "$res/$p" 2>&1 & done; wait
 for p in $parts; do
   sed '$d' "$res/$p" | sed "s/^/[$p] /"; read -r a b <<< "$(tail -n 1 "$res/$p")"

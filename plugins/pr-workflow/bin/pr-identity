@@ -6,7 +6,7 @@
 #   pr-identity check                                  is the setup complete, with no more rights than agreed?
 #   pr-identity run -- COMMAND…                        start a command with the identity
 #   pr-identity whoami --expect LOGIN                  which account gh works as here; fails unless it is LOGIN, or when
-#                                                      author_sandbox is filled in and the sandbox doesn't hold
+#                                                      author_sandbox is filled in and the sandbox or its temporary folder isn't right
 #   pr-identity checkout OWNER/REPO DIR [--branch B]   make an author's clone
 #   pr-identity fork -- gh …                           (inside run) one gh command as the push App, for the forks
 #
@@ -479,6 +479,11 @@ cmd_whoami() {
     sb_load "$ID_author_sandbox" || die "the sandbox file $ID_author_sandbox: $SB_ERROR"
     sb_try || die "can't check the sandbox: $SB_ERROR"
     [ ${#SB_REACHED[@]} = 0 ] || die "this session isn't in the sandbox, or it doesn't hold; reached from here: $(printf '%s; ' "${SB_REACHED[@]}" | sed 's/; $//')"
+    # The author's own temporary folder (#156). An author that started before there was one has no such variable.
+    if [ -n "${PR_WORKFLOW_TMPDIR:-}" ]; then
+      [ "${TMPDIR:-}" = "$PR_WORKFLOW_TMPDIR" ] || die "TMPDIR is ${TMPDIR:-not set}, not this author's own temporary folder $PR_WORKFLOW_TMPDIR"
+      p=$(mktemp "$TMPDIR/.try.XXXXXX" 2>/dev/null) && rm -f "$p" || die "can't write to this author's temporary folder $TMPDIR"
+    fi
   fi
   me=$(gh api --hostname github.com graphql -f query='{viewer{login}}' 2>/dev/null | jq -er '.data.viewer.login | strings' 2>/dev/null) \
     || die "can't read which account gh works as here (its sign-in fails)"
@@ -495,6 +500,7 @@ cmd_whoami() {
   git_refuses || die "git doesn't refuse a repo outside the forks here, so it could use another login than the identity's"
   echo "account: $me"; echo "owner: $ID_owner_login"
   [ -z "$ID_author_sandbox" ] || echo "sandbox: tried $SB_TRIED places, none could be reached"
+  [ -z "$ID_author_sandbox" ] || [ -z "${PR_WORKFLOW_TMPDIR:-}" ] || echo "temporary folder: $PR_WORKFLOW_TMPDIR"
 }
 cmd_fork() {
   [ "${1:-}" = -- ] && [ "${2:-}" = gh ] || die "usage: pr-identity fork -- gh …"
