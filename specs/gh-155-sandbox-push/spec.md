@@ -20,49 +20,68 @@ git's `pre-push` hook: the remote's name and address as arguments, one line per 
 that has the commits. Exit 0 lets the push through; anything else refuses it. Without the key nothing changes: authors
 push with `git push` as today.
 
-**R2. The start is refused** when the check isn't a regular file of the owner's or root's that can be run, when others can
-write to it, or when the start folder, the checkout, an added folder or a `write` entry meets it or a link on the way to
-it. It is compared in the same way as the plugin's own code is today.
+**R2. The check is out of the author's reach.** The start is refused when it isn't a regular file of the owner's or root's
+that can be run, when others can write to it, or when the start folder, the checkout, an added folder or a `write` entry
+meets it or a link on the way to it. It is compared in the same way as the plugin's own code is today. The Edit tool gets
+a deny rule for it, as written and by its real path, because the sandbox holds commands only.
 
-**R3. `pr-identity push BRANCH`,** run by the author in its checkout, is the only way to push while `push_check` is set.
-It writes one request, a plain file with the repo, the branch and a git bundle of the branch's commits, into the session's
-request folder, waits for the answer and prints it. Exit 0: pushed. Exit 1: not pushed, with the reason. It can only
-create a branch or move it forward. It never forces, and it pushes no tag. A branch in the fork is deleted with
-`pr-identity fork -- gh api -X DELETE …`, which sends no content.
+**R3. `pr-identity push BRANCH`,** run by the author in its checkout, is the way to push while `push_check` is set.
 
-**R4. The request folder** is made by `pr-session` for each start, for the owner only, beside the plugin's state folder and
-not in a temporary folder. It is the one folder this adds to what the session can write. The answers go into the
-identity's folder, which the session can read and not write.
+- It writes one request, waits for the answer and prints it. A request is one plain file: a line with the repo, the
+  branch and the commit, then a git bundle of the branch's commits that the repo's default branch, as last fetched,
+  doesn't have. When there are none, as in a claim before any work, there is no bundle.
+- Exit 0: the branch in the fork is at that commit, also when it was there already, so a push that was cut off can simply
+  be repeated. Exit 1: it isn't, with the reason.
+- It can only create a branch or move it forward. It never forces, and it pushes no tag. A branch in the fork is deleted
+  with `pr-identity fork -- gh api -X DELETE …`, which sends no content.
+- A request has 8 minutes in all, so the author calls it with a time limit of 10. Stopping the wait takes back a
+  request that wasn't started; one that was started runs to its end.
 
-**R5. The helper treats a request as data from a stranger.** For each one:
+**R4. The request folder** is made by `pr-session` for each start and each resume, for the owner only, beside the plugin's
+state folder and not in a temporary folder. It is the one folder this adds to what the session can write. `pr-identity
+run` gets its path from the launcher, also in the printed command, and reads `push_check` from the sandbox file itself. The
+answers go into the identity's folder, which the session can read and not write. A request and its copy are deleted once it
+is answered, the folder when the session ends; a later start removes what a crash left.
 
-1. It accepts only a regular file, no link and no pipe, copies it once into a folder that the session can't write, up to
-   100 MB, and works from the copy.
-2. The repo must be one of the author or intake repos, and the branch a valid name. The address is built from the settings
-   (`fork_owner`), never taken from the request.
-3. It makes an empty repository of its own, with no template and no hook, and with none of the machine's or the user's git
-   settings. It fetches the repo's default branch and the fork's branches from GitHub, then the one branch from the
-   bundle, with git's object checks on. No git command runs in the author's checkout, and nothing is read from it: no
-   hook, setting, attribute or script.
-4. It runs `push_check` there, without a token, and with a clean environment: only `HOME`, `PATH`, the locale and
-   `XDG_CONFIG_HOME`, as they were when the session started.
-5. Only on exit 0 it pushes exactly the commit that was checked, with the push App's token, to that branch of the fork.
+**R5. The helper treats a request as data from a stranger.** For each one, in order, one at a time:
 
-A failure at any step, a time limit included (5 minutes for the check), refuses the push. A request is handled beside the
-token renewal, so one that hangs can't stop it.
+1. It takes only names of a fixed form, and only a regular file, no link and no pipe. It copies it once into a folder that
+   the session can't write, up to 100 MB, and works from the copy.
+2. The repo must be one of the author or intake repos, the branch a valid name, and the commit a full hash. The address is
+   built from the settings (`fork_owner`), never taken from the request.
+3. It makes an empty bare repository of its own, with no template and no hook. Its git has an empty home and config
+   folder, no machine-wide settings and none of the caller's `GIT_*` variables. It fetches the repo's default branch
+   (`refs/remotes/origin/…`) and the fork's branches (`refs/remotes/fork/…`) from GitHub, then the one branch from the
+   bundle, with git's object checks on for the bundle. The commit has to be there then. No git command runs in the
+   author's checkout, and nothing is read from it: no hook, setting, attribute or script.
+4. It runs `push_check` there with `fork` and the fork's address, and the line git would give it (zeros for a new
+   branch). The check gets no token and a clean environment: only `HOME`, `PATH`, the locale and `XDG_CONFIG_HOME`, as
+   they were when the session started.
+5. Only on exit 0 it reads the push App's current token and pushes exactly the commit that was checked to that branch of the
+   fork.
 
-**R6. What the author sees of a refusal.** The check's standard output, at most 10 lines of 200 printable characters, and
-the number of further lines. Its error output is never shown, only that there was some. The README states the contract: a
-check prints to standard output only where something was found and of what kind, never the text that matched or the entry
-it matched. A hook that prints its findings to the error output, as most do, therefore gives away nothing by default.
+Every step has a time limit (the check 5 minutes), at which all processes of the step are ended. A failure at any
+step refuses the push. Requests are handled beside the token renewal, so one that hangs can't stop it. When the session
+ends, a request that is still going is ended before the tokens are revoked.
+
+**R6. What the author learns of a refusal** is only that something was found, and in which commit and file.
+
+- The check may name places on its standard output, one per line: a commit, a tab, and a path or the word `message`. The
+  helper shows a line only when it names a commit of this push, and a path that this commit changes. Everything else,
+  and all of its error output, is dropped, and the answer says only that there was more. So also a check that prints the
+  words it found gives none away.
+- At most 10 places are shown.
+- **After 5 refusals by the check, the session can't push any more:** the helper refuses every request without running
+  it, and the author asks the orchestrator, or without one the owner. They look at the commits outside the sandbox and
+  push them, or start a new author. Nothing in the session can reset the count.
 
 **R7. git itself gets no push credential** while `push_check` is set: the credential helper refuses every request, and the
 file that it read the token from isn't written. A plain `git push` then fails also in a clone that has no hook. Fetching
-isn't affected, because the repos are public.
+isn't affected, because public repos ask for no sign-in, and private ones don't work with this identity anyway.
 
 **R8. Texts.** `whoami` prints `push: pr-identity push BRANCH` when this session was started with a check. `pr-author` part
-4 says to push that way when that line is there, and how to delete the branch after the merge. The README describes the
-key, the contract, the setup and the known limits below.
+4 says to push that way when that line is there, with which time limit, what to do after a refusal, and how to delete the
+branch after the merge. The README describes the key, the contract, the setup and the known limits below.
 
 ## Does it change what an author can read, or who pushes?
 
@@ -70,7 +89,8 @@ Stated plainly, because the triage makes the owner's look at the spec depend on 
 (https://github.com/mnemcik/claude-marketplace/issues/155#issuecomment-8163656218):
 
 - **What an author can read:** no file or folder becomes readable. But the author **learns** something new: whether the
-  check refused, and where. For text it wrote itself, a place tells it that this text is on the list.
+  check refused, and in which commit and file. For text it wrote itself, that tells it that something in this file is on
+  the list, and a push that goes through tells it that nothing in it is.
 - **Who pushes, with which identity:** the same push App, with the same token and rights, to the same forks. What changes
   is the process: the helper runs `git push`, no longer the session.
 - **Exceptions from the sandbox:** no command of the session gets one. But a process outside now acts on what the session
@@ -86,26 +106,33 @@ Stated plainly, because the triage makes the owner's look at the spec depend on 
   author gets exit 1 with a reason.
 - **AC3.** WHEN the checkout has hooks, git settings, attributes or filters that would run a program, THEN none of them
   runs outside the sandbox.
-- **AC4.** WHEN the request is a link, a pipe, too large, not a bundle, holds another ref, or names another repo or a bad
-  branch, THEN it is refused, and the answer holds no content of any file.
-- **AC5.** WHEN the check writes to its error output, or prints control characters or more than 10 lines, THEN the author
-  sees none of the first and only the cleaned, cut form of the second.
-- **AC6.** WHEN the check lies in, or is reached through, a folder that the session can write, THEN no author starts.
+- **AC4.** WHEN the request is a link, a pipe, too large, damaged, holds another ref or commit, or names another repo or a
+  bad branch, THEN it is refused, and the answer holds no content of any file.
+- **AC5.** WHEN the check prints a word it found, on either output, or a commit or path that isn't in the push, THEN the
+  answer holds none of it. WHEN it names more than 10 places, THEN 10 are shown.
+- **AC6.** WHEN the check lies in, or is reached through, a folder that the session can write, THEN no author starts; and the
+  session's settings deny the Edit tool the check's file.
 - **AC7.** WHEN `push_check` is set, THEN a plain `git push` to the fork gets no credential.
 - **AC8.** WHEN `push_check` isn't set, THEN pushes, the credential helper and `whoami` are as before.
 - **AC9.** WHEN a request hangs, THEN the tokens are still renewed, and the next request is handled after the time limit.
 - **AC10.** WHEN the fork's branch has moved, THEN the push is refused with that reason, and nothing is forced.
-- **AC11.** By hand, before the merge: one real author session in the sandbox pushes this way, and one push with a made-up
+- **AC11.** WHEN the branch has no commit of its own yet, THEN it is created in the fork. WHEN the commit is there already,
+  THEN the answer is exit 0.
+- **AC12.** WHEN the token is renewed while the check runs, THEN the push uses the new one.
+- **AC13.** WHEN the check has refused 5 times in a session, THEN every further request is refused without running it.
+- **AC14.** WHEN a check leaves a process behind, THEN the answer still comes within the time limit.
+- **AC15.** By hand, before the merge: one real author session in the sandbox pushes this way, and one push with a made-up
   listed word is refused. A session in the sandbox can't start another one, so the maintainer side does this.
 
-AC1 to AC5 and AC7 to AC10 are test cases beside those of `pr-identity`; AC6 is in `tests/test-author-sandbox.sh`.
+AC1 to AC5 and AC7 to AC14 are test cases beside those of `pr-identity`; AC6 is in `tests/test-author-sandbox.sh`.
 
 ## Known limits (into the README's "Known gaps")
 
 - **It guards against mistakes; it is no wall.** `pr-identity fork -- gh …` still needs the push App's token, so the
   session can read that token and could push with it on purpose, past the check.
-- **A session can probe the list:** it can push guesses and see which are refused. The limit of 10 lines slows that down.
-  Any check whose verdict the author sees has this.
+- **A session can still probe the list, within limits:** with guesses in separate files, 5 refused pushes confirm at most 50
+  guesses, and a push that goes through rules out everything in it. A resumed or new session counts from the start. Any
+  check whose verdict the author sees has this.
 - **What the check loads is up to the owner.** Libraries or lists in a folder that authors can write can be changed by
   them; the launcher looks only at the file named in `push_check`.
 - Each push fetches the repo anew.
@@ -115,7 +142,10 @@ AC1 to AC5 and AC7 to AC10 are test cases beside those of `pr-identity`; AC6 is 
 1. Put the check, and everything it loads, in a folder that no author can write: not in the workspace that authors start
    in, nor in a checkout.
 2. Name it in the sandbox file as `push_check`.
-3. Authors started after that push by themselves. Those that run already go on as they began.
+3. The check's output has to name places as in R6; one that prints something else still refuses, but the author then
+   isn't told where.
+4. Let authors that `pr-workflow` 0.32.0 or older started end before the key is added: that version refuses a sandbox file with
+   a key it doesn't know, so they would stop at their next compaction. Authors of 0.33.0 go on as they began.
 
 ## Not taken
 
@@ -137,9 +167,9 @@ was searched.
 | Issue | In common | What happens to it |
 |---|---|---|
 | mnemcik/consigliere#456, open: author sessions with their own identity, in the sandbox | this item closes a gap of its step 3; until then the orchestrator pushes | own item; the interim way ends once this is installed and set up |
-| mnemcik/claude-marketplace#27, open: text posted to the repos isn't checked | the same kind of check, for posts instead of pushes; its hook has to deal with the same hidden list | own item; it can use the same contract for the output |
+| mnemcik/claude-marketplace#27, open: text posted to the repos isn't checked | the same kind of check, for posts instead of pushes; its hook has to deal with the same hidden list | own item; its answers to a session meet the same question of what a refusal may tell |
 | mnemcik/claude-marketplace#148, open: what the sandbox knowingly leaves open | same launcher, and its list of known gaps | own item; a hard link to a protected file, handed over as a request, is refused because it is no bundle |
-| mnemcik/claude-marketplace#153, open: switching the sandbox on stops running authors | `whoami` reads the settings fresh there | own item; here `whoami` goes by how the session was started, so a later change of the key stops nobody |
+| mnemcik/claude-marketplace#153, open: switching the sandbox on stops running authors | `whoami` reads the settings fresh there | own item; here `whoami` goes by how the session was started, so adding the key later stops no author of 0.33.0; older ones have to end first (Setup, 4) |
 | mnemcik/claude-marketplace#156, open: authors share one temporary folder | request files could collide there | own item, next; the request folder isn't in the temporary folder and is made for each start, so nothing here has to be undone |
 | mnemcik/claude-marketplace#157, open: gaps in reading the start folders | same script | own item; no file in the start folder changes its meaning |
 | mnemcik/claude-marketplace#152, open: the container script takes over `GIT_*` variables | git outside the sandbox with a caller's variables | own item; R5 starts git without them |
