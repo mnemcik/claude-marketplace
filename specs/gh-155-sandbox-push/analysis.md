@@ -4,7 +4,7 @@ created: 2026-12-31
 item: "https://github.com/mnemcik/claude-marketplace/issues/155"
 depth: full
 change_size: M
-verdict: pending review
+verdict: needs clarification
 ---
 
 # Analysis — how an author in the sandbox pushes when a local check needs a hidden file
@@ -19,7 +19,8 @@ verdict: pending review
 - **Recommended: keep the core and the safety rules, and let a hook of the plugin start it.** Claude Code runs hooks
   outside the sandbox already, and a hook can answer the author directly. The second process goes away. About a quarter
   of the unfinished code goes with it; the rest is taken over.
-- **If the hook doesn't work in a real session, leave things as they are** and only write today's way down.
+- **Try the hook first,** with a small trial in a real session, before the spec is rewritten. If it doesn't work there,
+  leave things as they are and only write today's way down.
 
 ## Question
 
@@ -79,9 +80,9 @@ pushes unchecked.
   in any case. The spec's setup steps say so, but only in general.
 
 **Couldn't be verified here:** a hook that checks and pushes in a real sandboxed author session, because a session can't
-start another one. That it works follows from the documentation (assumption, high). Not documented: whether a hook's child
-processes end when its time is up, and when the hook runs for a command in the background. The recommendation doesn't rely
-on either.
+start another one. That it works follows from the documentation (assumption, high). The documentation doesn't say what
+happens to a hook's own processes when it is cut off, or when a hook runs for a command in the background. The trial
+(under "Options") tries both.
 
 **Expected.** The author pushes with one command, gets the answer there, and learns no more than agreed.
 **Unchanged.** Authors without the check push as today. The list stays hidden. The same App pushes to the same forks.
@@ -110,7 +111,9 @@ Trackers not visible here: searched.
 | https://github.com/mnemcik/claude-marketplace/issues/156, closed: authors share one temporary folder | Hand-over files of two authors could collide in a shared folder | Done. The file goes into the author's own temporary folder, which came with this issue. |
 | https://github.com/mnemcik/claude-marketplace/issues/152, closed: the container script takes over `GIT_*` variables | git outside the sandbox with a caller's variables | Done. Its lesson limits the design here: git starts with a clean environment. |
 
-**Looked at, left out:** https://github.com/mnemcik/consigliere/issues/550 and the other "Push check" issues there (they
+**Looked at, left out:** https://github.com/mnemcik/claude-marketplace/issues/62 (an analysis should try its riskiest
+assumption first; the trial here follows that, nothing in the design depends on it);
+https://github.com/mnemcik/consigliere/issues/550 and the other "Push check" issues there (they
 decide which branch a `git push` may go to, not what it contains); https://github.com/mnemcik/consigliere/issues/500
 (git hooks in the sandbox, fixed, another cause); https://github.com/mnemcik/claude-marketplace/issues/8 and
 https://github.com/mnemcik/cg-extensions/issues/45 (they would move the whole plugin, this included).
@@ -130,13 +133,28 @@ https://github.com/mnemcik/cg-extensions/issues/45 (they would move the whole pl
 
 ### Recommended — a hook of the plugin checks and pushes
 
-- **What happens at a push:** 1. The author runs `pr-identity push BRANCH` in its clone. Inside the sandbox, the command
-  writes the branch's new commits into one file in the author's temporary folder. 2. When the command has ended, the
-  plugin's hook starts outside the sandbox. It takes the file, builds a clean repository, runs the check there and, if
-  it passes, pushes exactly that commit to the fork, as the same App. 3. The hook puts its answer in place of the
-  command's output: pushed; refused, with the places; or "nobody can tell yet, push again". 4. If the hook didn't run or
-  was cut off, the author still sees the command's own text: nothing is confirmed, push again. A repeated push first
-  looks whether the commit is there already.
+- **What happens at a push:**
+  1. The author runs `pr-identity push BRANCH` in its clone. Inside the sandbox, the command writes the branch's new
+     commits into one file in the author's temporary folder.
+  2. When the command has ended, the plugin's hook starts outside the sandbox. It takes the file, builds a clean
+     repository, runs the check there and, if it passes, pushes exactly that commit to the fork, as the same App.
+  3. The hook adds its answer to the command's output: pushed; refused, with the places; or "nobody can tell yet, push
+     again".
+  4. If the hook didn't run or was cut off, the author still sees the command's own text: nothing is confirmed, the
+     command has to stand alone in its call, push again. A repeated push first looks whether the commit is there already.
+- **No old file by mistake:** the command prints an ID for its file, and the hook takes only the file with the ID in the
+  output it was called for. So a later command never pushes an old file, and a command in the background, whose output
+  isn't there yet, should push nothing.
+- **The weak point: the hook is cut off,** because somebody interrupts the session or it ends. Claude Code decides that,
+  not the plugin. Whatever happens then, nothing unchecked goes out, because the push starts only after the check has
+  passed. What can happen is that a checked commit arrives late. To keep a step from running on without a limit, its
+  watcher has to be separate from the hook, which the unfinished code doesn't do yet. The next push waits until the old
+  step is gone. When the session ends, a step still under way ends by its limit or because its token is revoked.
+- **The trial, before anything is built:** the maintainer side runs a small hook in a real sandboxed author session. The
+  hook has the separate watcher, and its list of made-up words lies where the sandbox hides it. Four cases: a push, a
+  refusal, a hook cut off in the middle of a step (once with `Esc`, once by ending the session), and a command in the
+  background. It works when the first two give the right answer, and in the other two nothing unchecked is pushed and
+  nothing runs on past its limit.
 - **What stays from the agreed spec:** the key `push_check` and the rules for where the check may lie (R1, R2); the file
   as hand-over, only for the author and intake repos, no forced push, no tags (R3); everything about treating the file
   as a stranger's data, with its size limit, git's object checks, time limits and ended processes (R5); what the author
@@ -151,11 +169,12 @@ https://github.com/mnemcik/cg-extensions/issues/45 (they would move the whole pl
 - **The unfinished code:** the part that takes the file, checks and pushes is taken over (about 100 lines), and so are
   the checks at the start. About a quarter goes: the second process, the waiting and the folders. Its new tests ran
   once, with 66 of 153 checks failing for reasons nobody has looked into.
-- **Trade-off:** a new text to agree. The answer comes as text, not as the command's exit code. Whether a hook works all
-  the way in a real session isn't proven yet.
-- **Wrong choice when:** the hook can't reach GitHub or the list in a real session. The first build step tries it.
-- **Rabbit holes:** the hook's command filter is only a rough one, so the hook goes by the file, not by how the command
-  was written.
+- **Trade-off:** a new text to agree. The push happens only after the command has ended, so nothing in the same call can
+  build on it: the command has to stand alone, and the hook refuses any other form. The answer comes as text, not as an
+  exit code. Most of the hard parts of the agreed spec stay: the work folder, the count, the unclear answer, the time
+  limits. And that a hook works all the way in a real session isn't proven yet.
+- **Wrong choice when:** the hook can't reach GitHub or the list in a real session. The trial shows it.
+- **Rabbit holes:** reading every way to write the command. One exact form is taken, all others are refused.
 
 ### Alternative — leave it as it is, and write it down (runner-up)
 
@@ -164,15 +183,16 @@ https://github.com/mnemcik/cg-extensions/issues/45 (they would move the whole pl
   an author without one can't push.
 - **Wrong choice when:** many authors run at once, or authors are started by hand.
 - **Rabbit holes:** none.
-- **Wins instead if:** the first build step shows that the hook doesn't work, or the owner wants no more code for a wait
+- **Wins instead if:** the trial shows that the hook doesn't work, or the owner wants no more code for a wait
   of about a minute.
 
 ### Alternative — build the agreed spec
 
 - **What:** the helper process that renews the tokens also takes requests, checks and pushes.
-- **Trade-off:** nothing has to be agreed anew, and the command's exit code tells the result. But it has the most parts
-  that can be left half done: a process, two folders for each start, requests under way when a session ends. The later
-  review rounds of its text were largely about those (commits `cfc4a64` and `c98945e`).
+- **Trade-off:** nothing has to be agreed anew, it relies on nothing undocumented, and the command's exit code tells the
+  result. But it has more parts that can be left half done: a second process, two folders for each start, requests under
+  way when a session ends, and rules for who may use which folder. The hook needs only a smaller form of one of them: a
+  step that is under way when it is cut off.
 - **Wrong choice when:** something with fewer parts protects as well, as here.
 - **Rabbit holes:** crashes in the middle of a request, two sessions using one folder.
 - **Wins instead if:** the hook doesn't work in a real session and the owner still wants authors to push by themselves.
@@ -181,6 +201,8 @@ https://github.com/mnemcik/cg-extensions/issues/45 (they would move the whole pl
 
 - **A second command that may run outside the sandbox,** like the container script: it is the exception that
   https://github.com/mnemcik/consigliere/issues/456 sends back to the owner, and it gives nothing that the hook doesn't.
+- **A local MCP server of the plugin:** it runs outside the sandbox too, and its tool would return the answer directly.
+  But it is one more process for each session, needs a program that speaks that protocol, and the plugin has none today.
 - **A hook that reads the author's clone directly,** without a file: one step less, but it would read whatever
   repository the clone points to, also one the sandbox hides.
 - **Letting authors read the list,** or pushing without the check: the owner decided against both.
@@ -194,6 +216,11 @@ For the recommended option. A new spec takes them over.
 - WHEN the hook didn't run or was cut off, THEN the author reads that nothing is confirmed, never that it was pushed.
 - WHEN the connection or the time ran out during the push, THEN the answer is "nobody can tell yet". WHEN the push is
   repeated and the commit is there, THEN the answer says so, without a new check.
+- WHEN the push command is combined with others in one call, or runs in the background, THEN nothing is pushed. In one
+  call, the author reads that it has to stand alone, also when the other command fails.
+- WHEN an earlier hand-over file was left behind, THEN no later command pushes it.
+- WHEN the hook is cut off during the check or the push, THEN what it started ends by its time limit, and the next push
+  works.
 - WHEN the clone has hooks or settings that start programs, THEN none of them runs outside the sandbox.
 - WHEN the file is a link, too large, damaged, holds something else than one branch, or names another repo, THEN it is
   refused, and the answer holds no content of it.
@@ -207,7 +234,7 @@ For the recommended option. A new spec takes them over.
 - WHEN `push_check` is set, THEN a plain `git push` gets no sign-in.
 - WHEN the check writes a temporary file, THEN no author can read it.
 - WHEN a step has ended or its time is up, THEN none of the processes it started in its group is left.
-- By hand, first when building and again before the merge: a real author session in the sandbox pushes this way, and a
+- By hand, before anything is built: the four cases of the trial. Again before the merge: a real author session in the sandbox pushes this way, and a
   push with a made-up word is refused. The maintainer side runs it.
 - **Current:** the author's push is refused; the orchestrator pushes.
 - **Expected:** the author pushes with one command.
@@ -224,7 +251,9 @@ request. Confirmed.
 - **Security:** the hook acts on one file that the session wrote, and treats it as a stranger's. It never touches the
   clone. The command's permission is settled before the hook runs, because the hook comes after the command. What an
   author can learn stays as agreed.
-- **Time:** a few seconds and the check. The hook gets a limit of 10 minutes, the check one of 5.
+- **Time:** a few seconds and the check. The hook gets a limit of 10 minutes, the check one of 5. `Esc` in
+  the session stops a hook at once, and a message sent with `Ctrl+Enter` leaves it 10 seconds
+  (https://code.claude.com/docs/en/hooks, read 2026-12-31). Such a push may have to be repeated.
 - **Older versions:** they refuse a sandbox file with an unknown key, so authors started by them end first.
 - **Others affected:** authors only. The orchestrator stops pushing for them.
 
@@ -232,15 +261,37 @@ request. Confirmed.
 
 | # | Decision | Recommended answer | Status |
 |---|---|---|---|
-| 1 | Which option: the hook, leaving it as it is, or the agreed spec? With the hook, as with the agreed spec, something outside the sandbox acts on what a session hands it. By the letter that is no exception from the sandbox, but close to one. | The hook. It is tried in a real session first; if it doesn't work there, stop and leave things as they are. The agreed spec is rewritten for it and shown to the owner before anything else is built. | open |
+| 1 | Which option: the hook, tried first, leaving it as it is, or the agreed spec? With the hook, as with the agreed spec, something outside the sandbox acts on what a session hands it. By the letter that is no exception from the sandbox, but close to one. | The hook. First the trial with its four cases, on the maintainer side. If it works, the agreed spec is rewritten for it and shown to the owner before anything is built. If not, stop and leave things as they are. | open |
 
 ## Review
 
-Pending.
+**Review 1**, content `cd2b3423`, 2026-12-31. One independent reviewer, who read the text, the code and the evidence; ran
+nothing.
+- 1 blocker, 5 should-fix, 3 nits, all worked in. The blocker: the hook was to read the author's clone directly and could
+  have published a repository that the session can't read. Now a file is handed over.
+- Verified: where hooks run, the test results, the counts and times, the related issues by title.
+
+**Review 2**, content `e7cd2210`, 2026-12-31. Another reviewer, on the changes.
+- No blocker, 4 should-fix, 1 nit, all worked in: the push comes after the command; what happens when the hook is cut off
+  or a file is left behind; an unsupported sentence about the agreed spec; the MCP server as an option.
+- All findings of review 1 confirmed as resolved.
+
+**Review 3**, content `43725b52`, 2026-12-31. Another reviewer, on the changes.
+- No blocker, 4 should-fix, 1 nit, all worked in. All four are about a hook that is cut off or a call that fails: the
+  trial's cases, the separate watcher, the end of a session, the advice after a failed call.
+
+**Review 4**, content `435c87d5`, 2026-12-31. Another reviewer, on the changes.
+- No blocker, 1 should-fix, 1 nit, both worked in: what the trial's hook must have, and the 10 seconds after an
+  interruption.
+
+**Review 5**, content `98edf3aa`, 2026-12-31. Another reviewer, on the changes and on whether all parts agree. **Clean:** no
+blocker, no should-fix. 1 nit, worked in afterwards: the two ways to interrupt.
+- Not verified by any round: how a hook behaves in a real sandboxed session; the check's own script, which is private.
 
 ## Verdict
 
-pending review
+needs clarification: the item is valid and the analysis is reviewed, but the owner has to choose (decision 1), and the
+recommendation rests on a trial in a real session that hasn't been made.
 
 ## Q→A log
 
