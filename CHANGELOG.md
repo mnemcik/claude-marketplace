@@ -136,6 +136,16 @@ Motivation: wrap 1.0.3, 1.0.4, and 1.0.5 each shipped with at least one of the t
 
 ## independent-review
 
+### 0.8.0 — 2026-12-29 — (breaking) the snapshot copy lies in a folder of the script's own
+
+- **Breaking:** `container-test.sh` keeps its snapshot copy of the checkout in `~/.local/state/independent-review/snapshots/` (below `$XDG_STATE_HOME` if that is set), whatever `--scratch` and `TMPDIR` say. `--scratch` is still accepted, has no effect and says so. The skill no longer passes it. If your container runtime doesn't share the home folder, share this one with it.
+- **Breaking:** the copy is made by a small reader in Python instead of `tar`. It copies links as links, keeps permissions and times, and leaves out pipes, sockets and devices, and every `.git`: the files of submodules and vendored repositories are plain files in the copy, without a history of their own. A checkout in which a folder or file goes or changes its kind while it is copied, or that holds two names which the disk takes for one, stops the run with a message. **Python 3 is now needed on the host**; without it the script exits 3, as without Podman or Docker.
+- **Added:** `--clean-up` also removes the snapshot copies of that review run. A copy that a killed run left behind is removed by a later run after three to four days, also when a read-only module cache lies in it ([#14](https://github.com/mnemcik/claude-marketplace/issues/14) describes that symptom; its main problem stays open). A run whose copy is taken away meanwhile exits with 2.
+- **Changed:** a name prefix (`--name-prefix`, `CT_NAME_PREFIX`) of more than 100 characters is refused, because it is part of a folder's name now.
+- **Changed:** git's automatic housekeeping is off in the copy, so no git process outlives the commit.
+- **Fixed:** the host's git takes over no `GIT_*` variable from the caller. ([#152](https://github.com/mnemcik/claude-marketplace/issues/152))
+- This also settles point 2 of [#42](https://github.com/mnemcik/claude-marketplace/issues/42).
+
 ### 0.7.0 — 2026-12-28 — (breaking) the container script takes options, and cleans up a run
 
 For sessions that run in Claude Code's sandbox, where this script is the only command that may run outside it. ([mnemcik/consigliere#456](https://github.com/mnemcik/consigliere/issues/456))
@@ -289,6 +299,15 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 ---
 
 ## pr-workflow
+
+### 0.33.0 — 2026-12-29 — (breaking) each sandboxed author has a temporary folder of its own
+
+All authors in the sandbox shared one `$TMPDIR`, and one of them posted another's draft from a file of the same name. ([#156](https://github.com/mnemcik/claude-marketplace/issues/156))
+
+- **Changed:** `pr-session` makes the folder `/tmp/pr-<window>.<random>` for each sandboxed author and points `$TMPDIR` there. A resumed session gets the same one back. The author's Write tool may write there without a question. Other roles and authors without the sandbox start as before.
+- **Added:** `pr-identity whoami` fails in such a session when `$TMPDIR` is another folder or can't be written, and prints the folder. Authors that already run aren't checked.
+- **Changed (breaking):** an author no longer starts in the sandbox when `CLAUDE_ENV_FILE` is set already, in a settings file, the shell or tmux's environment, because the sandbox needs that variable for the temporary folder. If your setup relies on it, remove it or start authors without the sandbox. What a `SessionStart` hook writes there still works.
+- **Docs:** the README says which temporary folders an author can still write, and what the sandbox file's `write` has to do with it.
 
 ### 0.32.0 — 2026-12-28 — a run's sessions can be listed, and a cut-off one comes back with its settings
 

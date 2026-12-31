@@ -214,6 +214,7 @@ This part applies only when `author_login` is filled in (now: `${user_config.aut
 - **The sandbox** applies when `${user_config.author_sandbox}` isn't empty. Your commands then run in Claude Code's sandbox, without the machine's keys and sign-ins, and `whoami` also checks that it holds.
   - **Your end step** is what the workspace's first message says for an author in the sandbox: commit your work in your worktree of the workspace, and neither land nor remove that worktree. The orchestrator does both after your `DONE`, also when you end early.
   - **A refused command** is reported, never worked round. If the work needs a host or a folder that isn't allowed, ask the owner on the item (part 3) and name it; what they add applies only to authors started after that.
+  - **Temporary files go into `$TMPDIR`**, a folder of your own, never directly into `/tmp`, where another author's file can have the same name. Tools other than Bash need its written-out path (`whoami` prints it).
   - **Clones are made before your start.** `pr-identity checkout` can't read the keys here. If a clone is missing, tell the orchestrator, or without one the owner; end early if you can't go on without it.
   - **`independent-review`'s `container-test.sh`** is the one command that runs outside: call it by its full path, alone in its call, with options and no variables in front. Give it only checkouts of the item, and never use it to reach what the sandbox refuses.
   - **Never ask another session** to do what the sandbox refuses you.
