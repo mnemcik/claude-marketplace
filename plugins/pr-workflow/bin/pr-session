@@ -689,13 +689,13 @@ own_tmp() {
   { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -z "$(find "$1" -prune \( -perm -020 -o -perm -002 \) -print 2>&1)" ]; } \
     || die "the author's temporary folder $1 is a link, no folder, somebody else's, or writable by others; remove it, then try again"
 }
-# push_sweep FOLDER: deletes the two folders of a session that a crash left: older than a day, and not of a session that runs.
+# push_sweep FOLDER: deletes the parts for pushes that a crash left: older than a day, and not of a session that runs.
 push_sweep() {
   local d p
-  for d in "$1"/work/*.?????? "$1"/requests/*.??????; do
+  for d in "$1"/*.??????; do
     [ -d "$d" ] && [ ! -L "$d" ] && [ -n "$(find "$d" -prune -mtime +0 -print 2>/dev/null)" ] || continue
-    p=$(cat "$1/work/${d##*/}/pid" 2>/dev/null); case "$p" in ''|*[!0-9]*) ;; *) ! kill -0 "$p" 2>/dev/null || continue ;; esac
-    sb_wipe "$1/requests/${d##*/}" "$1/work/${d##*/}"
+    p=$(cat "$d/pid" 2>/dev/null); case "$p" in ''|*[!0-9]*) ;; *) ! kill -0 "$p" 2>/dev/null || continue ;; esac
+    sb_wipe "$d"
   done
 }
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
@@ -721,11 +721,11 @@ sandbox_check() {
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
   rests=() hops=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
   for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
-  # What pushes are handed over in (#155). No author may read the folder with all work folders, with the key or without. It
-  # isn't searched for links like the others: what lies in there comes from requests and checks.
+  # The folder for pushes (#155). No author may read or change it, with push_check or without. It isn't searched for links
+  # like the others: what lies in there comes from pushes and checks.
   push_root=$(sb_push_root); real "$push_root"; push_root=$SB_REAL; rests+=("$push_root"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
   sb_plain "$push_root" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $push_root"
-  sb_add "$push_root/work" || no "$SB_STOP"
+  sb_add "$push_root" || no "$SB_STOP"
   SB_CHECK=""
   if [ -n "$SB_PUSH_CHECK" ]; then
     sb_push_check "$SB_PUSH_CHECK" && sb_push_tools || no "the sandbox file $ID_author_sandbox: $SB_ERROR"
@@ -740,7 +740,7 @@ sandbox_check() {
   SB_KEEP=(); for p in "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow"; do
     real "$p"; sb_plain "$SB_REAL" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $SB_REAL"; SB_KEEP+=("$SB_REAL")
   done
-  SB_KEEP+=("$push_root/work")
+  SB_KEEP+=("$push_root")
   # The folders of PATH: what runs outside the sandbox (the container script, hooks, this machine's own shell) looks up
   # its tools there. A tool there can be a link to one
   # elsewhere, so `ways` are the folders that these links lead to or pass, and those with a link on the way to PATH's own.
@@ -968,19 +968,14 @@ if [ "$sandbox" = 1 ]; then
   PR_WORKFLOW_TMPDIR="$tmp_root/pr-${run_dir##*/}" t=$PR_WORKFLOW_TMPDIR
   if [ "$mode" = start ] || { [ ! -e "$t" ] && [ ! -L "$t" ]; }; then mkdir -m 700 "$t" || die "can't make the author's temporary folder $t"; fi
   own_tmp "$t"
-  # The two folders of a push, new for each start and each resume (#155), under one random name.
-  PR_WORKFLOW_PUSH_CHECK=$SB_CHECK PR_WORKFLOW_PUSH_REQUESTS="" PR_WORKFLOW_PUSH_WORK=""
-  mkdir -p "$push_root/work" "$push_root/requests" || die "can't make the folders for pushes in $push_root"
-  for p in "$push_root" "$push_root/work" "$push_root/requests"; do { [ -d "$p" ] && [ ! -L "$p" ] && [ -O "$p" ] && chmod 700 "$p"; } || die "can't use $p: it is a link, or not a folder of yours"; done
+  # This session's part of the folder for pushes, new for each start and each resume (#155). `pr-identity run` fills it.
+  PR_WORKFLOW_PUSH_CHECK=$SB_CHECK PR_WORKFLOW_PUSH=""
+  mkdir -p "$push_root" || die "can't make the folder for pushes $push_root"
+  { [ -d "$push_root" ] && [ ! -L "$push_root" ] && [ -O "$push_root" ] && chmod 700 "$push_root"; } || die "can't use $push_root: it is a link, or not a folder of yours"
   id_safe_dir "$push_root" || die "can't use the folder for pushes: $ID_ERROR"
   push_sweep "$push_root"
-  if [ -n "$SB_CHECK" ]; then
-    PR_WORKFLOW_PUSH_WORK=$(mktemp -d "$push_root/work/$window.XXXXXX") || die "can't make a folder in $push_root/work"
-    PR_WORKFLOW_PUSH_REQUESTS="$push_root/requests/${PR_WORKFLOW_PUSH_WORK##*/}"
-    mkdir -m 700 "$PR_WORKFLOW_PUSH_REQUESTS" || die "can't make the folder $PR_WORKFLOW_PUSH_REQUESTS"
-    SB_WRITE+=("$PR_WORKFLOW_PUSH_REQUESTS")
-  fi
-  settings=$(sb_settings "$settings" "$t" "$run_dir/env.sh") && [ -n "$settings" ] || die "can't build the sandbox's settings"
+  if [ -n "$SB_CHECK" ]; then PR_WORKFLOW_PUSH=$(mktemp -d "$push_root/$window.XXXXXX") || die "can't make a folder in $push_root"; fi
+  settings=$(sb_settings "$settings" "$t" "$run_dir/env.sh" "$PR_WORKFLOW_PUSH") && [ -n "$settings" ] || die "can't build the sandbox's settings"
   CLAUDE_ENV_FILE="$run_dir/env.sh"
   {
     # The system can clear the folder in a long session. What somebody else put in its place isn't used: TMPDIR then
@@ -1000,7 +995,7 @@ if [ "$role" = author ]; then
   # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
   # this one's (only PATH is the caller's), so what decides which settings are read is written down, set or unset.
   unsets="" sets=""
-  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE $([ "$sandbox" = 0 ] || echo PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE PR_WORKFLOW_PUSH_CHECK PR_WORKFLOW_PUSH_REQUESTS PR_WORKFLOW_PUSH_WORK); do
+  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE $([ "$sandbox" = 0 ] || echo PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE PR_WORKFLOW_PUSH_CHECK PR_WORKFLOW_PUSH); do
     case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=$(env_of "$k") ;; esac
     if [ -n "$v" ]; then
       v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
@@ -1110,7 +1105,7 @@ while :; do
       rs_look "${PR_SESSION_CLAUDE:-claude}" || die "window $window is gone, and nobody can tell whether its session runs: $RS_ERROR"
       rs_runs "$sid" && die "window $window is gone, but its session runs (process $RS_PID)"
     elif [ "$asked" = 1 ]; then rm -f "$run_dir/opened"; fi # else it may be there: tmux didn't answer
-    msg "window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then %s; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }" "$([ -z "${PR_WORKFLOW_PUSH_REQUESTS:-}" ] || [ "$sandbox" = 0 ] && echo 'the same with run -- true' || echo 'the command that this start with --print gives')")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))"; exit 6
+    msg "window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then %s; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }" "$([ -z "${PR_WORKFLOW_PUSH:-}" ] || [ "$sandbox" = 0 ] && echo 'the same with run -- true' || echo 'the command that this start with --print gives')")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))"; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then

@@ -245,7 +245,7 @@ sb_push_check() {
   [ -z "$(find "$SB_CHECK" -prune \( ! -user "$u" ! -user 0 -o -perm -020 -o -perm -002 \) -print 2>&1)" ] || { SB_ERROR="push_check: $1 isn't yours or root's, or others can write to it"; return 1; }
   id_safe_dir "${SB_CHECK%/*}/" above || { SB_ERROR="push_check: $ID_ERROR"; return 1; }
 }
-# sb_push_tools: what handling a push needs besides: perl ends all processes of a step, and git checks the objects of a
+# sb_push_tools: what handling a push needs besides: perl holds the lock and ends all processes of a step, and git checks the objects of a
 # bundle only from 2.46 on; an older one skips that without a word. Returns 1 with the reason in SB_ERROR.
 sb_push_tools() {
   local v re='^git version ([0-9]+)\.([0-9]+)'
@@ -253,8 +253,8 @@ sb_push_tools() {
   v=$(git --version 2>/dev/null)
   [[ $v =~ $re ]] && { [ "${BASH_REMATCH[1]}" -gt 2 ] || { [ "${BASH_REMATCH[1]}" = 2 ] && [ "${BASH_REMATCH[2]}" -ge 46 ]; }; } || { SB_ERROR="push_check needs git 2.46 or newer"; return 1; }
 }
-# sb_push_root: the folder for what is handed over in a push, beside the plugin's state folder: `requests` holds a folder
-# that its author can write for each session, `work` one that no author can read.
+# sb_push_root: the folder for what the push hook and the check write (#155), beside the plugin's state folder. It holds a
+# part for each session with push_check. No author can read or change it.
 sb_push_root() { printf '%s' "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow-push"; }
 # sb_wipe PATH…: deletes them, also with folders in them that are closed. Only folders are opened up: a hard link could be
 # another file of yours. Follows no link.
@@ -303,15 +303,16 @@ sb_review() {
   { [ -f "$SB_SCRIPT" ] && [ -x "$SB_SCRIPT" ]; } || { SB_ERROR="independent-review's container script isn't there: $SB_SCRIPT"; return 1; }
 }
 
-# sb_settings BASE TMPDIR ENV: the session's settings with the sandbox, from BASE, the author's temporary folder and
+# sb_settings BASE TMPDIR ENV PUSH: the session's settings with the sandbox, from BASE, the author's temporary folder and
 # the values above, on the standard output. The Edit rule is for the Write tool, which would ask at a folder that is no
-# working folder. ENV is the launcher's file for CLAUDE_ENV_FILE: only here does it win over a settings file's `env`.
+# working folder. ENV is the launcher's file for CLAUDE_ENV_FILE: only here does it win over a settings file's `env`. The same goes for
+# PUSH, the session's part of the folder for pushes, which the push hook goes by; it is empty without push_check.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
 # SB_WRITE holds the real paths by now, the ones the launcher checked: on a Mac, /tmp is a link, and the sandbox looks at
 # real paths. They aren't looked up again, because a link could have changed since.
 sb_settings() {
-  jq -nc --argjson base "$1" --arg tmpdir "$2" --arg env "$3" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" --arg check "$SB_PUSH_CHECK" --arg checked "${SB_CHECK:-}" \
+  jq -nc --argjson base "$1" --arg tmpdir "$2" --arg env "$3" --arg push "$4" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" --arg check "$SB_PUSH_CHECK" --arg checked "${SB_CHECK:-}" \
     --argjson code "$(printf '%s\n' "${SB_CODE[@]}" "${SB_KEEP[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
     --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
@@ -319,7 +320,7 @@ sb_settings() {
     $base
     | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given, $check, $checked] | map(select(. != "")) | unique | map("Edit(/\(.))")) + (($code | unique | map("Edit(/\(.)/**)")) - $base.permissions.deny))
     | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)", "Edit(/\($tmpdir)/**)"])
-    | .env.CLAUDE_ENV_FILE = $env
+    | .env.CLAUDE_ENV_FILE = $env | .env.PR_WORKFLOW_PUSH = $push
     | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
         excludedCommands: ["\($script) *"],
         filesystem: {denyRead: $places, allowWrite: ($write + [$tmpdir])},
