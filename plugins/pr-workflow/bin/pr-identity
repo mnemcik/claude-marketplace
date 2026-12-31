@@ -293,7 +293,7 @@ STEP_PL='
     delete $ENV{$_} for grep { !$keep{$_} } keys %ENV;
     { no warnings; exec { $ARGV[0] } @ARGV; } POSIX::_exit(127);
   }
-  setpgrp($pid, $pid);
+  # Only the child sets its group: when both do, macOS now and then refuses the child, although the group is right.
   my ($end, $wait, $status) = (time + $limit, 0.005, undef);
   while (1) {
     if (waitpid($pid, WNOHANG) == $pid) { $status = $?; last }
@@ -314,7 +314,7 @@ step() {
 # shellcheck disable=SC2016
 lock() {
   exec 9>> "$wk/lock" || return 1
-  perl -e 'open(my $f, ">>&=", 9) or exit 1; my $end = time + $ARGV[0]; until (flock($f, 6)) { exit 1 if time >= $end; select(undef, undef, undef, 0.1) }' "$1" 2>/dev/null
+  perl -e 'open(my $f, ">>&=", 9) or exit 1; my $end = time + $ARGV[0]; until (flock($f, 6)) { exit 1 if time >= $end; select(undef, undef, undef, 0.1) }' -- "$1" 2>/dev/null
 }
 # pgit SECONDS ARGUMENT…: git with an empty home, no settings of the machine or of yours, and none of the caller's GIT_*
 # variables. The proxy and certificate variables stay: without them it may not reach GitHub.
@@ -352,19 +352,21 @@ answer() {
 }
 # where_is: the commit of the branch in the fork, into at (empty: there is no such branch). Returns 1 when GitHub doesn't say.
 where_is() { pgit 20 ls-remote "$url" "refs/heads/$branch" > "$job/at" 2>/dev/null || return 1; at=$(cut -f1 < "$job/at"); }
-# TAKE_PL FOLDER NAME: the file handed over, to the standard output, and deletes it. Opened once, without following a link
+# TAKE_PL FOLDER NAME MAX: the file handed over, to the standard output, and deletes it. Opened once, without following a link
 # and without waiting for a pipe; only a regular file in a folder of the owner's that is no link.
 # shellcheck disable=SC2016
 TAKE_PL='
   use strict; use Fcntl; my ($d, $n, $max) = @ARGV; my $p = "$d/$n";
   my @s = lstat $d; exit 1 unless @s && -d _ && !-l _ && $s[4] == $<;
-  my $ok = sysopen(my $f, $p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) && -f $f && -s _ <= $max; unlink $p; exit 1 unless $ok;
+  my $f; my $ok = sysopen($f, $p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) && -f $f && (-s _) <= $max; unlink $p; exit 1 unless $ok;
   my ($b, $all) = ("", 0); while (my $k = sysread($f, $b, 1048576)) { $all += $k; exit 1 if $all > $max; print $b or exit 1 } close STDOUT or exit 1;'
 # take: started by the plugin's hook, not by you, with the call's data on the standard input. One push, from taking the file
 # to the answer.
 cmd_take() {
   local in v cmd said id="" want line re repo slug="" branch sha r def old at url rc has=0 places why dir="" tmpdir="" owner="" job push_end STEP_ENV="PATH LC_ALL" refused
   local CHECK_TIME=300 PUSH_TIME=60 TAKE_TIME=540 bad="not pushed: what was handed over can't be used" again="Push the same commit again before you change anything."
+  # What the hook says when one of its own steps failed, before the check: that is no word about the commits.
+  local stuck="not known yet: a step of the hook didn't finish. This call pushed nothing. $again"
   wk=${PR_WORKFLOW_PUSH:-}; [ -n "$wk" ] || exit 0
   job="$wk/job" ID_REPOS=()
   in=$(cat); cmd=$(jq -r '.tool_input.command | strings' 2>/dev/null <<< "$in"); said=$(jq -r '.tool_response | objects | .stdout | strings' 2>/dev/null <<< "$in")
@@ -393,7 +395,8 @@ cmd_take() {
   for v in "${ID_REPOS[@]}"; do [ "$(lower "$v")" != "$(lower "$r")" ] || slug=$v; done
   [ -n "$slug" ] || answer "not pushed: that repo isn't one of the author or intake repos"
   url="https://github.com/$owner/${slug#*/}"
-  { pgit 20 check-ref-format "refs/heads/$branch" && pgit 20 check-ref-format --branch "$branch"; } >/dev/null 2>&1 || answer "not pushed: that is no valid branch name"
+  { pgit 20 check-ref-format "refs/heads/$branch" && pgit 20 check-ref-format --branch "$branch"; } >/dev/null 2>&1; rc=$?
+  case $rc in 0) ;; 124|125|127) answer "$stuck" ;; *) answer "not pushed: that is no valid branch name" ;; esac
   if [ "$(wc -c < "$job/copy")" -gt $((${#line} + 1)) ]; then has=1; step 60 tail -c "+$((${#line} + 2))" < "$job/copy" > "$job/bundle" 2>/dev/null || answer "$bad"; fi
   rm -f "$job/copy"
 
@@ -416,7 +419,9 @@ cmd_take() {
   fi
   [ "$(pgit 20 rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null)" = "$sha" ] || answer "not pushed: the commit isn't what the command names"
   if [ "$old" != $ZEROS ]; then
-    pgit 60 merge-base --is-ancestor "$old" "$sha" >/dev/null 2>&1 || answer "not pushed: the branch in the fork is at $old, which this commit doesn't follow. Nothing is forced: fetch it and build on it"
+    pgit 60 merge-base --is-ancestor "$old" "$sha" >/dev/null 2>&1; rc=$?
+    [ $rc -lt 2 ] || answer "$stuck"
+    [ $rc = 0 ] || answer "not pushed: the branch in the fork is at $old, which this commit doesn't follow. Nothing is forced: fetch it and build on it"
   fi
 
   # From its start on a check counts as a refusal, and only exit 0 takes that back.
