@@ -213,7 +213,7 @@ part_run() {
   # With the sandbox, the way to the owner's SSH keys and password manager isn't in the session's environment.
   local e='printf "%s." "${SSH_AUTH_SOCK-}" "${OP_SERVICE_ACCOUNT_TOKEN-}" "${OP_CONNECT_TOKEN-}" "${OP_SESSION_a-}" "${OP_SESSION_b-}" "${OP_ACCOUNT-}"'
   left() { SSH_AUTH_SOCK=1 OP_SERVICE_ACCOUNT_TOKEN=2 OP_CONNECT_TOKEN=3 OP_SESSION_a=4 OP_SESSION_b=5 OP_ACCOUNT=6 run run -- bash -c "$e"; }
-  left; is "without the sandbox the environment stays" "$out" 1.2.3.4.5.6.; user "$(with '.author_sandbox = "/x/sandbox.json"')"; left; is "with it these are gone" "$out" .....6.; till 10 gone; reset
+  left; is "without the sandbox the environment stays" "$out" 1.2.3.4.5.6.; mkdir "$tmp/sbx"; echo '{}' > "$tmp/sbx/s.json"; chmod 600 "$tmp/sbx/s.json"; user "$(with ".author_sandbox = \"$tmp/sbx/s.json\"")"; left; is "with it these are gone" "$out" .....6.; till 10 gone; reset
   out=$(umask 022; unset LC_ALL; GH_TOKEN=owner GITHUB_TOKEN=owner "$BASH" "$pi" run -- "$tmp/probe" a "b c" 2>&1); rc=$?
   is "the command's own exit code" "$rc" 7; is "nothing printed" "$out" ""
   has "the caller's umask and locale, no token variable, the arguments" "$(cat "$OUT")" "umask=0022 lc=unset tok=unsetunset args=a b c"
@@ -405,6 +405,147 @@ part_checkout() {
   git config --global --remove-section url.git@github.com:; is "tokens" "$(live)" 0; clean "checkout, all of it"
 }
 
+# Pushes of an author in the sandbox go through a check that runs outside it (#155). The sandbox itself isn't here.
+part_push() {
+  reset; local g="$GH/git" c="$tmp/co" sb="$tmp/sb" ck="$tmp/ck" q w a b i x sha
+  # GitHub's repos are folders: the clean environment has no $GH, so the paths are written out. A push asks for the token
+  # as git would, and leaves it in $GH/used.
+  cat > "$tmp/bin/git" <<EOS
+#!/bin/bash
+[ ! -e "$GH/slowpush" ] || case " \$* " in *" push "*) [ ! -e "$GH/pushfirst" ] || "$realgit" -c "url.$g/.insteadOf=https://github.com/" "\$@"; sleep 60 ;; esac
+[ ! -e "$GH/nolook" ] || case " \$* " in *" ls-remote $g"*|*" ls-remote https://github.com/forks"*) exit 1 ;; esac
+for a in "\$@"; do case "\$a" in
+  push) for h in "\$@"; do case "\$h" in credential.helper=*) printf 'protocol=https\nhost=github.com\n\n' | "$realgit" -c "\$h" credential fill 2>/dev/null | sed -n 's/^password=//p' >> "$GH/used" ;; esac; done ;;&
+  clone|fetch|push|ls-remote) exec "$realgit" -c "url.$g/.insteadOf=https://github.com/" "\$@" ;; esac; done
+exec "$realgit" "\$@"
+EOS
+  sed -i.bak 's/ ;;&$/\n    exec "'"${realgit//\//\\/}"'" -c "url.'"${g//\//\\/}"'\/.insteadOf=https:\/\/github.com\/" "$@" ;;/' "$tmp/bin/git" && rm "$tmp/bin/git.bak"
+  # The check: what it does is in ck/do, what it saw goes to ck/saw.
+  mkdir -p "$ck" "$sb" "$tmp/rq" "$tmp/wk" "$g/o" "$g/forks"
+  cat > "$ck/check" <<EOS
+#!/bin/bash
+{ echo "args \$*"; cat; env | sort; echo "rev \$(git rev-list --count HEAD 2>/dev/null)"; echo "bare \$(git rev-parse --is-bare-repository)"; pwd; } > "$ck/saw"; echo x >> "$ck/ran"
+. "$ck/do"
+EOS
+  chmod 700 "$ck/check"; : > "$ck/do"
+  jq -nc --arg c "$ck/check" '{push_check:$c}' > "$sb/sandbox.json"; chmod 600 "$sb/sandbox.json"; user "$(with ".author_sandbox = \"$sb/sandbox.json\"")"
+  "$realgit" init -q -b main "$tmp/src"; "$realgit" -C "$tmp/src" -c user.name=x -c user.email=x@x commit -q --allow-empty -m 1
+  "$realgit" clone -q --bare "$tmp/src" "$g/o/r1"; "$realgit" clone -q --bare "$tmp/src" "$g/forks/r1"
+  run checkout o/r1 "$c"; is "the clone: $out" "$rc" 0
+  g() { "$realgit" -C "$c" "$@"; }
+  fork() { "$realgit" -C "$g/forks/r1" rev-parse -q --verify "refs/heads/$1"; }
+  # start [NAME=VALUE…]: a session, with new folders. p BRANCH: a push in it.
+  start() {
+    q="$tmp/rq/w.$RANDOM$RANDOM" w="$tmp/wk/w.$RANDOM$RANDOM"; mkdir -m 700 "$q" "$w"
+    export PR_WORKFLOW_PUSH_CHECK="$ck/check" PR_WORKFLOW_PUSH_REQUESTS="$q" PR_WORKFLOW_PUSH_WORK="$w"; hold; : > "$ck/ran"
+  }
+  p() { out=$(cd "$c" && PR_IDENTITY_DIR="$dir" "$BASH" "$pi" push "$@" 2>&1 </dev/null); rc=$?; }
+  # commit BRANCH FILE [TEXT]
+  commit() { g checkout -q "$1" 2>/dev/null || g checkout -q --no-track -b "$1" origin/main; mkdir -p "$c/$(dirname "$2")"; printf '%s\n' "${3:-text}" > "$c/$2"; g add -A; g commit -q -m "${4:-m}"; sha=$(g rev-parse HEAD); }
+  stop() { release; till 20 ended && ok || no "the helper didn't end"; is "the folders are gone" "$(ls -d "$q" "$w" 2>/dev/null)" ""; is "tokens after the end" "$(live)" 0; }
+  ran() { wc -l < "$ck/ran" | tr -d ' '; }
+
+  start
+  who; hasnt "whoami in this shell has no request folder of its own to show" "$out" nothing
+  g checkout -q -b empty; p empty; t "a branch without a commit of its own (AC11)" 0 "empty in forks/r1 is at"; is "it is in the fork" "$(fork empty)" "$(g rev-parse empty)"
+  commit one a.txt; SECRET_X=1 p one; t "a push (AC1)" 0 "one in forks/r1 is at $sha"; is "exactly that commit" "$(fork one)" "$sha"
+  has "what the check is called with" "$(sed -n 1,2p "$ck/saw")" "args fork https://github.com/forks/r1"$'\n'"refs/heads/one $sha refs/heads/one 0000000000000000000000000000000000000000"
+  has "its repository is bare" "$(cat "$ck/saw")" "bare true"; has "its temporary folder is in the work folder" "$(cat "$ck/saw")" "TMPDIR=$w/job/tmp"
+  is "its environment, no more" "$(sed -n 's/^\([A-Za-z_]*\)=.*/\1/p' "$ck/saw" | grep -v '^\(PWD\|OLDPWD\|SHLVL\|_\|LANG\|LANGUAGE\|LC_[A-Z]*\|__CF.*\)$' | tr '\n' ' ')" "GIT_DIR HOME PATH TMPDIR XDG_CONFIG_HOME "
+  hasnt "no token for the check" "$(cat "$ck/saw")" ghs_; is "the push used the current token" "$(tail -n 1 "$GH/used")" "$(sed -n 's/^    oauth_token: //p' "$dir/push/hosts.yml")"
+  a=$(ran); p one; t "the same again" 0 "already"; is "no check runs for that" "$(ran)" "$a"
+  commit one b.txt; p one; t "one commit further" 0 "is at $sha"; has "the check gets the old one" "$(sed -n 2p "$ck/saw")" " $(g rev-parse HEAD~1)"
+  # AC7, and no token in a file for git.
+  has "git gets no login to a fork" "$(. "$OUT.git"; printf 'protocol=https\nhost=github.com\npath=forks/r1\n\n' | "$realgit" credential fill 2>&1)" "told us to quit"; [ ! -e "$dir/push.token" ] && ok || no "push.token was written"
+  out=$(. "$OUT.git"; GH_CONFIG_DIR="$dir/gh" PR_IDENTITY_DIR="$dir" "$BASH" "$pi" fork -- gh x 2>&1); has "gh as the push App still works" "$out" "as pu-app[bot]"
+
+  # AC3: programs in the clone's settings, hooks and attributes. The bundle is made in the session, so only what runs after it counts.
+  for x in pre-push reference-transaction post-checkout pre-receive update; do printf '#!/bin/sh\necho %s >> "%s/hooked"\n' "$x" "$tmp" > "$c/.git/hooks/$x"; chmod +x "$c/.git/hooks/$x"; done
+  printf '* filter=evil diff=evil\n' > "$c/.gitattributes"; g config core.fsmonitor "echo fs >> $tmp/hooked"; g config diff.evil.textconv "echo tc >> $tmp/hooked; cat"; g config credential.helper "!echo cr >> $tmp/hooked"
+  commit one c.txt; rm -f "$tmp/hooked"; p one; t "a clone full of programs (AC3)" 0 "is at"; [ ! -e "$tmp/hooked" ] && ok || no "ran: $(sort -u "$tmp/hooked" | tr '\n' ' ')"
+  rm "$c/.git/hooks/"*; for x in core.fsmonitor diff.evil.textconv credential.helper; do g config --unset "$x"; done
+
+  # AC10: the fork's branch has moved.
+  b=$(fork one); g checkout -q -b side HEAD~1; commit side s.txt; "$realgit" -C "$g/forks/r1" fetch -q "$c" "+side:one"; commit one d.txt; a=$(ran); p one
+  t "the branch in the fork has moved (AC10)" 1 "doesn't follow"; is "it stays" "$(fork one)" "$(g rev-parse side)"; is "no check runs, so it isn't counted" "$(ran)" "$a"
+  "$realgit" -C "$g/forks/r1" update-ref refs/heads/one "$b"; [ -z "$(g tag)" ] && g tag t1; p one; t "and back" 0 "is at"; is "no tag goes along" "$("$realgit" -C "$g/forks/r1" tag)" ""
+  p nosuch; t "no such branch" 1 "no branch nosuch"; out=$(cd "$tmp" && PR_IDENTITY_DIR="$dir" "$BASH" "$pi" push one 2>&1); has "outside the clone" "$out" "no remote origin"
+
+  # AC4: requests that aren't what they should be. raw FILE…: put there by hand; the answer to it.
+  raw() { local n=req.$(printf '%08d' $RANDOM); mv "$1" "$q/$n"; till 30 test -e "$dir/answers/$n" && out=$(cat "$dir/answers/$n") || out=none; rc=${out%%$'\n'*}; }
+  same="1"$'\n'"not pushed: the request can't be used"; echo "TOP s3cret" > "$tmp/hidden"
+  ln -s "$tmp/hidden" "$tmp/r"; raw "$tmp/r"; is "a link" "$out" "$same"; mkfifo "$tmp/r"; raw "$tmp/r"; is "a pipe" "$out" "$same"
+  ln "$tmp/hidden" "$tmp/r"; raw "$tmp/r"; is "a second name of another file" "$out" "$same"; is "that file is untouched" "$(cat "$tmp/hidden")" "TOP s3cret"; : > "$tmp/r"; raw "$tmp/r"; is "an empty one" "$out" "$same"
+  mkdir -p "$tmp/r/x/y"; : > "$tmp/r/x/y/z"; chmod 000 "$tmp/r/x"; raw "$tmp/r"; is "a folder with a closed one in it" "$out" "$same"
+  dd if=/dev/zero of="$tmp/r" bs=1048576 count=101 2>/dev/null; raw "$tmp/r"; is "101 MB" "$out" "$same"
+  head() { printf 'pr-workflow-push %s %s %s\n' "$1" "$2" "$3" > "$tmp/r"; }
+  commit two e.txt; bundle() { g bundle create -q - "$@" >> "$tmp/r"; }
+  head o/zz two "$sha"; raw "$tmp/r"; has "another repo" "$out" "isn't one of"; head o/r1 ../two "$sha"; raw "$tmp/r"; has "a bad branch" "$out" "no valid branch"; head o/r1 -x "$sha"; raw "$tmp/r"; has "one like an option" "$out" "no valid branch"; head o/r1 two abc; raw "$tmp/r"; is "a short hash" "$out" "$same"
+  cant="can't be used: damaged"
+  head o/r1 two "$sha"; raw "$tmp/r"; has "no bundle for a commit GitHub doesn't have" "$out" "wasn't handed over"
+  head o/r1 two "$sha"; bundle two one --not origin/main; raw "$tmp/r"; has "two refs" "$out" "$cant"
+  head o/r1 two "$sha"; bundle one --not origin/main; raw "$tmp/r"; has "another ref" "$out" "$cant"
+  head o/r1 two "$(g rev-parse one)"; bundle two --not origin/main; raw "$tmp/r"; has "another commit than is named" "$out" "$cant"
+  head o/r1 two "$sha"; bundle two --not origin/main; dd if="$tmp/r" of="$tmp/r2" bs=1 count=$(($(wc -c < "$tmp/r") - 30)) 2>/dev/null; raw "$tmp/r2"; has "a cut-off bundle" "$out" "$cant"
+  x=$(g mktree --missing <<< "100644 blob $(g rev-parse two:e.txt)	.git"); g update-ref refs/heads/mal "$(g commit-tree -p origin/main -m x "$x")"; a=$(ran); p mal; has "a malformed object" "$out" "$cant"; is "nothing of it was checked" "$(ran)" "$a"; [ -z "$(fork two)$(fork mal)" ] && ok || no "one of these was pushed"
+  p two; t "after all that a good one still goes" 0 "is at $sha"
+
+  # AC5, AC2 and AC13: what a refusal tells, and how many there may be.
+  end="There may be more places than are named here."
+  commit three "dir/a b.txt" x "SECRETWORD"; commit three plain.txt; x=$(g rev-parse HEAD~1)
+  cat > "$ck/do" <<EOS
+echo SECRETWORD; echo SECRETWORD >&2; echo "\$(git rev-parse refs/heads/three): SECRETWORD"
+printf '%s\tSECRETWORD\n%s\ta.txt\n%s\tplain.txt\n' $sha $sha $(g rev-parse origin/main)
+printf '%s\tdir/a b.txt\n%s\tdir/a b.txt\n%s\tmessage\n%s\tplain.txt\n' $x $x $x $sha
+mkdir "\$TMPDIR/shut"; : > "\$TMPDIR/shut/list"; chmod 000 "\$TMPDIR/shut"; exit 3
+EOS
+  p three; t "a refusal" 1 "It found something in"; hasnt "no word that it found (AC5)" "$out" SECRETWORD
+  is "the places it names, and only those" "$(sed '1d;$d' <<< "$out")" "$(printf '  %s  dir/a b.txt\n  %s  message\n  %s  plain.txt' "${x:0:12}" "${x:0:12}" "${sha:0:12}")"; has "the count" "$out" "$end Refusals in this session: 1 of 5."
+  is "nothing was pushed (AC2)" "$(fork three)" ""; is "nothing it wrote is left" "$(ls "$w")" "$(printf '%s\n' credential home pid)"; is "nor in what the session can read" "$(grep -rl SECRETWORD "$dir" "$q")" ""
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do : > "$c/f$i"; done; g add -A; g commit -q -m many; sha=$(g rev-parse HEAD)
+  many() { echo "for i in $1; do printf '%s\\tf%s\\n' $sha \$i; done; exit 1" > "$ck/do"; }
+  many "1 2 3 4 5 6 7 8 9 10"; p three; x=$out; is "10 places" "$(grep -c '^  ' <<< "$out")" 10; many "1 2 3 4 5 6 7 8 9 10 11"; p three; is "11 look the same but for the count" "${out/: 3 of/: 2 of}" "$x"
+  # AC14 and AC9: one that hangs, with a process left behind that holds the output.
+  echo "sleep 300 & echo \$! > '$tmp/left'; exit 1" > "$ck/do"; p three; has "a process left behind (AC14)" "$out" "4 of 5"; till 5 dead "$(cat "$tmp/left")" && ok || no "it still runs"
+  echo 'exec 3< /dev/null; exit 0' > "$ck/do"; p three; t "a pass isn't counted" 0 "is at"
+  commit three g.txt; chmod -x "$ck/check"; p three; has "a check that can't be run (AC2)" "$out" "5 of 5"; chmod +x "$ck/check"; : > "$ck/do"
+  a=$(ran); p three; t "the sixth (AC13)" 1 "not checked: the check has refused 5 pushes"; is "the check didn't run" "$(ran)" "$a"; is "nothing was pushed" "$(fork three)" "$(g rev-parse HEAD~1)"
+  stop
+
+  # A new session, with short limits.
+  export PR_IDENTITY_CHECK=3; echo 20 > "$GH/life"; start
+  echo "echo \$\$ > '$tmp/hung'; sleep 300" > "$ck/do"; a=$(now_tok); p three; t "a check that hangs" 1 "took too long, which counts"; has "it counts" "$out" "1 of 5"; till 5 dead "$(cat "$tmp/hung")" && ok || no "it still runs"
+  echo 'sleep 2' > "$ck/do"; for i in 1 2 3 4 5; do commit three "h$i.txt"; p three; is "push $i beside the renewal: $out" "$rc" 0; done; [ "$(now_tok)" != "$a" ] && ok || no "the token wasn't renewed meanwhile (AC9)"
+  [ "$(sort -u "$GH/used" | wc -l)" -gt 1 ] && ok || no "every push used the first token (AC12)"; : > "$ck/do"
+  echo 3600 > "$GH/life"; unset PR_IDENTITY_CHECK; stop
+
+  # AC16: GitHub took it and the step still failed; the time ran out before it did; the fork can't be read; a clear no.
+  export PR_IDENTITY_PUSH=6; start; : > "$GH/slowpush"; : > "$GH/pushfirst"
+  commit four a1; p four; t "taken by GitHub, then cut off" 2 "nobody can tell"; is "it had arrived" "$(fork four)" "$sha"; rm "$GH/slowpush" "$GH/pushfirst"; a=$(ran); p four; t "so the same again" 0 "already"; is "without a check" "$(ran)" "$a"
+  : > "$GH/slowpush"; commit four a2; p four; t "cut off before it arrived" 2 "nobody can tell"; rm "$GH/slowpush"; p four; t "again" 0 "is at $sha"
+  printf '#!/bin/sh\nexit 1\n' > "$g/forks/r1/hooks/pre-receive"; chmod +x "$g/forks/r1/hooks/pre-receive"; commit four a3; p four; t "GitHub says no" 1 "pre-receive hook declined"
+  : > "$GH/nolook"; p four; t "a clear no needs no look" 1 "declined"; rm "$GH/nolook" "$g/forks/r1/hooks/pre-receive"
+  # Taking back: the helper stands still, so the request isn't taken yet.
+  kill -STOP "$(cat "$dir/pusher")"; p_bg() { (cd "$c" && PR_IDENTITY_DIR="$dir" exec "$BASH" "$pi" push four) > "$tmp/bg" 2>&1 </dev/null & bg=$!; }
+  p_bg; till 10 waits && ok || no "no request"; kill -TERM $bg; wait $bg; is "a wait that is stopped" "$?" 1; has "it is taken back" "$(cat "$tmp/bg")" "taken back"; is "nothing is left" "$(ls "$q")" ""; kill -CONT "$(cat "$dir/pusher")"
+  echo 'sleep 300' > "$ck/do"; p_bg; till 10 test -s "$w/step" ; till 10 grep -q four "$ck/saw"; sleep 1; kill -TERM $bg; wait $bg; is "one that was taken" "$?" 2
+  # The session ends during a request: its check ends, then the tokens.
+  unset PR_IDENTITY_PUSH; stop
+  start; echo "echo \$\$ > '$tmp/hung2'; sleep 300" > "$ck/do"; p_bg; till 20 test -s "$tmp/hung2"; stop; dead "$(cat "$tmp/hung2")" && ok || no "the check outlived the session"; wait $bg; is "the push that waited" "$?" 2; : > "$ck/do"
+
+  # AC17: folders and key have to fit.
+  start; HOLD="" run run -- "$tmp/probe"; t "folders of a running session" 1 "uses the folders for pushes already"; stop
+  run run -- "$tmp/probe"; t "folders that are gone" 1 "is gone"; (unset PR_WORKFLOW_PUSH_CHECK PR_WORKFLOW_PUSH_REQUESTS PR_WORKFLOW_PUSH_WORK; run run -- "$tmp/probe"; t "a key without a launcher" 1 "isn't what the launcher looked at"; [ $fail = 0 ]) && ok || no "a key without a launcher"
+  mkdir "$q" "$w"; cp "$ck/check" "$ck/other"; jq -nc --arg c "$ck/other" '{push_check:$c}' > "$sb/sandbox.json"; run run -- "$tmp/probe"; t "another check since" 1 "isn't what the launcher looked at"
+  echo '{}' > "$sb/sandbox.json"; run run -- "$tmp/probe"; t "the key was taken away since" 1 "isn't what the launcher looked at"
+  # AC8: without the key all is as before.
+  unset PR_WORKFLOW_PUSH_CHECK PR_WORKFLOW_PUSH_WORK; hold; [ -s "$dir/push.token" ] && ok || no "no push.token"; [ ! -e "$dir/pusher" ] && ok || no "a pusher without the key"; has "git gets its login" "$(. "$OUT.git"; printf 'protocol=https\nhost=github.com\npath=forks/r1\n\n' | "$realgit" credential fill 2>&1)" "password=ghs_pu_"
+  (unset PR_WORKFLOW_PUSH_REQUESTS; p four; t "push without the key" 1 "use git push"; [ $fail = 0 ]) && ok || no "push without the key"
+  release; till 10 gone; clean push
+}
+dead() { ! kill -0 "$1" 2>/dev/null; }
+waits() { ls "$q"/req.* >/dev/null 2>&1; }
+
 part_session() {
   local v; reset; mkdir -p "$tmp/ws"
   s() { out=$("$BASH" "$ps" --state-dir "$tmp/ss" --window w --dir "$tmp/ws" --orchestrator orch "$@" 2>&1 </dev/null); rc=$?; }
@@ -467,7 +608,7 @@ EOS
 if [ -n "${PART:-}" ]; then "part_$PART"; echo "$pass $fail"; exit 0; fi
 trap - EXIT; rm -rf "$tmp"
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-parts="settings check run past names renew store offline cut sleep git whoami checkout session"
+parts="settings check run past names renew store offline cut sleep git whoami checkout push session"
 for p in $parts; do PART=$p "$BASH" "$0" > "$out/$p" 2>&1 & done; wait
 for p in $parts; do
   sed '$d' "$out/$p" | sed "s/^/[$p] /"; read -r a b <<< "$(tail -n 1 "$out/$p")"
