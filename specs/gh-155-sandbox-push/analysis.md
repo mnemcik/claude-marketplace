@@ -4,7 +4,7 @@ created: 2026-12-31
 item: "https://github.com/mnemcik/claude-marketplace/issues/155"
 depth: full
 change_size: M
-verdict: needs clarification
+verdict: proceed
 ---
 
 # Analysis — how an author in the sandbox pushes when a local check needs a hidden file
@@ -261,7 +261,7 @@ request. Confirmed.
 
 | # | Decision | Recommended answer | Status |
 |---|---|---|---|
-| 1 | Which option: the hook, tried first, leaving it as it is, or the agreed spec? With the hook, as with the agreed spec, something outside the sandbox acts on what a session hands it. By the letter that is no exception from the sandbox, but close to one. | The hook. First the trial with its four cases, on the maintainer side. If it works, the agreed spec is rewritten for it and shown to the owner before anything is built. If not, stop and leave things as they are. | open |
+| 1 | Which option: the hook, tried first, leaving it as it is, or the agreed spec? With the hook, as with the agreed spec, something outside the sandbox acts on what a session hands it. By the letter that is no exception from the sandbox, but close to one. | The hook. First the trial with its four cases, on the maintainer side. If it works, the agreed spec is rewritten for it and shown to the owner before anything is built. If not, stop and leave things as they are. | decided: as recommended |
 
 ## Review
 
@@ -290,9 +290,14 @@ blocker, no should-fix. 1 nit, worked in afterwards: the two ways to interrupt.
 
 ## Verdict
 
-needs clarification: the item is valid and the analysis is reviewed, but the owner has to choose (decision 1), and the
-recommendation rests on a trial in a real session that hasn't been made.
+proceed: the item is valid, the owner chose the recommended option, and the trial it rested on worked in all four cases.
+It was "needs clarification" until then. The spec beside this file is authoritative from here on.
 
 ## Q→A log
 
-None yet.
+- **Which option?** The hook, tried first
+  (https://github.com/mnemcik/claude-marketplace/issues/155#issuecomment-8265836871, 2026-12-31).
+- **Does a hook work in a real session?** Yes, tried by the maintainer side on 2026-12-31 on macOS; the results are in
+  `spec.md`, "The trial". One thing is different from what is written above: after `Esc` the author doesn't see the
+  command's own text, only Claude Code's notice that the call was stopped. So the skill text has to say that nothing is
+  confirmed then. Not tried: a cut-off during the push itself, Linux, a hook from the plugin's own `hooks.json`.
