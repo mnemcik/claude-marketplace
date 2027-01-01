@@ -300,6 +300,14 @@ For sessions that run in Claude Code's sandbox, where this script is the only co
 
 ## pr-workflow
 
+### 0.34.0 — 2027-01-01 — an author's pushes can go through a check of yours, outside the sandbox
+
+A hook that looks for private words before each push can't work in the author sandbox: it needs its list, and the author could then read it. So authors pushed unchecked, or not at all. ([#155](https://github.com/mnemcik/claude-marketplace/issues/155))
+
+- **Added:** the key `push_check` in the sandbox file, the path of a check that is called like git's `pre-push` hook. Authors then push with `pr-identity push BRANCH`. A new hook of the plugin runs the check outside the sandbox, on a copy of the commits, and pushes only what passed. The author learns at most in which commits and files something was found, and after 5 refusals the session can't push any more. `git push` gets no sign-in in such a session. It needs `perl` and git 2.46 or newer. Without the key pushes stay as they are.
+- **Update first, then add the key:** let authors that 0.33.0 or older started end before. Those versions refuse a sandbox file with a key they don't know. The README has the setup and what the check has to do.
+- **Changed:** no author in the sandbox can read the new folder in which pushes are checked (`~/.local/state/pr-workflow-push`), and `pr-identity whoami` tries it like the other protected places. `pr-identity run` now refuses a sandbox file that is missing or faulty.
+
 ### 0.33.0 — 2026-12-29 — (breaking) each sandboxed author has a temporary folder of its own
 
 All authors in the sandbox shared one `$TMPDIR`, and one of them posted another's draft from a file of the same name. ([#156](https://github.com/mnemcik/claude-marketplace/issues/156))

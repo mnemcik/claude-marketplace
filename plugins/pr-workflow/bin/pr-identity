@@ -9,6 +9,8 @@
 #                                                      author_sandbox is filled in and the sandbox or its temporary folder isn't right
 #   pr-identity checkout OWNER/REPO DIR [--branch B]   make an author's clone
 #   pr-identity fork -- gh …                           (inside run) one gh command as the push App, for the forks
+#   pr-identity push BRANCH                            (inside run, with push_check in the sandbox file) hands the branch
+#                                                      over; the plugin's hook then checks and pushes it, and answers
 #
 # The seven settings are read from the profile $PR_WORKFLOW_PROFILE names, else from the user settings; with all of
 # them empty every command here refuses. `run` never starts a command without the identity.
@@ -19,8 +21,10 @@
 # owner's repositories and stops git for any other. git over SSH is unchanged. A renewal that fails keeps the token
 # there is; when that one ends, gh and git fail. Nothing here falls back to the account you are signed in as.
 #
-# Exit codes: 0 done; 1 usage, a refusal or a failed check; `run` and `fork`: the command's own.
-# Tests only: PR_IDENTITY_POLL, PR_IDENTITY_RETRY and PR_IDENTITY_GRACE (seconds).
+# Exit codes: 0 done; 1 usage, a refusal or a failed check; `run` and `fork`: the command's own. That of `push`
+# says only whether the branch was handed over.
+# Tests only: PR_IDENTITY_POLL, PR_IDENTITY_RETRY, PR_IDENTITY_GRACE, PR_IDENTITY_CHECK, PR_IDENTITY_PUSH and
+# PR_IDENTITY_TAKE (seconds).
 #
 # Secrets: the keys are read by openssl only; JWTs and tokens reach curl on its standard input. None of them is ever
 # in an argument, in the output or in an error. The two tokens are in files, in that folder, while the command runs.
@@ -37,6 +41,7 @@ had_lc=${LC_ALL+x} was_lc=${LC_ALL:-} was_umask=$(umask)
 export LC_ALL=C
 umask 077
 API=https://api.github.com
+check="" wk="" # set only with push_check (push_setup, cmd_take)
 token="" jwt="" shield=0 caught=0 in_helper=0 slug="" author_token="" push_token="" old_tokens=() code="" resp=""
 
 warn() { printf 'pr-identity: %s\n' "$*" >&2; }
@@ -254,9 +259,251 @@ store() {
             oauth_token: $token
     user: \"$login\"
     oauth_token: $token" || return 1
-  [ "$1" = author ] || put "$dir/push.token" "$token"
+  # With push_check git gets no token in the session (#155).
+  [ "$1" = author ] || [ -n "$check" ] || put "$dir/push.token" "$token"
 }
 int_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+
+# --- push: the side outside the sandbox (#155) ------------------------------------------------------------------------
+# With push_check in the sandbox file, an author hands its commits over as one plain file, and the plugin's hook
+# (hooks/author-push.sh) calls `take` here, which checks and pushes them. What comes in is data from a stranger: no git
+# command runs in the author's checkout, and nothing is read from it.
+# wk is the session's part of the folder for pushes. In it: note, what the hook goes by; refused, the count; lock; pid;
+# credential; ended, once the session is over; and job, what one push needs, which is emptied each time.
+PUSH_MAX=104857600 PUSH_REFUSALS=5 ZEROS=0000000000000000000000000000000000000000 ID_LINE="pr-identity push: ID " BRANCH_RE="[A-Za-z0-9._/@+=,%#-]+"
+# step SECONDS COMMAND…: runs it under a watcher that leaves this process's session at once, so that it lives on when the
+# hook is cut off. The command gets a process group of its own, and the watcher ends that whole group at the limit, when
+# the command is done, or when the session is over. Exit 124 at the limit. The time the hook has left cuts the limit.
+# STEP_ENV names the variables the command keeps. The watcher keeps the lock (9), the command doesn't. The status comes
+# back through a pipe (3), so nobody waits for a parent: the watcher has none here any more.
+# shellcheck disable=SC2016
+STEP_PL='
+  use strict; use POSIX qw(:sys_wait_h setsid); use Time::HiRes qw(time sleep);
+  my ($limit, $wk, $keep) = splice(@ARGV, 0, 3); my %keep = map { $_ => 1 } split " ", $keep;
+  my $w = fork; exit 125 unless defined $w; exit 0 if $w;
+  setsid(); $SIG{$_} = "IGNORE" for qw(INT HUP QUIT PIPE TERM);
+  sub over { !-d $wk || -e "$wk/ended" }
+  sub done { POSIX::write(3, $_[0], length $_[0]); POSIX::_exit(0) }
+  done(124) if over();
+  my $pid = fork; done(125) unless defined $pid;
+  if (!$pid) {
+    setpgrp(0, 0) or POSIX::_exit(125);
+    POSIX::close($_) for 3, 8, 9;
+    $SIG{$_} = "DEFAULT" for qw(INT HUP QUIT PIPE TERM);
+    delete $ENV{$_} for grep { !$keep{$_} } keys %ENV;
+    { no warnings; exec { $ARGV[0] } @ARGV; } POSIX::_exit(127);
+  }
+  # Only the child sets its group: when both do, macOS now and then refuses the child, although the group is right.
+  my ($end, $wait, $status) = (time + $limit, 0.005, undef);
+  while (1) {
+    if (waitpid($pid, WNOHANG) == $pid) { $status = $?; last }
+    last if time >= $end || over();
+    sleep $wait; $wait *= 1.5 if $wait < 0.2;
+  }
+  kill "KILL", -$pid; if (!defined $status) { kill "KILL", $pid; waitpid($pid, 0) }
+  done(!defined $status ? 124 : $status & 127 ? 128 + ($status & 127) : $status >> 8);'
+step() {
+  local s=$1 left=$((push_end - SECONDS)) rc; shift
+  [ "$left" -gt 0 ] || return 124
+  [ "$s" -le "$left" ] || s=$left
+  { rc=$(perl -e "$STEP_PL" "$s" "$wk" "$STEP_ENV" "$@" 3>&1 >&8); } 8>&1
+  case "$rc" in ''|*[!0-9]*) return 125 ;; esac
+  return "$rc"
+}
+# lock SECONDS: one push at a time. The lock is on file 9, which this process and its watchers hold; it ends with the last.
+# shellcheck disable=SC2016
+lock() {
+  exec 9>> "$wk/lock" || return 1
+  perl -e 'open(my $f, ">>&=", 9) or exit 1; my $end = time + $ARGV[0]; until (flock($f, 6)) { exit 1 if time >= $end; select(undef, undef, undef, 0.1) }' -- "$1" 2>/dev/null
+}
+# pgit SECONDS ARGUMENT…: git with an empty home, no settings of the machine or of yours, and none of the caller's GIT_*
+# variables. The proxy and certificate variables stay: without them it may not reach GitHub.
+pgit() {
+  local s=$1; shift
+  ( export HOME="$job/home" XDG_CONFIG_HOME="$job/home" TMPDIR="$job" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=""
+    STEP_ENV="HOME XDG_CONFIG_HOME TMPDIR PATH LC_ALL GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL GIT_TERMINAL_PROMPT GIT_ASKPASS http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE"
+    cd "$repo" && step "$s" git "$@" )
+}
+# places SHA: from the check's output, the places that may be shown: `<commit>TAB<path>` or `<commit>TABmessage`, of a commit that
+# no fetched branch has and a path that this commit changes. All else may hold what was found, and is dropped.
+# shellcheck disable=SC2016
+PLACES_PL='
+  use strict; my ($sha, $max) = @ARGV; my (%new, %seen, %paths); $| = 1;
+  open(my $l, "-|", "git", "rev-list", $sha, "--not", "--remotes") or exit 1;
+  while (<$l>) { chomp; $new{$_} = 1 } close($l) or exit 1;
+  while (my $line = <STDIN>) {
+    chomp $line; my ($c, $p) = $line =~ /^([0-9a-f]{40,64})\t(.+)\z/ or next;
+    next if !$new{$c} || $seen{$line}++ || $p =~ /[\x00-\x1f\x7f]/;
+    if ($p ne "message") {
+      if (!$paths{$c}) {
+        local $/ = "\0"; $paths{$c} = {};
+        open(my $d, "-|", "git", "diff-tree", "-r", "-c", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", $c) or next;
+        while (<$d>) { chomp; $paths{$c}{$_} = 1 } close $d;
+      }
+      next unless $paths{$c}{$p};
+    }
+    printf "  %s  %s\n", substr($c, 0, 12), $p; last if --$max <= 0;
+  }'
+# answer TEXT: what the session gets to see, beside the command's own output. Ends the hook. Without the lock, the job folder
+# is that of another push, which still runs.
+answer() {
+  [ "$locked" = 0 ] || sb_wipe "$job"
+  jq -nc --arg t "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $t}}'
+  exit 0
+}
+# where_is: the commit of the branch in the fork, into at (empty: there is no such branch). Returns 1 when GitHub doesn't say.
+# Compared letter by letter, which a ref kept as a file on a Mac's disk isn't.
+where_is() { pgit 20 ls-remote "$url" "refs/heads/$branch" > "$job/at" 2>/dev/null || return 1; at=$(awk -F '\t' -v r="refs/heads/$branch" '$2 == r {print $1}' "$job/at"); }
+# TAKE_PL FOLDER NAME MAX: the file handed over, to the standard output, and deletes it. Opened once, without following a link
+# and without waiting for a pipe; only a regular file in a folder of the owner's that is no link.
+# shellcheck disable=SC2016
+TAKE_PL='
+  use strict; use Fcntl; my ($d, $n, $max) = @ARGV; my $p = "./$n";
+  # The folder is opened once too, and everything happens in that one, whatever its path leads to by then.
+  sysopen(my $dh, $d, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK) or exit 1; my @s = stat $dh; exit 1 unless @s && $s[4] == $< && chdir $dh;
+  my $f; my $ok = sysopen($f, $p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) && -f $f && (-s _) <= $max; unlink $p; exit 1 unless $ok;
+  my ($b, $all) = ("", 0); while (my $k = sysread($f, $b, 1048576)) { $all += $k; exit 1 if $all > $max; print $b or exit 1 } close STDOUT or exit 1;'
+# take: started by the plugin's hook, not by you, with the call's data on the standard input. One push, from taking the file
+# to the answer.
+cmd_take() {
+  local in v cmd said id="" want line re repo slug="" branch sha r def old at url rc has=0 places why dir="" tmpdir="" owner="" job push_end STEP_ENV="PATH LC_ALL" refused locked=0
+  local CHECK_TIME=300 PUSH_TIME=60 TAKE_TIME=540 bad="not pushed: what was handed over can't be used" again="Push the same commit again before you change anything."
+  # What the hook says when one of its own steps failed, before the check: that is no word about the commits.
+  local seen="This clone doesn't know it yet: git fetch fork"
+  local stuck="not known yet: a step of the hook didn't finish. This call pushed nothing. $again"
+  wk=${PR_WORKFLOW_PUSH:-}; [ -n "$wk" ] || exit 0
+  job="$wk/job" ID_REPOS=()
+  in=$(cat); cmd=$(jq -r '.tool_input.command | strings' 2>/dev/null <<< "$in"); said=$(jq -r '.tool_response | objects | .stdout | strings' 2>/dev/null <<< "$in")
+  # One exact form, with a name that needs no quotes in a shell. No other way to write it is worked out.
+  re="^ *pr-identity +push +($BRANCH_RE) *\$"; want=""; [[ ! $cmd =~ $re ]] || want=${BASH_REMATCH[1]}
+  case $'\n'"$said" in *$'\n'"$ID_LINE"*) id=${said##*"$ID_LINE"}; id=${id%%$'\n'*}; [ -n "$id" ] || id=none ;; esac
+  [ -n "$want$id" ] || exit 0
+  [ -n "$want" ] || answer "not pushed: the push command has to stand alone in its call. Run it again by itself."
+  [ -n "$id" ] || answer "not pushed: the command's output isn't there yet. Push again, alone in its call and not in the background."
+  [[ $id =~ ^[0-9a-f]{16}$ ]] || answer "$bad"
+  # shellcheck disable=SC1091
+  [ ! -r "$wk/note" ] || . "$wk/note"
+  export LC_ALL=C
+  { [ -n "$check" ] && [ -n "$dir" ] && [ -n "$tmpdir" ] && [ -n "$owner" ] && [ ${#ID_REPOS[@]} -gt 0 ] && [ -d "$wk" ]; } \
+    || answer "not pushed: what this session's pushes go by is missing. Ask the orchestrator, or without one the owner."
+  push_end=$((SECONDS + TAKE_TIME)) repo="$job/repo"
+  # Below, the check starts only when it and the push still fit, so there is no use in waiting longer.
+  lock $((TAKE_TIME - CHECK_TIME - PUSH_TIME)) || answer "not known yet: an earlier push of this session is still ending. $again"
+  locked=1; sb_wipe "$job"; mkdir "$job" "$job/tmp" "$job/home" "$repo" || answer "not pushed: the hook can't write its files"
+  step 60 perl -e "$TAKE_PL" "$tmpdir" "pr-push.$id" $PUSH_MAX > "$job/copy" 2>/dev/null || answer "$bad"
+  line=$(head -c 1000 "$job/copy" 2>/dev/null | head -n 1 | tr -d '\0')
+  re='^pr-workflow-push ([A-Za-z0-9._-]+/[A-Za-z0-9._-]+) ([^[:space:][:cntrl:]]+) ([0-9a-f]{40})$'
+  [[ $line =~ $re ]] || answer "$bad"
+  r=${BASH_REMATCH[1]} branch=${BASH_REMATCH[2]} sha=${BASH_REMATCH[3]}
+  [ "$branch" = "$want" ] || answer "$bad"
+  for v in "${ID_REPOS[@]}"; do [ "$(lower "$v")" != "$(lower "$r")" ] || slug=$v; done
+  [ -n "$slug" ] || answer "not pushed: that repo isn't one of the author or intake repos"
+  url="https://github.com/$owner/${slug#*/}"
+  { pgit 20 check-ref-format "refs/heads/$branch" && pgit 20 check-ref-format --branch "$branch"; } >/dev/null 2>&1; rc=$?
+  case $rc in 0) ;; 124|125|127) answer "$stuck" ;; *) answer "not pushed: that is no valid branch name" ;; esac
+  if [ "$(wc -c < "$job/copy")" -gt $((${#line} + 1)) ]; then has=1; step 60 tail -c "+$((${#line} + 2))" < "$job/copy" > "$job/bundle" 2>/dev/null || answer "$bad"; fi
+  rm -f "$job/copy"
+
+  # Its refs are in one table, not in files: on a Mac's disk two names that differ only in case would be one file.
+  # The fork first: until it is read, nobody can tell whether an earlier push arrived.
+  { pgit 20 init -q --bare --ref-format=reftable --template= . && pgit 120 fetch -q --no-tags "$url" "+refs/heads/*:refs/remotes/fork/*" && where_is; } >/dev/null 2>&1 \
+    || answer "not known yet: the fork can't be read. This call pushed nothing, but an earlier one may have. $again"
+  old=${at:-$ZEROS}
+  [ "$old" != "$sha" ] || answer "pushed: $branch in $owner/${slug#*/} is at $sha already. $seen"
+  why="not pushed: the repo can't be fetched from GitHub. Push the same commit again."
+  pgit 30 ls-remote --symref "https://github.com/$slug" HEAD > "$job/head" 2>/dev/null || answer "$why"
+  def=$(sed -n 's/^ref: refs\/heads\/\(.*\)	HEAD$/\1/p' "$job/head" | head -n 1)
+  { [ -n "$def" ] && pgit 120 fetch -q --no-tags "https://github.com/$slug" "+refs/heads/$def:refs/remotes/origin/$def"; } >/dev/null 2>&1 || answer "$why"
+  if [ $has = 1 ]; then
+    # Exactly one ref, at the commit that was named.
+    pgit 20 bundle list-heads "$job/bundle" > "$job/heads" 2>/dev/null && [ "$(cat "$job/heads")" = "$sha refs/heads/$branch" ] \
+      && pgit 120 -c fetch.fsckObjects=true fetch -q --no-tags "$job/bundle" "+refs/heads/$branch:refs/heads/$branch" >/dev/null 2>&1 \
+      || answer "not pushed: the commits handed over can't be used: damaged, with a malformed object, not what the command names, or made on commits that GitHub doesn't have"
+  else
+    pgit 20 update-ref "refs/heads/$branch" "$sha" >/dev/null 2>&1 || answer "not pushed: GitHub doesn't have the commit, and it wasn't handed over"
+  fi
+  [ "$(pgit 20 rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null)" = "$sha" ] || answer "not pushed: the commit isn't what the command names"
+  if [ "$old" != $ZEROS ]; then
+    pgit 60 merge-base --is-ancestor "$old" "$sha" >/dev/null 2>&1; rc=$?
+    [ $rc -lt 2 ] || answer "$stuck"
+    [ $rc = 0 ] || answer "not pushed: the branch in the fork is at $old, which this commit doesn't follow. Nothing is forced: fetch it and build on it"
+  fi
+
+  # From its start on a check counts as a refusal, and only exit 0 takes that back.
+  refused=$(cat "$wk/refused" 2>/dev/null); case "$refused" in [0-9]|[0-9][0-9]) ;; *) answer "not pushed: and not checked: the count of refusals is missing. Ask the orchestrator, or without one the owner." ;; esac
+  [ "$refused" -lt $PUSH_REFUSALS ] || answer "not pushed: and not checked, because the check has refused $PUSH_REFUSALS pushes of this session. Ask the orchestrator, or without one the owner, to look at the commits."
+  [ $((push_end - SECONDS)) -ge $((CHECK_TIME + PUSH_TIME)) ] || answer "not pushed: too little time was left for the check, which didn't start. Push the same commit again."
+  refused=$((refused + 1)); put "$wk/refused" "$refused" 2>/dev/null || answer "not pushed: and not checked: the count of refusals can't be written. Ask the orchestrator, or without one the owner."
+  printf 'refs/heads/%s %s refs/heads/%s %s\n' "$branch" "$sha" "$branch" "$old" > "$job/line"
+  (
+    if [ -n "$had_lc" ]; then LC_ALL=$was_lc; else unset LC_ALL; fi
+    export TMPDIR="$job/tmp" GIT_DIR="$repo"
+    STEP_ENV="HOME PATH XDG_CONFIG_HOME TMPDIR GIT_DIR LANG LANGUAGE ${!LC_@}"
+    cd "$repo" && step "$CHECK_TIME" "$check" "$url" "$url" < "$job/line" > "$job/out" 2>/dev/null
+  )
+  rc=$?
+  if [ $rc != 0 ]; then
+    places=$(head -c 1048576 "$job/out" 2>/dev/null | pgit_perl "$sha")
+    why="not pushed: the check refused it"; [ $rc != 124 ] || why="not pushed: the check took too long, which counts as a refusal"
+    why="$why. Refusals in this session: $refused of $PUSH_REFUSALS."
+    [ -z "$places" ] || why="$why It found something in"$'\n'"$places"
+    answer "$why"$'\n'"There may be more places than are named here."
+  fi
+  put "$wk/refused" $((refused - 1)) 2>/dev/null
+
+  # git asks the script for the token when it needs it, so it is the current one.
+  pgit "$PUSH_TIME" -c "credential.helper=!$(sq "$wk/credential")" push --porcelain --no-verify "$url" "$sha:refs/heads/$branch" > "$job/pushed" 2>&1; rc=$?
+  if [ $rc = 0 ] || { where_is && [ "$at" = "$sha" ]; }; then answer "pushed: $branch in $owner/${slug#*/} is at $sha. $seen"; fi
+  # Only a clear no is one: after a lost connection or at the limit, GitHub may still finish it.
+  line=$(grep -a '^!	.*rejected\]' "$job/pushed" | head -n 1); line=${line##*	}
+  [ -n "$line" ] || line=$(grep -aoE 'The requested URL returned error: 40[0134]|Authentication failed' "$job/pushed" | head -n 1)
+  if [ $rc != 124 ] && [ -n "$line" ]; then answer "not pushed: $(safe "$line")"; fi
+  answer "not known yet: the push had begun, and nobody can tell whether it arrived. $again"
+}
+pgit_perl() { ( cd "$repo" || exit; export GIT_DIR="$repo" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$job/home"; STEP_ENV="PATH LC_ALL GIT_DIR GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL HOME"; step 60 perl -e "$PLACES_PL" "$1" 10 2>/dev/null ); }
+# end_push: the session is over. The watcher of a step that is still going ends it; then the session's part is deleted. When
+# that takes too long, a later start deletes it.
+end_push() {
+  [ -n "$wk" ] || return 0
+  : > "$wk/ended"
+  lock 10 && sb_wipe "$wk"
+  exec 9>&-
+}
+# push_setup: with push_check in the sandbox file, what the launcher handed over has to fit it. Sets check and wk.
+push_setup() {
+  [ -n "$ID_author_sandbox" ] || return 0
+  sb_load "$ID_author_sandbox" || die "the sandbox file $ID_author_sandbox: $SB_ERROR"
+  [ -n "$SB_PUSH_CHECK${PR_WORKFLOW_PUSH_CHECK:-}" ] || return 0
+  if [ -n "$SB_PUSH_CHECK" ]; then sb_push_check "$SB_PUSH_CHECK" || die "$SB_ERROR"; check=$SB_CHECK; fi
+  [ "$check" = "${PR_WORKFLOW_PUSH_CHECK:-}" ] || die "push_check in the sandbox file isn't what the launcher looked at (it changed since, or pr-session didn't start this); start the author again with pr-session"
+  sb_push_tools || die "$SB_ERROR"
+  wk=${PR_WORKFLOW_PUSH:-}
+  case "$wk" in /*) ;; *) die "the folder for this session's pushes is missing; start the author again with pr-session" ;; esac
+  { [ -d "$wk" ] && [ ! -L "$wk" ] && [ -O "$wk" ] && [ ! -e "$wk/pid" ]; } \
+    || die "the folder for this session's pushes, $wk, is gone or was used already: a printed command works once, and for a day. Start the author again with pr-session"
+  case "${PR_WORKFLOW_TMPDIR:-}" in /*) ;; *) die "the author's temporary folder is missing; start the author again with pr-session" ;; esac
+}
+# push_note: what the push hook goes by, in the session's part, as it is now. It is read by bash, so every value is quoted.
+push_note() {
+  local v
+  # noclobber: of two starts at once, one gets the part.
+  ( set -C; echo $$ > "$wk/pid" ) 2>/dev/null || die "the folder for this session's pushes was used already; start the author again with pr-session"
+  # What git asks for the token when the hook pushes. It reads the file each time, so the token is the current one.
+  # shellcheck disable=SC2016
+  { printf '#!/bin/sh\n[ "$1" = get ] || exit 0\nq=$(cat)\n'
+    printf '%s\n' 'for l in protocol=https host=github.com; do printf "%s\n" "$q" | grep -qxF "$l" || { echo quit=1; exit 0; }; done'
+    printf 't=$(sed -n "s/^    oauth_token: //p" %s) && [ -n "$t" ] || exit 0\n' "$(sq "$dir/push/hosts.yml")"
+    printf '%s\n' 'echo username=x-access-token; echo "password=$t"'; } > "$wk/credential" && chmod 700 "$wk/credential" && echo 0 > "$wk/refused" || die "can't write to $wk"
+  {
+    for v in HOME PATH XDG_CONFIG_HOME LANG LANGUAGE "${!LC_@}" http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE; do
+      [ "$v" != LC_ALL ] && [ -n "${!v+x}" ] && printf 'export %s=%q\n' "$v" "${!v}"
+    done
+    printf 'had_lc=%q was_lc=%q\n' "$had_lc" "$was_lc"
+    printf 'check=%q dir=%q tmpdir=%q owner=%q\n' "$check" "$dir" "$PR_WORKFLOW_TMPDIR" "$ID_fork_owner"
+    printf 'ID_REPOS=('; printf '%q ' "${ID_REPOS[@]}"; printf ')\n'
+    printf 'CHECK_TIME=%s PUSH_TIME=%s TAKE_TIME=%s\n' "$(int_or "${PR_IDENTITY_CHECK:-}" 300)" "$(int_or "${PR_IDENTITY_PUSH:-}" 60)" "$(int_or "${PR_IDENTITY_TAKE:-}" 540)"
+  } > "$wk/note" || die "can't write to $wk"
+}
 
 # helper PID: runs next to the command until it ends. Renews each token when a third of its life is left; the replaced
 # one is revoked a little later, for calls that still use it. Time is read from the clock, so sleep counts.
@@ -292,6 +539,8 @@ helper() {
     old_tokens=(${keep[@]+"${keep[@]}"})
     sleep "$poll"
   done
+  # Before the tokens: what is still going is ended first.
+  end_push
   # The files stay as they are, with tokens that no longer work; a later run deletes the folder.
   for i in "0 $author_token" "0 $push_token" ${old_tokens[@]+"${old_tokens[@]}"}; do
     for w in 1 2 3; do revoke "${i#* }" && break; sleep 2; done
@@ -396,6 +645,7 @@ cmd_run() {
   command -v "$1" >/dev/null || die "no command $1"
   settings
   [ -z "$ID_SANDBOX_ERROR" ] || die "$ID_SANDBOX_ERROR"
+  push_setup
   netrc_names_github && die "the .netrc file (in your home folder, or the one NETRC names) has a login for github.com, which git would use instead of the identity; remove it first"
   git_bypass && die "git would go past the identity ($err); change that first"
   # git reads settings from the environment from 2.31 on; an older one would ignore the identity's without a word.
@@ -420,6 +670,7 @@ cmd_run() {
   mkdir "$dir/gh" "$dir/push" && echo $$ > "$dir/pid" || die "can't write to $dir"
   # version: without it gh rewrites hosts.yml by itself.
   for v in gh push; do printf 'version: "1"\ngit_protocol: https\nprompt: disabled\n' > "$dir/$v/config.yml" || die "can't write to $dir"; done
+  [ -z "$check" ] || push_note
   now=$(date +%s)
   session_token author && store author || die "can't sign in as $ID_author_login: ${err:-its token can\'t be written}"
   author_token=$token a_ends=$ends a_next=$((ends - (ends - now) / 3)) token=""
@@ -428,6 +679,8 @@ cmd_run() {
   # git's credential helper. quit=1 stops git: it asks no other helper and no person.
   { printf '#!/bin/sh\n# git credential helper of pr-identity: the fork owner'"'"'s repositories on github.com only.\n'
     printf 'dir=%s owner=%s\n' "$(sq "$dir")" "$(sq "$(lower "$ID_fork_owner")")"
+    # With push_check a push goes through pr-identity push, so git is refused everything.
+    [ -z "$check" ] || printf '[ "$1" != get ] || echo quit=1\nexit 0\n'
     cat <<'EOS'
 [ "$1" = get ] || exit 0
 p="" h="" path=""
@@ -450,6 +703,7 @@ EOS
   author_token="" push_token=""
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
   export GH_CONFIG_DIR="$dir/gh" PR_IDENTITY_DIR="$dir"
+  unset PR_WORKFLOW_PUSH_CHECK; [ -n "$check" ] || unset PR_WORKFLOW_PUSH
   # With the sandbox the session gets no way to your SSH keys or your password manager in its environment either.
   if [ -n "$ID_author_sandbox" ]; then unset SSH_AUTH_SOCK OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_TOKEN; for v in "${!OP_SESSION_@}"; do unset "$v"; done; fi
   # No askpass program and no prompt: both can answer with your own login. An empty GIT_ASKPASS switches off
@@ -501,6 +755,33 @@ cmd_whoami() {
   echo "account: $me"; echo "owner: $ID_owner_login"
   [ -z "$ID_author_sandbox" ] || echo "sandbox: tried $SB_TRIED places, none could be reached"
   [ -z "$ID_author_sandbox" ] || [ -z "${PR_WORKFLOW_TMPDIR:-}" ] || echo "temporary folder: $PR_WORKFLOW_TMPDIR"
+  # By how the session was started: a key added since doesn't change how it pushes.
+  [ -z "$ID_author_sandbox" ] || [ -z "${PR_WORKFLOW_PUSH:-}" ] || echo "push: pr-identity push BRANCH"
+}
+# push BRANCH: in the session. Hands the branch over as one plain file in its temporary folder. The rest is the hook's (take).
+cmd_push() {
+  local branch=${1:-} repo r found="" sha def id f
+  [ $# = 1 ] && [ -n "$branch" ] || die "usage: pr-identity push BRANCH"
+  need git jq
+  [ -n "${PR_WORKFLOW_PUSH:-}" ] || die "this session has no check for its pushes: use git push"
+  settings
+  repo=$(git remote get-url origin 2>/dev/null) || die "run it in the author's checkout: there is no remote origin here"
+  repo=${repo#https://github.com/}; repo=${repo%.git}
+  for r in "${ID_REPOS[@]}"; do [ "$(lower "$r")" != "$(lower "$repo")" ] || found=$r; done
+  [ -n "$found" ] || die "origin isn't one of the author or intake repos on https://github.com"
+  [[ $branch =~ ^$BRANCH_RE$ ]] || die "the hook takes only branch names of ASCII letters, digits and ._/@+=,%#-: rename the branch"
+  [ "$(git for-each-ref --format='%(refname)' "refs/heads/$branch")" = "refs/heads/$branch" ] && sha=$(git rev-parse -q --verify "refs/heads/$branch^{commit}") || die "no branch $branch here"
+  def=$(git symbolic-ref -q refs/remotes/origin/HEAD) || die "this clone doesn't know the repo's default branch (git remote set-head origin -a)"
+  id=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n'); [ ${#id} = 16 ] || die "can't make an ID"
+  f="${TMPDIR:?}/pr-push.$id"
+  trap 'rm -f "$f"' EXIT; trap 'exit 1' INT TERM HUP QUIT
+  printf 'pr-workflow-push %s %s %s\n' "$found" "$branch" "$sha" > "$f" || die "can't write to $TMPDIR"
+  # Without a commit of its own there is nothing to bundle, and git makes no empty one.
+  if [ -n "$(git rev-list -n 1 "$sha" --not "$def")" ]; then git bundle create -q - "refs/heads/$branch" --not "$def" >> "$f" || die "git can't bundle the commits of $branch"; fi
+  [ "$(wc -c < "$f")" -le $PUSH_MAX ] || die "the commits are more than 100 MB, which can't be handed over"
+  trap - EXIT INT TERM HUP QUIT
+  echo "$ID_LINE$id"
+  echo "Nothing is confirmed yet: the answer comes from the plugin's hook and starts with pushed, not pushed or not known yet. If none follows, push again, with this command alone in its call and not in the background."
 }
 cmd_fork() {
   [ "${1:-}" = -- ] && [ "${2:-}" = gh ] || die "usage: pr-identity fork -- gh …"
@@ -580,8 +861,8 @@ cmd_checkout() {
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
 case "$cmd" in
-  check|run|whoami|fork|checkout) "cmd_$cmd" "$@" ;;
+  check|run|whoami|fork|push|take|checkout) "cmd_$cmd" "$@" ;;
   -h|--help) usage ;;
   '') usage >&2; exit 1 ;;
-  *) die "unknown command $cmd (check, run, whoami, checkout or fork)" ;;
+  *) die "unknown command $cmd (check, run, whoami, checkout, push or fork)" ;;
 esac

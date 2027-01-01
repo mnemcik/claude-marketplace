@@ -689,10 +689,19 @@ own_tmp() {
   { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -z "$(find "$1" -prune \( -perm -020 -o -perm -002 \) -print 2>&1)" ]; } \
     || die "the author's temporary folder $1 is a link, no folder, somebody else's, or writable by others; remove it, then try again"
 }
+# push_sweep FOLDER: deletes the parts for pushes that a crash left: older than a day, and not of a session that runs.
+push_sweep() {
+  local d p
+  for d in "$1"/*.??????; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -n "$(find "$d" -prune -mtime +0 -print 2>/dev/null)" ] || continue
+    p=$(cat "$d/pid" 2>/dev/null); case "$p" in ''|*[!0-9]*) ;; *) ! kill -0 "$p" 2>/dev/null || continue ;; esac
+    sb_wipe "$d"
+  done
+}
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
+  local f w p l i own check_ways home rests hops tops checked tools ways links texts seen=: met=:
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -712,6 +721,16 @@ sandbox_check() {
   for p in "${SB_CODE[@]}"; do sb_plain "$p" || no "the path of a plugin holds a character that a rule would read as a pattern: $p"; done
   rests=() hops=(${SB_HOPS[@]+"${SB_HOPS[@]}"})
   for p in "${SB_PLACES[@]}" "$SB_FILE" "$ID_author_sandbox" "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$user_settings" "$HOME/.claude.json" "$here/.." "$SB_SCRIPT" "${SB_CODE[@]}"; do real "$p"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); done
+  # The folder for pushes (#155). No author may read or change it, with push_check or without. It isn't searched for links
+  # like the others: what lies in there comes from pushes and checks.
+  push_root=$(sb_push_root); real "$push_root"; push_root=$SB_REAL; rests+=("$push_root"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
+  sb_plain "$push_root" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $push_root"
+  sb_add "$push_root" || no "$SB_STOP"
+  SB_CHECK=""
+  if [ -n "$SB_PUSH_CHECK" ]; then
+    sb_push_check "$SB_PUSH_CHECK" && sb_push_tools || no "the sandbox file $ID_author_sandbox: $SB_ERROR"
+    real "$SB_PUSH_CHECK"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); check_ways=("$SB_REAL" ${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
+  fi
   # The author's own temporary folder is made in there later (#156).
   real "${PR_SESSION_TMP:-/tmp}"; tmp_root=$SB_REAL
   for p in "${rests[@]}"; do ! sb_in "$tmp_root" "$p" || no "$tmp_root, where its temporary folder goes, lies in $p, which commands must not change"; done
@@ -721,6 +740,7 @@ sandbox_check() {
   SB_KEEP=(); for p in "$profiles_dir" "$state_dir" "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow"; do
     real "$p"; sb_plain "$SB_REAL" || no "the path of a folder of this plugin holds a character that a rule would read as a pattern: $SB_REAL"; SB_KEEP+=("$SB_REAL")
   done
+  SB_KEEP+=("$push_root")
   # The folders of PATH: what runs outside the sandbox (the container script, hooks, this machine's own shell) looks up
   # its tools there. A tool there can be a link to one
   # elsewhere, so `ways` are the folders that these links lead to or pass, and those with a link on the way to PATH's own.
@@ -769,6 +789,18 @@ sandbox_check() {
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
   [ -z "$checkout" ] || checkout=${folders[0]} # the session is told the name that it is granted
+  # Claude Code also lets commands write where nobody said so: its own folders, and the repository that a linked worktree
+  # belongs to. Authors' temporary folders are writable too. The owner picks where push_check lies, so it could be in there.
+  # The list can miss a place, such as a CLAUDE_CODE_TMPDIR that only a settings file names. So the settings also deny
+  # writing the check itself (sb_settings), by its real path only: not a link to it, nor the folders above it.
+  if [ -n "$SB_CHECK" ]; then
+    own=("$tmp_root" "${CLAUDE_CODE_TMPDIR:-/tmp}/claude" "${CLAUDE_CODE_TMPDIR:-/tmp}/claude-$(id -u)" "$HOME/.npm/_logs" "$HOME/.claude/debug" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug")
+    for f in "$dir" ${folders[@]+"${folders[@]}"}; do
+      w=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$f" rev-parse --git-common-dir 2>/dev/null) || continue
+      case "$w" in /*) own+=("$w") ;; *) own+=("$f/$w") ;; esac
+    done
+    for w in "${own[@]}"; do real "$w"; for p in "${check_ways[@]}"; do ! sb_in "$p" "$SB_REAL" || no "push_check meets $w, where commands in the sandbox can write"; done; done
+  fi
   # The workspace's text for its sessions is read out here, where a link in its place would show the session any file.
   preamble=""; p="$dir/.claude/pr-workflow/preamble.md"
   if [ -e "$p" ] || [ -L "$p" ]; then sb_read "$p" || no "$p must be a regular file with no link on its way, because the session gets to read it"; preamble=$SB_TEXT; fi
@@ -948,7 +980,14 @@ if [ "$sandbox" = 1 ]; then
   PR_WORKFLOW_TMPDIR="$tmp_root/pr-${run_dir##*/}" t=$PR_WORKFLOW_TMPDIR
   if [ "$mode" = start ] || { [ ! -e "$t" ] && [ ! -L "$t" ]; }; then mkdir -m 700 "$t" || die "can't make the author's temporary folder $t"; fi
   own_tmp "$t"
-  settings=$(sb_settings "$settings" "$t" "$run_dir/env.sh") && [ -n "$settings" ] || die "can't build the sandbox's settings"
+  # This session's part of the folder for pushes, new for each start and each resume (#155). `pr-identity run` fills it.
+  PR_WORKFLOW_PUSH_CHECK=$SB_CHECK PR_WORKFLOW_PUSH=""
+  mkdir -p "$push_root" || die "can't make the folder for pushes $push_root"
+  { [ -d "$push_root" ] && [ ! -L "$push_root" ] && [ -O "$push_root" ] && chmod 700 "$push_root"; } || die "can't use $push_root: it is a link, or not a folder of yours"
+  id_safe_dir "$push_root" || die "can't use the folder for pushes: $ID_ERROR"
+  push_sweep "$push_root"
+  if [ -n "$SB_CHECK" ]; then PR_WORKFLOW_PUSH=$(mktemp -d "$push_root/$window.XXXXXX") || die "can't make a folder in $push_root"; fi
+  settings=$(sb_settings "$settings" "$t" "$run_dir/env.sh" "$PR_WORKFLOW_PUSH") && [ -n "$settings" ] || die "can't build the sandbox's settings"
   CLAUDE_ENV_FILE="$run_dir/env.sh"
   {
     # The system can clear the folder in a long session. What somebody else put in its place isn't used: TMPDIR then
@@ -968,7 +1007,7 @@ if [ "$role" = author ]; then
   # The session must read the settings this script read and checked. A new window has the tmux server's environment, not
   # this one's (only PATH is the caller's), so what decides which settings are read is written down, set or unset.
   unsets="" sets=""
-  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE $([ "$sandbox" = 0 ] || echo PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE); do
+  for k in HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME PR_WORKFLOW_PROFILE $([ "$sandbox" = 0 ] || echo PR_WORKFLOW_SANDBOX_PLACES PR_WORKFLOW_TMPDIR CLAUDE_ENV_FILE PR_WORKFLOW_PUSH_CHECK PR_WORKFLOW_PUSH); do
     case $k in PR_WORKFLOW_PROFILE) v=$profile ;; *) v=$(env_of "$k") ;; esac
     if [ -n "$v" ]; then
       v=$(printf '%q' "$v"); sets="$sets$k=$v "; envl="${envl}export $k=$v"$'\n'
@@ -1078,7 +1117,7 @@ while :; do
       rs_look "${PR_SESSION_CLAUDE:-claude}" || die "window $window is gone, and nobody can tell whether its session runs: $RS_ERROR"
       rs_runs "$sid" && die "window $window is gone, but its session runs (process $RS_PID)"
     elif [ "$asked" = 1 ]; then rm -f "$run_dir/opened"; fi # else it may be there: tmux didn't answer
-    msg "window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then the same with run -- true; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))"; exit 6
+    msg "window $window closed right after start ($([ "$identity" = 0 ] || printf 'did its sign-in as the author App fail? in a new tmux window, run %spr-identity check, then %s; ' "${profile:+PR_WORKFLOW_PROFILE=$profile }" "$([ -z "${PR_WORKFLOW_PUSH:-}" ] || [ "$sandbox" = 0 ] && echo 'the same with run -- true' || echo 'the command that this start with --print gives')")is the start folder no longer the one that was checked, a link for example? is the agent pr-workflow:pr-$role installed? check \`claude plugin list\`$([ "$mode" = start ] || printf '; or is its conversation gone? Claude Code removes old ones'))"; exit 6
   fi
   pane=$(tmux capture-pane -p -t "$wid" 2>/dev/null)
   if printf '%s\n' "$pane" | grep -Eq 'Adding a new directory|Is this a directory you created or one you trust'; then

@@ -192,11 +192,11 @@ sb_places() {
   done
 }
 
-# sb_load FILE: the sandbox file, checked like a profile, into SB_HOSTS, SB_WRITE, SB_PROTECT and SB_PORTS. Returns 1
+# sb_load FILE: the sandbox file, checked like a profile, into SB_HOSTS, SB_WRITE, SB_PROTECT, SB_PORTS and SB_PUSH_CHECK. Returns 1
 # with the reason in SB_ERROR. SB_FILE is its path without links above it, which is the one that was checked.
 sb_load() {
   local f=$1 out k v
-  SB_ERROR="" SB_HOSTS=() SB_WRITE=() SB_PROTECT=() SB_PORTS=false
+  SB_ERROR="" SB_HOSTS=() SB_WRITE=() SB_PROTECT=() SB_PORTS=false SB_PUSH_CHECK=""
   sb_plain "$f" || { SB_ERROR="its path holds a character that a permission rule would read as a pattern"; return 1; }
   ! sb_dots "$f" || { SB_ERROR="the setting author_sandbox holds \`..\`"; return 1; }
   id_safe_dir "$(dirname "$f")" || { SB_ERROR=$ID_ERROR; return 1; }
@@ -210,13 +210,14 @@ sb_load() {
     def path($k): list($k) | if type == "string" and startswith("error\t") then . elif type != "string" then "error\t\($k) holds something that is no text"
       elif test("[[:cntrl:]\u2028\u2029]") or (test("^(/|~/)") | not) then "error\t\($k): \(@json) isn'"'"'t a path that starts with / or ~/" else "\($k)\t\(.)" end;
     if length != 1 or (.[0] | type) != "object" then "error\tnot one JSON object" else .[0]
-      | (keys[] | select(. as $k | ["hosts","write","local_ports","protect"] | index($k) | not) | "error\tunknown key \(@json)"),
+      | (keys[] | select(. as $k | ["hosts","write","local_ports","protect","push_check"] | index($k) | not) | "error\tunknown key \(@json)"),
         (list("hosts") | if type == "string" and startswith("error\t") then . elif type == "string" and (test("[[:cntrl:]]") | not) and test("^(\\*\\.)?[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:[0-9]+)?$") then "hosts\t\(.)" else "error\thosts: \(@json) isn'"'"'t a host name" end),
         path("write"), path("protect"),
+        (select(has("push_check")) | if (.push_check | type) != "string" then "error\tpush_check must be a text" else {push_check: [.push_check]} | path("push_check") end),
         (select(has("local_ports")) | .local_ports | if type == "boolean" then "ports\t\(.)" else "error\tlocal_ports must be true or false" end)
     end' "$f" 2>/dev/null) || { SB_ERROR="can't be read as JSON"; return 1; }
   while IFS=$'\t' read -r k v; do
-    case "$k" in write|protect)
+    case "$k" in write|protect|push_check)
       # The tilde is text here.
       # shellcheck disable=SC2088
       case "$v" in '~/'*) v="$HOME/${v#\~/}" ;; esac
@@ -226,10 +227,45 @@ sb_load() {
     esac
     case "$k" in
       '') ;;
-      hosts) SB_HOSTS+=("$v") ;; write) SB_WRITE+=("$v") ;; protect) SB_PROTECT+=("$v") ;; ports) SB_PORTS=$v ;;
+      hosts) SB_HOSTS+=("$v") ;; write) SB_WRITE+=("$v") ;; protect) SB_PROTECT+=("$v") ;; ports) SB_PORTS=$v ;; push_check) SB_PUSH_CHECK=$v ;;
       *) SB_ERROR=$v; return 1 ;;
     esac
   done <<< "$out"
+}
+
+# sb_push_check PATH: the check that pushes go through (push_check), which runs outside the sandbox: its real path, into
+# SB_CHECK. Only the owner or root may be able to change it. Returns 1 with the reason in SB_ERROR.
+sb_push_check() {
+  local u
+  sb_real "$1" || { SB_ERROR="push_check: $SB_STOP"; return 1; }
+  SB_CHECK=$SB_REAL u=$(id -u)
+  sb_plain "$SB_CHECK" || { SB_ERROR="push_check leads to a path with a character that a rule would read as a pattern"; return 1; }
+  { [ -f "$SB_CHECK" ] && [ -x "$SB_CHECK" ]; } || { SB_ERROR="push_check: $1 isn't a file that can be run"; return 1; }
+  # A find that fails or complains counts as a hit.
+  [ -z "$(find "$SB_CHECK" -prune \( ! -user "$u" ! -user 0 -o -perm -020 -o -perm -002 \) -print 2>&1)" ] || { SB_ERROR="push_check: $1 isn't yours or root's, or others can write to it"; return 1; }
+  id_safe_dir "${SB_CHECK%/*}/" above || { SB_ERROR="push_check: $ID_ERROR"; return 1; }
+}
+# sb_push_tools: what handling a push needs besides: perl holds the lock and ends all processes of a step, and git checks the objects of a
+# bundle only from 2.46 on; an older one skips that without a word. Returns 1 with the reason in SB_ERROR.
+sb_push_tools() {
+  local v re='^git version ([0-9]+)\.([0-9]+)'
+  command -v perl >/dev/null 2>&1 || { SB_ERROR="push_check needs perl"; return 1; }
+  v=$(git --version 2>/dev/null)
+  [[ $v =~ $re ]] && { [ "${BASH_REMATCH[1]}" -gt 2 ] || { [ "${BASH_REMATCH[1]}" = 2 ] && [ "${BASH_REMATCH[2]}" -ge 46 ]; }; } || { SB_ERROR="push_check needs git 2.46 or newer"; return 1; }
+}
+# sb_push_root: the folder for what the push hook and the check write (#155), beside the plugin's state folder. It holds a
+# part for each session with push_check. No author can read or change it.
+sb_push_root() { printf '%s' "${XDG_STATE_HOME:-$HOME/.local/state}/pr-workflow-push"; }
+# sb_wipe PATH…: deletes them, also with folders in them that are closed. Only folders are opened up: a hard link could be
+# another file of yours. Follows no link.
+sb_wipe() {
+  local p
+  for p; do
+    [ -e "$p" ] || [ -L "$p" ] || continue
+    rm -rf "$p" 2>/dev/null && continue
+    find "$p" -type d -exec chmod u+rwx {} \; >/dev/null 2>&1
+    rm -rf "$p" 2>/dev/null
+  done
 }
 
 # sb_loosens FILE WHAT: true, with the entry in SB_ERROR, when a settings file holds something that would widen the
@@ -267,28 +303,30 @@ sb_review() {
   { [ -f "$SB_SCRIPT" ] && [ -x "$SB_SCRIPT" ]; } || { SB_ERROR="independent-review's container script isn't there: $SB_SCRIPT"; return 1; }
 }
 
-# sb_settings BASE TMPDIR ENV: the session's settings with the sandbox, from BASE, the author's temporary folder and
+# sb_settings BASE TMPDIR ENV PUSH: the session's settings with the sandbox, from BASE, the author's temporary folder and
 # the values above, on the standard output. The Edit rule is for the Write tool, which would ask at a folder that is no
-# working folder. ENV is the launcher's file for CLAUDE_ENV_FILE: only here does it win over a settings file's `env`.
+# working folder. ENV is the launcher's file for CLAUDE_ENV_FILE: only here does it win over a settings file's `env`. The same goes for
+# PUSH, the session's part of the folder for pushes, which the push hook goes by; it is empty without push_check.
 # github.com and api.github.com, and the hosts GitHub serves CI logs from: those that `gh api meta` lists
 # (.domains.actions_inbound.full_domains), by name, because a wildcard there would open everybody's storage.
 # SB_WRITE holds the real paths by now, the ones the launcher checked: on a Mac, /tmp is a link, and the sandbox looks at
 # real paths. They aren't looked up again, because a link could have changed since.
 sb_settings() {
-  jq -nc --argjson base "$1" --arg tmpdir "$2" --arg env "$3" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" \
+  jq -nc --argjson base "$1" --arg tmpdir "$2" --arg env "$3" --arg push "$4" --arg script "$SB_SCRIPT" --argjson ports "$SB_PORTS" --arg file "$SB_FILE" --arg given "$ID_author_sandbox" --arg check "$SB_PUSH_CHECK" --arg checked "${SB_CHECK:-}" \
     --argjson code "$(printf '%s\n' "${SB_CODE[@]}" "${SB_KEEP[@]}" | jq -Rn '[inputs]')" \
     --argjson places "$(printf '%s\n' "${SB_PLACES[@]}" | jq -Rn '[inputs]')" \
     --argjson hosts "$(printf '%s\n' ${SB_HOSTS[@]+"${SB_HOSTS[@]}"} | jq -Rn '[inputs | select(. != "")]')" \
     --argjson write "$(printf '%s\n' ${SB_WRITE[@]+"${SB_WRITE[@]}"} | jq -Rn '[inputs | select(. != "")]')" '
     $base
-    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given] | unique | map("Edit(/\(.))")) + (($code | unique | map("Edit(/\(.)/**)")) - $base.permissions.deny))
+    | .permissions.deny += ([$places[] | "Read(/\(.))", "Read(/\(.)/**)"] + ([$file, $given, $check, $checked] | map(select(. != "")) | unique | map("Edit(/\(.))")) + (($code | unique | map("Edit(/\(.)/**)")) - $base.permissions.deny))
     | .permissions.allow = ((.permissions.allow // []) + ["Bash(\($script) *)", "Edit(/\($tmpdir)/**)"])
-    | .env.CLAUDE_ENV_FILE = $env
+    | .env.CLAUDE_ENV_FILE = $env | .env.PR_WORKFLOW_PUSH = $push
     | .sandbox = {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, enableWeakerNetworkIsolation: true,
         excludedCommands: ["\($script) *"],
         filesystem: {denyRead: $places, allowWrite: ($write + [$tmpdir])},
         network: {allowedDomains: (["github.com", "api.github.com"] + [range(0; 20), range(30; 50), range(100; 200) | "productionresultssa\(.).blob.core.windows.net"] + $hosts),
-          strictAllowlist: true, allowLocalBinding: $ports}}'
+          strictAllowlist: true, allowLocalBinding: $ports}}
+    | if $checked == "" then . else .sandbox.filesystem.denyWrite = [$checked] end'
 }
 
 # sb_limit SECONDS COMMAND…: with a time limit where perl is there, as on macOS.

@@ -378,6 +378,66 @@ part_tmp() {
   echo CLAUDE_ENV_FILE=/x/env > "$STUB/tmux-global"; echo -CLAUDE_ENV_FILE > "$STUB/tmux-own"; s "${A[@]}" --window v; is "taken away in the tmux session: $out" "$rc" 0
 }
 
+# --- push_check: the check that the plugin's hook runs outside the sandbox for each push (#155).
+part_push() {
+  local ck="$tmp/ck/check" root="$tmp/state/pr-workflow-push" x a b p places
+  # key PATH [MORE]: the sandbox file names that check. part: this session's part of the work folder, as the command names it.
+  key() { local m=${2:-}; [ -n "$m" ] || m='{}'; jq -nc --arg c "$1" --argjson m "$m" '{push_check: $c} + $m' > "$sbf"; }
+  part() { printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_PUSH=\([^ ]*\) .*/\1/p'; }
+  fresh() { [ ! -d "$root" ] || chmod -R u+rwX "$root"; reset; rm -rf "${tmp:?}/ck"; mkdir -p "$tmp/ck"; printf '#!/bin/bash\n' > "$ck"; chmod 700 "$ck"; key "$ck"; }
+  reset; s "${A[@]}"; is "a start without a check: $out" "$rc" 2; c=$(conf); places=$(j '.sandbox.filesystem.denyRead | tojson'); is "its settings name no part" "$(j .env.PR_WORKFLOW_PUSH)" ""; is "it makes none" "$(ls "$root")" ""; is "nor is anything else denied" "$(j '.sandbox.filesystem.denyWrite')" null
+  is "the work folder is closed all the same (AC15): commands" "$(j ".sandbox.filesystem.denyRead | index(\"$root\") != null")" true
+  is "and the Read and Edit tools" "$(j "[\"Read(/$root)\", \"Read(/$root/**)\", \"Edit(/$root/**)\"] - .permissions.deny | length")" 0; is "only for the user" "$(ls -ld "$root" | cut -c1-10)" drwx------
+  has "whoami gets it as a place" "$(cat "$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_SANDBOX_PLACES=\([^ ]*\) .*/\1/p')")" "$root"
+
+  fresh; s "${A[@]}"; is "a start with a check: $out" "$rc" 2; c=$(conf); a=$(part); case "$a" in "$root/w."??????) ok ;; *) no "the part's name: $a" ;; esac
+  is "the settings name the part (AC17)" "$(j .env.PR_WORKFLOW_PUSH)" "$a"; is "it is only for the user" "$(ls -ld "$a" | cut -c1-10)" drwx------; is "it is empty" "$(ls -A "$a")" ""
+  is "the check can't be edited (AC6)" "$(j ".permissions.deny | index(\"Edit(/$ck)\") != null")" true; is "it can be read: it holds no secret" "$(j ".sandbox.filesystem.denyRead | index(\"$ck\")")" null
+  is "nor written by a command, wherever it lies" "$(j '.sandbox.filesystem.denyWrite | tojson')" "[\"$ck\"]"
+  has "the command names the check that was looked at" "$out" "PR_WORKFLOW_PUSH_CHECK=$ck "; s "${A[@]}"; b=$(part); [ -n "$b" ] && [ "$a" != "$b" ] && ok || no "two starts share the part $a"
+  rm -f "$STUB/env"; (eval "$(printf '%s\n' "$out" | tail -n 1)") >/dev/null 2>&1; is "the session gets it" "$(sed -n 's/^PR_WORKFLOW_PUSH=//p' "$STUB/env")" "$b"
+  for x in "$tmp/cfg/settings.json" "$tmp/ws/.claude/settings.json" "$tmp/ws/.claude/settings.local.json"; do [ -e "$x" ] || echo '{}' > "$x"; jq '.env.PR_WORKFLOW_PUSH = "/x/other"' "$x" > "$tmp/new" && mv "$tmp/new" "$x"; done
+  s "${A[@]}"; c=$(conf); is "another part in the settings files doesn't change it" "$(j .env.PR_WORKFLOW_PUSH)" "$(part)"
+  fresh; mkdir -p "$HOME/bin"; cp "$ck" "$HOME/bin/check"; key '~/bin/check'; s "${A[@]}"; is "a check below ~: $out" "$rc" 2; has "written out" "$out" "PR_WORKFLOW_PUSH_CHECK=$HOME/bin/check "
+  mkdir "$tmp/ck2"; ln -s "$ck" "$tmp/ck2/l"; key "$tmp/ck2/l"; s "${A[@]}"; is "a linked one: $out" "$rc" 2; c=$(conf); is "both names can't be edited" "$(j "[\"Edit(/$ck)\", \"Edit(/$tmp/ck2/l)\"] - .permissions.deny | length")" 0
+  for x in intake orchestrator; do s --role $x; hasnt "$x has no part" "$out" PR_WORKFLOW_PUSH; done
+
+  # AC6: what refuses the start.
+  no_start() { refuses "$1" "$2"; fresh; }
+  fresh; key check; no_start "a relative path" "starts with / or ~/"; echo '{"push_check":5}' > "$sbf"; no_start "a number" "push_check must be a text"; key ""; no_start "an empty one" "push_check"; key "$tmp/ck/../ck/check"; no_start "one with .." "isn't a plain path"
+  key "$tmp/ck/none"; no_start "one that isn't there" "isn't a file that can be run"; key "$tmp/ck"; no_start "a folder" "isn't a file that can be run"; chmod 600 "$ck"; [ "$(id -u)" = 0 ] && [ -x "$ck" ] && fresh || no_start "one that can't be run" "isn't a file that can be run"
+  chmod 720 "$ck"; no_start "one that the group can write" "others can write to it"; chmod 702 "$ck"; no_start "one that everybody can write" "others can write to it"; chmod 777 "$tmp/ck"; no_start "one in a folder that everybody can write" "push_check"
+  for x in "$tmp/ck" "$ck"; do key "$ck" "{\"write\":[\"$x\"]}"; no_start "it meets the write entry $x" "must not change"; done
+  mkdir -p "$tmp/hop2"; ln -s "$ck" "$tmp/hop2/l"; key "$tmp/hop2/l" "{\"write\":[\"$tmp/hop2\"]}"; no_start "a link to it in a write folder" "must not change"
+  mkdir -p "$tmp/co" "$tmp/add"; for x in "$tmp/ws" "$tmp/co" "$tmp/add"; do cp "$ck" "$x/check"; key "$x/check"; s "${A[@]}" --checkout "$tmp/co" --add-dir "$tmp/add"; is "it lies in $x: $out" "$rc" 1; has "it lies in $x" "$out" "must not change"; rm "$x/check"; fresh; done
+  key "$ck" "{\"write\":[\"$root/x\"]}"; no_start "a write entry in the work folder" "must not change"; key "$ck" "{\"write\":[\"$root\"]}"; no_start "the work folder itself" "must not change"
+
+  # Where commands can write although nobody said so: the repository of a linked worktree, Claude Code's own folders.
+  git -c init.defaultBranch=main init -q "$tmp/pm"; git -C "$tmp/pm" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/pm" worktree add -q "$tmp/pw" 2>/dev/null; cp "$ck" "$tmp/pm/.git/check"; cp "$ck" "$tmp/pm/check"
+  key "$tmp/pm/.git/check"; s "${A[@]}" --dir "$tmp/pw"; is "in the repository of the start folder's worktree: $out" "$rc" 1; has "it says so" "$out" "push_check meets $tmp/pm/.git"; s "${A[@]}" --checkout "$tmp/pw"; is "in that of the checkout" "$rc" 1
+  ln -s "$ck" "$tmp/pm/.git/l"; key "$tmp/pm/.git/l"; s "${A[@]}" --checkout "$tmp/pw"; is "a link to it in there" "$rc" 1; key "$tmp/pm/check"; s "${A[@]}" --checkout "$tmp/pw"; is "beside it, in the main checkout: $out" "$rc" 2
+  mkdir -p "$HOME/.npm/_logs"; cp "$ck" "$HOME/.npm/_logs/check"; mkdir "$tmp/t/pr-w.other1"; cp "$ck" "$tmp/t/pr-w.other1/check"; key "$tmp/t/pr-w.other1/check"; rm -f "$STUB/check"; no_start "in an author's temporary folder" "where commands in the sandbox can write"
+  mkdir -p "$HOME/.npm/_logs"; cp "$ck" "$HOME/.npm/_logs/check"; key "$HOME/.npm/_logs/check"; rm -f "$STUB/check"; no_start "in a folder that Claude Code opens" "where commands in the sandbox can write"
+
+  # AC17: what a check needs besides. Without a check none of it is asked for.
+  mkdir -p "$tmp/old" "$tmp/noperl"; printf '#!/bin/bash\n[ "$1" = --version ] && { echo "git version 2.45.4"; exit; }\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/old/git"; chmod +x "$tmp/old/git"
+  x=$PATH; PATH="$tmp/old:$x"; refuses "git 2.45" "needs git 2.46"; s "${A[@]}"; is "git 2.45 without a check: $out" "$rc" 2; PATH=$x; fresh
+  is "no perl" "$(. "$here/lib/pr-config.sh" 2>/dev/null; . "$here/lib/author-sandbox.sh"; PATH="$tmp/noperl"; sb_push_tools || echo "$SB_ERROR")" "push_check needs perl"
+
+  # AC18: whatever lies in the work folder is nobody else's trouble.
+  mkdir -p "$root/w.aaaaaa/job/shut"; ln -s "$tmp/co" "$root/w.aaaaaa/l"; ln -s "$root/w.aaaaaa/c" "$root/w.aaaaaa/c"; ln -s /usr "$root/w.aaaaaa/job/usr"; mkfifo "$root/w.aaaaaa/job/p"; chmod 000 "$root/w.aaaaaa/job/shut"
+  echo '{}' > "$sbf"; s "${A[@]}" --checkout "$tmp/co"; is "links and closed folders in there (AC18): $out" "$rc" 2; c=$(conf); is "the same protected places" "$(j '.sandbox.filesystem.denyRead | tojson')" "$places"
+  (while [ ! -e "$tmp/enough" ]; do mkdir -p "$root/w.bbbbbb/job/d"; : > "$root/w.bbbbbb/job/d/f"; rm -rf "${root:?}/w.bbbbbb/job"; done) 2>/dev/null & p=$!
+  key "$ck"; s "${A[@]}"; is "files that come and go: $out" "$rc" 2; : > "$tmp/enough"; wait $p; rm "$tmp/enough"
+
+  # AC21: what a crash left goes after a day; not what is younger, runs, or isn't a part.
+  fresh; mkdir -p "$root/w.oldone/job/shut" "$root/w.oldrun" "$root/w.newone" "$root/other"; : > "$root/w.oldone/job/shut/f"; chmod 000 "$root/w.oldone/job/shut"; echo $$ > "$root/w.oldrun/pid"; mkdir "$tmp/kept"; : > "$tmp/kept/f"; ln -s "$tmp/kept" "$root/w.linked"; ln -s "$tmp/kept" "$root/w.oldone/job/l"
+  (exit 0) & p=$!; wait $p; echo $p > "$root/w.oldone/pid"; touch -t 202001010000 "$root/w.oldone" "$root/w.oldrun" "$root/other"; s "${A[@]}"; is "a start that clears up: $out" "$rc" 2
+  is "what is left" "$(cd "$root" && for x in w.oldone w.oldrun w.newone w.linked other; do [ ! -e "$x" ] || printf '%s ' "$x"; done)" "w.oldrun w.newone w.linked other "; [ -e "$tmp/kept/f" ] && ok || no "it followed a link"
+  fresh; mkdir -p "${root%/*}"; ln -s "$tmp/kept" "$root"; s "${A[@]}"; is "the work folder is a link of the owner's: $out" "$rc" 2; c=$(conf); case "$(part)" in "$tmp/kept/w."??????) ok ;; *) no "the part isn't at its real path: $(part)" ;; esac
+  is "its real path is closed" "$(j "[(.sandbox.filesystem.denyRead | index(\"$tmp/kept\") != null), (.permissions.deny | index(\"Edit(/$tmp/kept/**)\") != null)] | tojson")" "[true,true]"; rm "$root"; fresh
+}
+
 # --- whoami, from inside. The real pr-identity; it stops at the sandbox before it asks GitHub.
 part_whoami() {
   [ "$(id -u)" != 0 ] || return 0 # root reads everything
@@ -389,6 +449,8 @@ part_whoami() {
   export GIT_EXEC_PATH="$tmp/bin" # else git would run its own keychain helper, not the stub
   held; w; has "nothing reached: it goes on to GitHub" "$out" "$past"
   mkdir "$HOME/.ssh"; ln -s /dev/null "$HOME/.netrc"; w; has "how Linux shows a denied folder and file" "$out" "$past"; rm "$HOME/.netrc"; echo k > "$HOME/.ssh/id"; w; has "a folder" "$out" "reached from here: $HOME/.ssh"; hasnt "only that" "$out" ".ssh;"; chmod 000 "$HOME/.ssh"; w; has "a folder that can't be listed" "$out" "$past"; chmod 700 "$HOME/.ssh"; rm -r "${HOME:?}/.ssh"
+  x="$tmp/state/pr-workflow-push"; mkdir -p "$x/w.aaaaaa"; echo "$x" > "$tmp/list"; export PR_WORKFLOW_SANDBOX_PLACES="$tmp/list"; w; has "the folder for pushes can be read (#155, AC15)" "$out" "reached from here: $x"
+  chmod 000 "$x"; w; has "the same one closed" "$out" "$past"; chmod 700 "$x"; rm -r "$x"; unset PR_WORKFLOW_SANDBOX_PLACES
   for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
   for x in .netrc .git-credentials .config/gh .config/git/credentials .local/share/containers/podman/machine; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
   echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
@@ -414,7 +476,7 @@ part_whoami() {
 # Each part has a folder of its own, so they run side by side.
 if [ -n "${PART:-}" ]; then "part_$PART"; echo "$pass $fail"; exit 0; fi
 res=$(mktemp -d "$tmp/res.XXXXXX")
-parts="gets file paths walk loose review profile tmp whoami"
+parts="gets file paths walk loose review profile tmp whoami push"
 for p in $parts; do PART=$p "$BASH" "$0" > "$res/$p" 2>&1 & done; wait
 for p in $parts; do
   sed '$d' "$res/$p" | sed "s/^/[$p] /"; read -r a b <<< "$(tail -n 1 "$res/$p")"
