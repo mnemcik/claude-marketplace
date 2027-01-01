@@ -418,8 +418,9 @@ go() { "$realgit" -c "url.$g/.insteadOf=https://github.com/" "\$@"; }
 case " \$* " in
   *" push --porcelain "*)
     for h; do case "\$h" in credential.helper=*) printf 'protocol=https\nhost=github.com\n\n' | "$realgit" -c "\$h" credential fill 2>/dev/null | sed -n 's/^password=//p' >> "\$G/used" ;; esac; done
-    : > "\$G/pushing"; [ ! -e "\$G/slowpush" ] || { [ ! -e "\$G/pushfirst" ] || go "\$@"; sleep 60; exit 1; } ;;
-  *" ls-remote https://github.com/forks"*) [ ! -e "\$G/nolook" ] || exit 1 ;;
+    : > "\$G/pushing"; [ ! -s "\$G/pusherr" ] || { cat "\$G/pusherr" >&2; exit 128; }
+    [ ! -e "\$G/slowpush" ] || { [ ! -e "\$G/pushfirst" ] || go "\$@"; sleep 60; exit 1; } ;;
+  *" ls-remote https://github.com/forks"*) [ ! -e "\$G/nolook" ] || [ ! -e "\$G/pushing" ] || exit 1 ;;
   *" fetch "*"github.com/forks"*) [ ! -e "\$G/nofork" ] || exit 1 ;;
   *" fetch "*"github.com/o/"*) [ ! -e "\$G/norepo" ] || exit 1 ;;
 esac
@@ -449,7 +450,7 @@ stop() { release; till 20 ended && ok || no "the helper didn't end"; [ ! -e "$w"
 # input COMMAND OUTPUT: what Claude Code gives the hook. hook: runs it; its answer is in out. Its own environment is wrong on
 # purpose: it has to go by what was noted.
 input() { jq -nc --arg c "$1" --arg o "$2" '{hook_event_name:"PostToolUse", tool_name:"Bash", tool_input:{command:$c}, tool_response:{stdout:$o, stderr:"", interrupted:false, isImage:false}}'; }
-hookrun() { XDG_CONFIG_HOME=/wrong HOME=/wrong GIT_DIR=/wrong PATH=/usr/bin:/bin exec "$BASH" "$here/hooks/author-push.sh"; }
+hookrun() { XDG_CONFIG_HOME=/wrong HOME=/wrong GIT_DIR=/wrong PATH=/usr/bin:/bin BASH_ENV="$tmp/startup" exec "$BASH" -p "$here/hooks/author-push.sh"; }
 hook() { raw=$(input "$1" "$2" | (hookrun) 2> "$tmp/hook.err"); out=$(jq -r '.hookSpecificOutput.additionalContext // ""' <<< "$raw"); has "the hook prints no error" ".$(cat "$tmp/hook.err")." ".."; }
 # give BRANCH: the author's command; its output is in said. p BRANCH: a whole push.
 give() { said=$(cd "$c" && TMPDIR="$td" PR_IDENTITY_DIR="$dir" "$BASH" "$pi" push "$@" 2>&1 </dev/null); rc=$?; }
@@ -490,18 +491,27 @@ part_push() {
   is "nothing was pushed by any of these" "$(fork one)" "$(g rev-parse HEAD~1)"; is "the file still lies there" "$(left)" 1
   commit one c1.txt; p one; is "a later push takes its own file" "$(fork one)" "$sha"; is "and not the one left behind" "$(left)" 1
   hook "  pr-identity  push   one " "$said"; a "a file that was taken already" "not pushed:" "can't be used"; rm -f "${td:?}"/pr-push.*
+  # A start-up file and functions in the hook's environment, called as Claude Code calls it: by its path.
+  commit one c2.txt; give one; echo "echo env >> '$tmp/hooked'" > "$tmp/startup"
+  raw=$(input "pr-identity push one" "$said" | (jq() { echo fn >> "$tmp/hooked"; command jq "$@"; }; git() { echo fn >> "$tmp/hooked"; }; export tmp; export -f jq git; BASH_ENV="$tmp/startup" PATH=/usr/bin:/bin exec "$here/hooks/author-push.sh")); has "a start-up file and functions" "$raw" "pushed: one in"; [ ! -e "$tmp/hooked" ] && ok || no "they ran: $(sort -u "$tmp/hooked")"
+  # What git gets when it asks for the push's token: only for GitHub.
+  has "the token for GitHub" "$(printf 'protocol=https\nhost=github.com\n\n' | "$w/credential" get)" "password=ghs_pu_"
+  for x in 'protocol=https\nhost=evil.example' 'protocol=http\nhost=github.com' 'protocol=https\nhost=github.com.evil.example' 'protocol=https\nhost=github.com:8080' ''; do is "no token for '$x'" "$(printf "$x\n\n" | "$w/credential" get)" quit=1; done
   raw=$(input "pr-identity push one" "$said" | (unset PR_WORKFLOW_PUSH; hookrun) 2>&1); is "without a check the hook does nothing (AC8)" "$raw" ""
 
   # AC3: programs in the clone's settings, hooks and attributes. The file is made in the session, so only what runs after it counts.
   for x in pre-push reference-transaction post-checkout pre-receive update; do printf '#!/bin/sh\necho %s >> "%s/hooked"\n' "$x" "$tmp" > "$c/.git/hooks/$x"; chmod +x "$c/.git/hooks/$x"; done
-  printf '* filter=evil diff=evil\n' > "$c/.gitattributes"; g config core.fsmonitor "echo fs >> $tmp/hooked"; g config diff.evil.textconv "echo tc >> $tmp/hooked; cat"; g config credential.helper "!echo cr >> $tmp/hooked"
+  printf '* filter=evil diff=evil\n' > "$c/.gitattributes"; g config core.fsmonitor "echo fs >> $tmp/hooked"; g config diff.evil.textconv "echo tc >> $tmp/hooked; cat"; g config credential.helper "!echo cr >> $tmp/hooked"; g config filter.evil.clean "echo cl >> $tmp/hooked; cat"; g config filter.evil.smudge "echo sm >> $tmp/hooked; cat"
   commit one c.txt; give one; rm -f "$tmp/hooked"; hook "pr-identity push one" "$said"; a "a clone full of programs (AC3)" pushed: "is at $sha"; [ ! -e "$tmp/hooked" ] && ok || no "ran: $(sort -u "$tmp/hooked" | tr '\n' ' ')"
-  for x in pre-push reference-transaction post-checkout pre-receive update; do rm "$c/.git/hooks/$x"; done; for x in core.fsmonitor diff.evil.textconv credential.helper; do g config --unset "$x"; done
+  for x in pre-push reference-transaction post-checkout pre-receive update; do rm "$c/.git/hooks/$x"; done; for x in core.fsmonitor diff.evil.textconv credential.helper filter.evil.clean filter.evil.smudge; do g config --unset "$x"; done
 
   # AC10: the fork's branch has moved.
   b=$(fork one); g checkout -q -b side HEAD~1; commit side s.txt; "$realgit" -C "$g/forks/r1" fetch -q "$c" "+side:one"; commit one d.txt; n=$(ran); p one
   a "the branch in the fork has moved (AC10)" "not pushed:" "doesn't follow"; is "it stays" "$(fork one)" "$(g rev-parse side)"; is "no check runs, so it isn't counted" "$(ran) $(cat "$w/refused")" "$n 0"
   "$realgit" -C "$g/forks/r1" update-ref refs/heads/one "$b"; g tag t1; p one; a "and back" pushed: "is at"; is "no tag goes along" "$("$realgit" -C "$g/forks/r1" tag)" ""
+  # Another case is another branch, also on a disk that doesn't tell them apart.
+  p empty; "$realgit" -C "$g/forks/r1" update-ref refs/heads/mixed "$(g rev-parse empty)"; g branch -q -m empty Mixed; g update-ref -d refs/heads/empty 2>/dev/null; "$realgit" -C "$g/forks/r1" pack-refs --all; n=$(ran); p Mixed; is "its own check runs" "$(ran)" "$((n + 1))"; "$realgit" -C "$g/forks/r1" for-each-ref --format='%(refname)' | grep -qx refs/heads/Mixed && ok || no "Mixed isn't in the fork: $out"
+  give mixed; is "the name in another case isn't this branch" "$rc" 1; g branch -q 'fix(x)' HEAD; give 'fix(x)'; is "a name that the hook can't take" "$rc" 1; has "it says why" "$said" "rename the branch"; is "no file is left" "$(left)" 0
   give nosuch; is "no such branch" "$rc" 1; has "no such branch" "$said" "no branch nosuch"; hasnt "it hands nothing over" "$said" "ID "; said=$(cd "$tmp" && TMPDIR="$td" "$BASH" "$pi" push one 2>&1); has "outside the clone" "$said" "no remote origin"
 
   # AC4: files that aren't what they should be. h FILE BRANCH: handed over by hand.
@@ -544,7 +554,7 @@ EOS
   # AC14: one that leaves processes behind, one of them in a group of its own.
   echo "sleep 300 & echo \$! > '$tmp/left'; perl -e 'setpgrp(0, 0); sleep 40' & echo \$! > '$tmp/far'; sleep 0.5; exit 1" > "$ck/do"; p three; a "processes left behind (AC14)" "not pushed:" "4 of 5"; till 5 dead "$(cat "$tmp/left")" && ok || no "the one in the step's group still runs"
   dead "$(cat "$tmp/far")" && no "the test's stray process ended too early" || ok; echo 'exit 0' > "$ck/do"; b=$SECONDS; p three; a "a pass isn't counted" pushed: "is at"; is "and the count" "$(cat "$w/refused")" 4; [ $((SECONDS - b)) -lt 20 ] && ok || no "the stray process held up the next push"; kill "$(cat "$tmp/far")" 2>/dev/null
-  commit three g.txt; chmod -x "$ck/check"; p three; a "a check that can't be run (AC2)" "not pushed:" "5 of 5"; chmod +x "$ck/check"; : > "$ck/do"
+  commit three g.txt; chmod -x "$ck/check"; p three; a "a check that can't be run (AC2)" "not pushed:" "5 of 5"; chmod +x "$ck/check"; echo 4 > "$w/refused"; mv "$ck/check" "$ck/gone"; p three; a "a check that is missing (AC2)" "not pushed:" "5 of 5"; mv "$ck/gone" "$ck/check"; : > "$ck/do"
   n=$(ran); p three; a "the sixth (AC13)" "not pushed:" "not checked, because the check has refused 5 pushes"; is "the check didn't run" "$(ran)" "$n"; is "nothing was pushed" "$(fork three)" "$(g rev-parse HEAD~1)"
   p two; a "what is there already is still confirmed" pushed: already
   for x in "" x -1 100; do printf '%s' "$x" > "$w/refused"; p three; a "a count of '$x'" "not pushed:" "count of refusals is missing"; done; rm "$w/refused"; p three; a "no count" "not pushed:" "count of refusals is missing"; is "still nothing was pushed" "$(fork three)" "$(g rev-parse HEAD~1)"
@@ -570,11 +580,21 @@ part_pushends() {
   commit one a2; p one; a "cut off before it arrived" "not known yet:" "Push the same commit again"; rm "$GH/slowpush"; : > "$GH/nofork"; n=$(ran); p one; a "the fork can't be read" "not known yet:" "an earlier one may have"; rm "$GH/nofork"
   : > "$GH/norepo"; p one; a "the repo can't be read, but the fork" "not pushed:" "can't be fetched"; rm "$GH/norepo"; is "neither starts the check" "$(ran)" "$n"; p one; a "again" pushed: "is at $sha"
   printf '#!/bin/sh\nexit 1\n' > "$g/forks/r1/hooks/pre-receive"; chmod +x "$g/forks/r1/hooks/pre-receive"; commit one a3; p one; a "GitHub says no" "not pushed:" "pre-receive hook declined"
-  : > "$GH/nolook"; p one; a "a clear no needs no look" "not pushed:" "declined"; rm "$GH/nolook" "$g/forks/r1/hooks/pre-receive"
+  : > "$GH/nolook"; rm "$GH/pushing"; p one; a "a clear no needs no look" "not pushed:" "declined"
+  for x in 403 "Authentication failed"; do rm "$GH/pushing"; echo "fatal: unable to access 'x': The requested URL returned error: $x" > "$GH/pusherr"; p one; a "GitHub says $x" "not pushed:" "$x"; done
+  for x in "returned error: 408" "returned error: 502" "Could not resolve host: github.com"; do rm "$GH/pushing"; echo "fatal: unable to access 'x': $x" > "$GH/pusherr"; p one; a "a lost connection: $x" "not known yet:" "the push had begun"; done; rm "$GH/pusherr"
+  rm "$GH/nolook" "$g/forks/r1/hooks/pre-receive"
   # AC19: two at once. The check notes when it runs.
   g branch -q -f p2 HEAD; echo "echo in >> '$tmp/turns'; sleep 1; echo out >> '$tmp/turns'" > "$ck/do"; bg one; p p2; wait $hp; a "the second of two" pushed: "p2 in"; has "the first of two" "$(cat "$tmp/bgout")" "pushed: one in"; is "one after the other" "$(tr '\n' ' ' < "$tmp/turns")" "in out in out "
+  # A call that is no push, and one whose wait for the lock ends, leave the running one alone.
+  rm "$tmp/turns"; n=$(cat "$w/refused"); commit p2 p2.txt; b=$sha; echo "echo in >> '$tmp/turns'; sleep 3; git cat-file -e $sha" > "$ck/do"; bg p2; till 10 test -s "$tmp/turns"; has "the command's answer" "$said" ID
+  hook "pr-identity push one; true" "pr-identity push: ID 0123456789abcdef"; a "a combined call meanwhile" "not pushed:" "stand alone"; hook "pr-identity push one" ""; a "one in the background meanwhile" "not pushed:" "background"
+  cp "$w/note" "$w/n"; sed 's/TAKE_TIME=30/TAKE_TIME=9/' "$w/n" > "$w/note"; give one; hook "pr-identity push one" "$said"; a "one that waits in vain" "not known yet:" "still ending"; mv "$w/n" "$w/note"
+  wait $hp; has "the running one isn't disturbed" "$(cat "$tmp/bgout")" "pushed: p2 in forks/r1 is at $b"; is "and isn't counted" "$(cat "$w/refused")" "$n"
+  # The session ends during a push: the step is ended first, then the tokens.
+  : > "$ck/do"; commit one a31; : > "$GH/slowpush"; rm -f "$GH/pushing"; : > "$tmp/alive"; bg one; till 10 test -e "$GH/pushing"; stop; wait $hp; rm "$GH/slowpush"; is "no push arrives after the end" "$(fork one)" "$(g rev-parse HEAD~1)"; start
   # The session ends during a check: it is ended, then the tokens.
-  rm -f "$tmp/hung"; echo "echo \$\$ > '$tmp/hung'; sleep 300" > "$ck/do"; commit one a4; bg one; till 10 test -s "$tmp/hung"; stop; dead "$(cat "$tmp/hung")" && ok || no "the check outlived the session"; wait $hp; is "nothing was pushed" "$(fork one)" "$(g rev-parse HEAD~1)"; : > "$ck/do"
+  rm -f "$tmp/hung"; echo "echo \$\$ > '$tmp/hung'; while :; do wc -l < '$GH/revoked' >> '$tmp/order'; sleep 0.05; done" > "$ck/do"; commit one a4; n=$(wc -l < "$GH/revoked"); bg one; till 10 test -s "$tmp/hung"; stop; dead "$(cat "$tmp/hung")" && ok || no "the check outlived the session"; wait $hp; is "no token was revoked while it ran" "$(sort -u "$tmp/order" | tr -d ' ')" "$(tr -d ' ' <<< "$n")"; is "nothing was pushed" "$(fork one)" "$(g rev-parse HEAD~2)"; : > "$ck/do"
   # Too little time for the check: it doesn't start.
   export PR_IDENTITY_CHECK=20 PR_IDENTITY_TAKE=60; start; p one; a "enough time" pushed: "is at $sha"
   sed -i.bak 's/TAKE_TIME=60/TAKE_TIME=23/' "$w/note"; commit one a5; n=$(ran); p one; a "too little time (AC16)" "not pushed:" "too little time"; is "the check didn't start" "$(ran) $(cat "$w/refused")" "$n 0"; stop

@@ -270,7 +270,7 @@ int_or() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
 # command runs in the author's checkout, and nothing is read from it.
 # wk is the session's part of the folder for pushes. In it: note, what the hook goes by; refused, the count; lock; pid;
 # credential; ended, once the session is over; and job, what one push needs, which is emptied each time.
-PUSH_MAX=104857600 PUSH_REFUSALS=5 ZEROS=0000000000000000000000000000000000000000 ID_LINE="pr-identity push: ID "
+PUSH_MAX=104857600 PUSH_REFUSALS=5 ZEROS=0000000000000000000000000000000000000000 ID_LINE="pr-identity push: ID " BRANCH_RE="[A-Za-z0-9._/@+=,%#-]+"
 # step SECONDS COMMAND…: runs it under a watcher that leaves this process's session at once, so that it lives on when the
 # hook is cut off. The command gets a process group of its own, and the watcher ends that whole group at the limit, when
 # the command is done, or when the session is over. Exit 124 at the limit. The time the hook has left cuts the limit.
@@ -344,34 +344,38 @@ PLACES_PL='
     }
     printf "  %s  %s\n", substr($c, 0, 12), $p; last if --$max <= 0;
   }'
-# answer TEXT: what the session gets to see, beside the command's own output. Ends the hook.
+# answer TEXT: what the session gets to see, beside the command's own output. Ends the hook. Without the lock, the job folder
+# is that of another push, which still runs.
 answer() {
-  sb_wipe "$job"
+  [ "$locked" = 0 ] || sb_wipe "$job"
   jq -nc --arg t "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $t}}'
   exit 0
 }
 # where_is: the commit of the branch in the fork, into at (empty: there is no such branch). Returns 1 when GitHub doesn't say.
-where_is() { pgit 20 ls-remote "$url" "refs/heads/$branch" > "$job/at" 2>/dev/null || return 1; at=$(cut -f1 < "$job/at"); }
+# Compared letter by letter, which a ref kept as a file on a Mac's disk isn't.
+where_is() { pgit 20 ls-remote "$url" "refs/heads/$branch" > "$job/at" 2>/dev/null || return 1; at=$(awk -F '\t' -v r="refs/heads/$branch" '$2 == r {print $1}' "$job/at"); }
 # TAKE_PL FOLDER NAME MAX: the file handed over, to the standard output, and deletes it. Opened once, without following a link
 # and without waiting for a pipe; only a regular file in a folder of the owner's that is no link.
 # shellcheck disable=SC2016
 TAKE_PL='
-  use strict; use Fcntl; my ($d, $n, $max) = @ARGV; my $p = "$d/$n";
-  my @s = lstat $d; exit 1 unless @s && -d _ && !-l _ && $s[4] == $<;
+  use strict; use Fcntl; my ($d, $n, $max) = @ARGV; my $p = "./$n";
+  # The folder is opened once too, and everything happens in that one, whatever its path leads to by then.
+  sysopen(my $dh, $d, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_NONBLOCK) or exit 1; my @s = stat $dh; exit 1 unless @s && $s[4] == $< && chdir $dh;
   my $f; my $ok = sysopen($f, $p, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) && -f $f && (-s _) <= $max; unlink $p; exit 1 unless $ok;
   my ($b, $all) = ("", 0); while (my $k = sysread($f, $b, 1048576)) { $all += $k; exit 1 if $all > $max; print $b or exit 1 } close STDOUT or exit 1;'
 # take: started by the plugin's hook, not by you, with the call's data on the standard input. One push, from taking the file
 # to the answer.
 cmd_take() {
-  local in v cmd said id="" want line re repo slug="" branch sha r def old at url rc has=0 places why dir="" tmpdir="" owner="" job push_end STEP_ENV="PATH LC_ALL" refused
+  local in v cmd said id="" want line re repo slug="" branch sha r def old at url rc has=0 places why dir="" tmpdir="" owner="" job push_end STEP_ENV="PATH LC_ALL" refused locked=0
   local CHECK_TIME=300 PUSH_TIME=60 TAKE_TIME=540 bad="not pushed: what was handed over can't be used" again="Push the same commit again before you change anything."
   # What the hook says when one of its own steps failed, before the check: that is no word about the commits.
+  local seen="This clone doesn't know it yet: git fetch fork"
   local stuck="not known yet: a step of the hook didn't finish. This call pushed nothing. $again"
   wk=${PR_WORKFLOW_PUSH:-}; [ -n "$wk" ] || exit 0
   job="$wk/job" ID_REPOS=()
   in=$(cat); cmd=$(jq -r '.tool_input.command | strings' 2>/dev/null <<< "$in"); said=$(jq -r '.tool_response | objects | .stdout | strings' 2>/dev/null <<< "$in")
   # One exact form, with a name that needs no quotes in a shell. No other way to write it is worked out.
-  re='^ *pr-identity +push +([A-Za-z0-9._/@+=,%#-]+) *$'; want=""; [[ ! $cmd =~ $re ]] || want=${BASH_REMATCH[1]}
+  re="^ *pr-identity +push +($BRANCH_RE) *\$"; want=""; [[ ! $cmd =~ $re ]] || want=${BASH_REMATCH[1]}
   case $'\n'"$said" in *$'\n'"$ID_LINE"*) id=${said##*"$ID_LINE"}; id=${id%%$'\n'*}; [ -n "$id" ] || id=none ;; esac
   [ -n "$want$id" ] || exit 0
   [ -n "$want" ] || answer "not pushed: the push command has to stand alone in its call. Run it again by itself."
@@ -385,7 +389,7 @@ cmd_take() {
   push_end=$((SECONDS + TAKE_TIME)) repo="$job/repo"
   # Below, the check starts only when it and the push still fit, so there is no use in waiting longer.
   lock $((TAKE_TIME - CHECK_TIME - PUSH_TIME)) || answer "not known yet: an earlier push of this session is still ending. $again"
-  sb_wipe "$job"; mkdir "$job" "$job/tmp" "$job/home" "$repo" || answer "not pushed: the hook can't write its files"
+  locked=1; sb_wipe "$job"; mkdir "$job" "$job/tmp" "$job/home" "$repo" || answer "not pushed: the hook can't write its files"
   step 60 perl -e "$TAKE_PL" "$tmpdir" "pr-push.$id" $PUSH_MAX > "$job/copy" 2>/dev/null || answer "$bad"
   line=$(head -c 1000 "$job/copy" 2>/dev/null | head -n 1 | tr -d '\0')
   re='^pr-workflow-push ([A-Za-z0-9._-]+/[A-Za-z0-9._-]+) ([^[:space:][:cntrl:]]+) ([0-9a-f]{40})$'
@@ -400,11 +404,12 @@ cmd_take() {
   if [ "$(wc -c < "$job/copy")" -gt $((${#line} + 1)) ]; then has=1; step 60 tail -c "+$((${#line} + 2))" < "$job/copy" > "$job/bundle" 2>/dev/null || answer "$bad"; fi
   rm -f "$job/copy"
 
+  # Its refs are in one table, not in files: on a Mac's disk two names that differ only in case would be one file.
   # The fork first: until it is read, nobody can tell whether an earlier push arrived.
-  { pgit 20 init -q --bare --template= . && pgit 120 fetch -q --no-tags "$url" "+refs/heads/*:refs/remotes/fork/*"; } >/dev/null 2>&1 \
+  { pgit 20 init -q --bare --ref-format=reftable --template= . && pgit 120 fetch -q --no-tags "$url" "+refs/heads/*:refs/remotes/fork/*" && where_is; } >/dev/null 2>&1 \
     || answer "not known yet: the fork can't be read. This call pushed nothing, but an earlier one may have. $again"
-  old=$(pgit 20 rev-parse -q --verify "refs/remotes/fork/$branch" 2>/dev/null) || old=$ZEROS
-  [ "$old" != "$sha" ] || answer "pushed: $branch in $owner/${slug#*/} is at $sha already"
+  old=${at:-$ZEROS}
+  [ "$old" != "$sha" ] || answer "pushed: $branch in $owner/${slug#*/} is at $sha already. $seen"
   why="not pushed: the repo can't be fetched from GitHub. Push the same commit again."
   pgit 30 ls-remote --symref "https://github.com/$slug" HEAD > "$job/head" 2>/dev/null || answer "$why"
   def=$(sed -n 's/^ref: refs\/heads\/\(.*\)	HEAD$/\1/p' "$job/head" | head -n 1)
@@ -448,14 +453,14 @@ cmd_take() {
 
   # git asks the script for the token when it needs it, so it is the current one.
   pgit "$PUSH_TIME" -c "credential.helper=!$(sq "$wk/credential")" push --porcelain --no-verify "$url" "$sha:refs/heads/$branch" > "$job/pushed" 2>&1; rc=$?
-  if [ $rc = 0 ] || { where_is && [ "$at" = "$sha" ]; }; then answer "pushed: $branch in $owner/${slug#*/} is at $sha"; fi
+  if [ $rc = 0 ] || { where_is && [ "$at" = "$sha" ]; }; then answer "pushed: $branch in $owner/${slug#*/} is at $sha. $seen"; fi
   # Only a clear no is one: after a lost connection or at the limit, GitHub may still finish it.
   line=$(grep -a '^!	.*rejected\]' "$job/pushed" | head -n 1); line=${line##*	}
-  [ -n "$line" ] || line=$(grep -aoE 'The requested URL returned error: 40[0-9]|Authentication failed' "$job/pushed" | head -n 1)
+  [ -n "$line" ] || line=$(grep -aoE 'The requested URL returned error: 40[0134]|Authentication failed' "$job/pushed" | head -n 1)
   if [ $rc != 124 ] && [ -n "$line" ]; then answer "not pushed: $(safe "$line")"; fi
   answer "not known yet: the push had begun, and nobody can tell whether it arrived. $again"
 }
-pgit_perl() { ( export GIT_DIR="$repo" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$job/home"; STEP_ENV="PATH LC_ALL GIT_DIR GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL HOME"; step 60 perl -e "$PLACES_PL" "$1" 10 2>/dev/null ); }
+pgit_perl() { ( cd "$repo" || exit; export GIT_DIR="$repo" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$job/home"; STEP_ENV="PATH LC_ALL GIT_DIR GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL HOME"; step 60 perl -e "$PLACES_PL" "$1" 10 2>/dev/null ); }
 # end_push: the session is over. The watcher of a step that is still going ends it; then the session's part is deleted. When
 # that takes too long, a later start deletes it.
 end_push() {
@@ -485,7 +490,9 @@ push_note() {
   ( set -C; echo $$ > "$wk/pid" ) 2>/dev/null || die "the folder for this session's pushes was used already; start the author again with pr-session"
   # What git asks for the token when the hook pushes. It reads the file each time, so the token is the current one.
   # shellcheck disable=SC2016
-  { printf '#!/bin/sh\n[ "$1" = get ] || exit 0\nt=$(sed -n "s/^    oauth_token: //p" %s) && [ -n "$t" ] || exit 0\n' "$(sq "$dir/push/hosts.yml")"
+  { printf '#!/bin/sh\n[ "$1" = get ] || exit 0\nq=$(cat)\n'
+    printf '%s\n' 'for l in protocol=https host=github.com; do printf "%s\n" "$q" | grep -qx "$l" || { echo quit=1; exit 0; }; done'
+    printf 't=$(sed -n "s/^    oauth_token: //p" %s) && [ -n "$t" ] || exit 0\n' "$(sq "$dir/push/hosts.yml")"
     printf '%s\n' 'echo username=x-access-token; echo "password=$t"'; } > "$wk/credential" && chmod 700 "$wk/credential" && echo 0 > "$wk/refused" || die "can't write to $wk"
   {
     for v in HOME PATH XDG_CONFIG_HOME LANG LANGUAGE "${!LC_@}" http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE; do
@@ -762,7 +769,8 @@ cmd_push() {
   repo=${repo#https://github.com/}; repo=${repo%.git}
   for r in "${ID_REPOS[@]}"; do [ "$(lower "$r")" != "$(lower "$repo")" ] || found=$r; done
   [ -n "$found" ] || die "origin isn't one of the author or intake repos on https://github.com"
-  sha=$(git rev-parse -q --verify "refs/heads/$branch^{commit}") || die "no branch $branch here"
+  [[ $branch =~ ^$BRANCH_RE$ ]] || die "the hook takes only branch names of ASCII letters, digits and ._/@+=,%#-: rename the branch"
+  [ "$(git for-each-ref --format='%(refname)' "refs/heads/$branch")" = "refs/heads/$branch" ] && sha=$(git rev-parse -q --verify "refs/heads/$branch^{commit}") || die "no branch $branch here"
   def=$(git symbolic-ref -q refs/remotes/origin/HEAD) || die "this clone doesn't know the repo's default branch (git remote set-head origin -a)"
   id=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n'); [ ${#id} = 16 ] || die "can't make an ID"
   f="${TMPDIR:?}/pr-push.$id"

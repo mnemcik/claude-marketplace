@@ -411,6 +411,12 @@ part_push() {
   mkdir -p "$tmp/co" "$tmp/add"; for x in "$tmp/ws" "$tmp/co" "$tmp/add"; do cp "$ck" "$x/check"; key "$x/check"; s "${A[@]}" --checkout "$tmp/co" --add-dir "$tmp/add"; is "it lies in $x: $out" "$rc" 1; has "it lies in $x" "$out" "must not change"; rm "$x/check"; fresh; done
   key "$ck" "{\"write\":[\"$root/x\"]}"; no_start "a write entry in the work folder" "must not change"; key "$ck" "{\"write\":[\"$root\"]}"; no_start "the work folder itself" "must not change"
 
+  # Where commands can write although nobody said so: the repository of a linked worktree, Claude Code's own folders.
+  git -c init.defaultBranch=main init -q "$tmp/pm"; git -C "$tmp/pm" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/pm" worktree add -q "$tmp/pw" 2>/dev/null; cp "$ck" "$tmp/pm/.git/check"; cp "$ck" "$tmp/pm/check"
+  key "$tmp/pm/.git/check"; s "${A[@]}" --dir "$tmp/pw"; is "in the repository of the start folder's worktree: $out" "$rc" 1; has "it says so" "$out" "push_check meets $tmp/pm/.git"; s "${A[@]}" --checkout "$tmp/pw"; is "in that of the checkout" "$rc" 1
+  ln -s "$ck" "$tmp/pm/.git/l"; key "$tmp/pm/.git/l"; s "${A[@]}" --checkout "$tmp/pw"; is "a link to it in there" "$rc" 1; key "$tmp/pm/check"; s "${A[@]}" --checkout "$tmp/pw"; is "beside it, in the main checkout: $out" "$rc" 2
+  mkdir -p "$HOME/.npm/_logs"; cp "$ck" "$HOME/.npm/_logs/check"; key "$HOME/.npm/_logs/check"; rm -f "$STUB/check"; no_start "in a folder that Claude Code opens" "where commands in the sandbox can write"
+
   # AC17: what a check needs besides. Without a check none of it is asked for.
   mkdir -p "$tmp/old" "$tmp/noperl"; printf '#!/bin/bash\n[ "$1" = --version ] && { echo "git version 2.45.4"; exit; }\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/old/git"; chmod +x "$tmp/old/git"
   x=$PATH; PATH="$tmp/old:$x"; refuses "git 2.45" "needs git 2.46"; s "${A[@]}"; is "git 2.45 without a check: $out" "$rc" 2; PATH=$x; fresh

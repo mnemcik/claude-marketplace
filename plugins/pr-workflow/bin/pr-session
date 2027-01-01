@@ -701,7 +701,7 @@ push_sweep() {
 identity=0 sandbox=0 pi="$(cd -P "$here" && pwd)/pr-identity"
 # sandbox_check: everything the author sandbox needs, before anything is started or GitHub is asked.
 sandbox_check() {
-  local f w p l i home rests hops tops checked tools ways links texts seen=: met=:
+  local f w p l i own check_ways home rests hops tops checked tools ways links texts seen=: met=:
   no() { die "author_sandbox is filled in, but no author can start in the sandbox: $*"; }
   [ -z "$ID_SANDBOX_ERROR" ] || no "$ID_SANDBOX_ERROR"
   [ "$identity" = 1 ] || no "it needs the author identity (the seven settings, README, pr-identity)"
@@ -729,7 +729,7 @@ sandbox_check() {
   SB_CHECK=""
   if [ -n "$SB_PUSH_CHECK" ]; then
     sb_push_check "$SB_PUSH_CHECK" && sb_push_tools || no "the sandbox file $ID_author_sandbox: $SB_ERROR"
-    real "$SB_PUSH_CHECK"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
+    real "$SB_PUSH_CHECK"; rests+=("$SB_REAL"); hops+=(${SB_TRAIL[@]+"${SB_TRAIL[@]}"}); check_ways=("$SB_REAL" ${SB_TRAIL[@]+"${SB_TRAIL[@]}"})
   fi
   # The author's own temporary folder is made in there later (#156).
   real "${PR_SESSION_TMP:-/tmp}"; tmp_root=$SB_REAL
@@ -789,6 +789,16 @@ sandbox_check() {
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
   [ -z "$checkout" ] || checkout=${folders[0]} # the session is told the name that it is granted
+  # Claude Code also lets commands write where nobody said so: its own temporary folders, and the repository that a linked
+  # worktree belongs to. The owner picks where push_check lies, so it could be in there.
+  if [ -n "$SB_CHECK" ]; then
+    own=(/tmp/claude "/tmp/claude-$(id -u)" "$HOME/.npm/_logs" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug")
+    for f in "$dir" ${folders[@]+"${folders[@]}"}; do
+      w=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$f" rev-parse --git-common-dir 2>/dev/null) || continue
+      case "$w" in /*) own+=("$w") ;; *) own+=("$f/$w") ;; esac
+    done
+    for w in "${own[@]}"; do real "$w"; for p in "${check_ways[@]}"; do ! sb_in "$p" "$SB_REAL" || no "push_check meets $w, where commands in the sandbox can write"; done; done
+  fi
   # The workspace's text for its sessions is read out here, where a link in its place would show the session any file.
   preamble=""; p="$dir/.claude/pr-workflow/preamble.md"
   if [ -e "$p" ] || [ -L "$p" ]; then sb_read "$p" || no "$p must be a regular file with no link on its way, because the session gets to read it"; preamble=$SB_TEXT; fi
