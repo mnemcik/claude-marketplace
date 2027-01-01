@@ -789,10 +789,11 @@ sandbox_check() {
   checked=(); for f in ${given[@]+"${given[@]}"}; do apart "$f" "the working folder"; done
   folders=(${checked[@]+"${checked[@]}"})
   [ -z "$checkout" ] || checkout=${folders[0]} # the session is told the name that it is granted
-  # Claude Code also lets commands write where nobody said so: its own temporary folders, and the repository that a linked
-  # worktree belongs to. The owner picks where push_check lies, so it could be in there.
+  # Claude Code also lets commands write where nobody said so: its own folders, and the repository that a linked worktree
+  # belongs to. Authors' temporary folders are writable too. The owner picks where push_check lies, so it could be in there.
+  # A place that this list misses is caught by the settings: no command may write the check itself (sb_settings).
   if [ -n "$SB_CHECK" ]; then
-    own=(/tmp/claude "/tmp/claude-$(id -u)" "$HOME/.npm/_logs" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug")
+    own=("$tmp_root" "${CLAUDE_CODE_TMPDIR:-/tmp}/claude" "${CLAUDE_CODE_TMPDIR:-/tmp}/claude-$(id -u)" "$HOME/.npm/_logs" "$HOME/.claude/debug" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug")
     for f in "$dir" ${folders[@]+"${folders[@]}"}; do
       w=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$f" rev-parse --git-common-dir 2>/dev/null) || continue
       case "$w" in /*) own+=("$w") ;; *) own+=("$f/$w") ;; esac

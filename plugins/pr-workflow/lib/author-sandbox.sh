@@ -325,7 +325,8 @@ sb_settings() {
         excludedCommands: ["\($script) *"],
         filesystem: {denyRead: $places, allowWrite: ($write + [$tmpdir])},
         network: {allowedDomains: (["github.com", "api.github.com"] + [range(0; 20), range(30; 50), range(100; 200) | "productionresultssa\(.).blob.core.windows.net"] + $hosts),
-          strictAllowlist: true, allowLocalBinding: $ports}}'
+          strictAllowlist: true, allowLocalBinding: $ports}}
+    | if $checked == "" then . else .sandbox.filesystem.denyWrite = [$checked] end'
 }
 
 # sb_limit SECONDS COMMAND…: with a time limit where perl is there, as on macOS.

@@ -385,7 +385,7 @@ part_push() {
   key() { local m=${2:-}; [ -n "$m" ] || m='{}'; jq -nc --arg c "$1" --argjson m "$m" '{push_check: $c} + $m' > "$sbf"; }
   part() { printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_PUSH=\([^ ]*\) .*/\1/p'; }
   fresh() { [ ! -d "$root" ] || chmod -R u+rwX "$root"; reset; rm -rf "${tmp:?}/ck"; mkdir -p "$tmp/ck"; printf '#!/bin/bash\n' > "$ck"; chmod 700 "$ck"; key "$ck"; }
-  reset; s "${A[@]}"; is "a start without a check: $out" "$rc" 2; c=$(conf); places=$(j '.sandbox.filesystem.denyRead | tojson'); is "its settings name no part" "$(j .env.PR_WORKFLOW_PUSH)" ""; is "it makes none" "$(ls "$root")" ""
+  reset; s "${A[@]}"; is "a start without a check: $out" "$rc" 2; c=$(conf); places=$(j '.sandbox.filesystem.denyRead | tojson'); is "its settings name no part" "$(j .env.PR_WORKFLOW_PUSH)" ""; is "it makes none" "$(ls "$root")" ""; is "nor is anything else denied" "$(j '.sandbox.filesystem.denyWrite')" null
   is "the work folder is closed all the same (AC15): commands" "$(j ".sandbox.filesystem.denyRead | index(\"$root\") != null")" true
   is "and the Read and Edit tools" "$(j "[\"Read(/$root)\", \"Read(/$root/**)\", \"Edit(/$root/**)\"] - .permissions.deny | length")" 0; is "only for the user" "$(ls -ld "$root" | cut -c1-10)" drwx------
   has "whoami gets it as a place" "$(cat "$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/.*PR_WORKFLOW_SANDBOX_PLACES=\([^ ]*\) .*/\1/p')")" "$root"
@@ -393,6 +393,7 @@ part_push() {
   fresh; s "${A[@]}"; is "a start with a check: $out" "$rc" 2; c=$(conf); a=$(part); case "$a" in "$root/w."??????) ok ;; *) no "the part's name: $a" ;; esac
   is "the settings name the part (AC17)" "$(j .env.PR_WORKFLOW_PUSH)" "$a"; is "it is only for the user" "$(ls -ld "$a" | cut -c1-10)" drwx------; is "it is empty" "$(ls -A "$a")" ""
   is "the check can't be edited (AC6)" "$(j ".permissions.deny | index(\"Edit(/$ck)\") != null")" true; is "it can be read: it holds no secret" "$(j ".sandbox.filesystem.denyRead | index(\"$ck\")")" null
+  is "nor written by a command, wherever it lies" "$(j '.sandbox.filesystem.denyWrite | tojson')" "[\"$ck\"]"
   has "the command names the check that was looked at" "$out" "PR_WORKFLOW_PUSH_CHECK=$ck "; s "${A[@]}"; b=$(part); [ -n "$b" ] && [ "$a" != "$b" ] && ok || no "two starts share the part $a"
   rm -f "$STUB/env"; (eval "$(printf '%s\n' "$out" | tail -n 1)") >/dev/null 2>&1; is "the session gets it" "$(sed -n 's/^PR_WORKFLOW_PUSH=//p' "$STUB/env")" "$b"
   for x in "$tmp/cfg/settings.json" "$tmp/ws/.claude/settings.json" "$tmp/ws/.claude/settings.local.json"; do [ -e "$x" ] || echo '{}' > "$x"; jq '.env.PR_WORKFLOW_PUSH = "/x/other"' "$x" > "$tmp/new" && mv "$tmp/new" "$x"; done
@@ -415,6 +416,7 @@ part_push() {
   git -c init.defaultBranch=main init -q "$tmp/pm"; git -C "$tmp/pm" -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m x; git -C "$tmp/pm" worktree add -q "$tmp/pw" 2>/dev/null; cp "$ck" "$tmp/pm/.git/check"; cp "$ck" "$tmp/pm/check"
   key "$tmp/pm/.git/check"; s "${A[@]}" --dir "$tmp/pw"; is "in the repository of the start folder's worktree: $out" "$rc" 1; has "it says so" "$out" "push_check meets $tmp/pm/.git"; s "${A[@]}" --checkout "$tmp/pw"; is "in that of the checkout" "$rc" 1
   ln -s "$ck" "$tmp/pm/.git/l"; key "$tmp/pm/.git/l"; s "${A[@]}" --checkout "$tmp/pw"; is "a link to it in there" "$rc" 1; key "$tmp/pm/check"; s "${A[@]}" --checkout "$tmp/pw"; is "beside it, in the main checkout: $out" "$rc" 2
+  mkdir -p "$HOME/.npm/_logs"; cp "$ck" "$HOME/.npm/_logs/check"; mkdir "$tmp/t/pr-w.other1"; cp "$ck" "$tmp/t/pr-w.other1/check"; key "$tmp/t/pr-w.other1/check"; rm -f "$STUB/check"; no_start "in an author's temporary folder" "where commands in the sandbox can write"
   mkdir -p "$HOME/.npm/_logs"; cp "$ck" "$HOME/.npm/_logs/check"; key "$HOME/.npm/_logs/check"; rm -f "$STUB/check"; no_start "in a folder that Claude Code opens" "where commands in the sandbox can write"
 
   # AC17: what a check needs besides. Without a check none of it is asked for.

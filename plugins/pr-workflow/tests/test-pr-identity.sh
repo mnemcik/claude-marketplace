@@ -419,6 +419,7 @@ case " \$* " in
   *" push --porcelain "*)
     for h; do case "\$h" in credential.helper=*) printf 'protocol=https\nhost=github.com\n\n' | "$realgit" -c "\$h" credential fill 2>/dev/null | sed -n 's/^password=//p' >> "\$G/used" ;; esac; done
     : > "\$G/pushing"; [ ! -s "\$G/pusherr" ] || { cat "\$G/pusherr" >&2; exit 128; }
+    [ ! -e "\$G/latepush" ] || for i in {1..80}; do wc -l < "\$G/revoked" >> "\$G/latepush"; sleep 0.1; done
     [ ! -e "\$G/slowpush" ] || { [ ! -e "\$G/pushfirst" ] || go "\$@"; sleep 60; exit 1; } ;;
   *" ls-remote https://github.com/forks"*) [ ! -e "\$G/nolook" ] || [ ! -e "\$G/pushing" ] || exit 1 ;;
   *" fetch "*"github.com/forks"*) [ ! -e "\$G/nofork" ] || exit 1 ;;
@@ -478,7 +479,7 @@ part_push() {
   is "its environment, no more" "$(sed -n 's/^\([A-Za-z_]*\)=.*/\1/p' "$ck/saw" | grep -v '^\(PWD\|OLDPWD\|SHLVL\|_\|LANG\|LANGUAGE\|LC_[A-Z]*\|__CF.*\)$' | tr '\n' ' ')" "GIT_DIR HOME PATH TMPDIR XDG_CONFIG_HOME "
   has "as it was at the start (AC17)" "$(cat "$ck/saw")" "XDG_CONFIG_HOME=$tmp/xdg"; has "its HOME too" "$(cat "$ck/saw")" "HOME=$HOME"
   hasnt "no token for the check" "$(cat "$ck/saw")" ghs_; is "the push used the current token" "$(tail -n 1 "$GH/used")" "$(sed -n 's/^    oauth_token: //p' "$dir/push/hosts.yml")"
-  n=$(ran); p one; a "the same again (AC11)" pushed: "already"; is "no check runs for that" "$(ran)" "$n"
+  has "it says how the clone learns of it" "$out" "git fetch fork"; n=$(ran); p one; a "the same again (AC11)" pushed: "already"; has "here too" "$out" "git fetch fork"; "$tmp/bin/git" -C "$c" fetch -q fork; is "the clone knows it then" "$(g rev-parse refs/remotes/fork/one)" "$sha"; is "no check runs for that" "$(ran)" "$n"
   commit one b.txt; p one; a "one commit further" pushed: "is at $sha"; has "the check gets the old one" "$(sed -n 2p "$ck/saw")" " $(g rev-parse HEAD~1)"
   # AC7, and no token in a file for git.
   has "git gets no login to a fork (AC7)" "$(. "$OUT.git"; printf 'protocol=https\nhost=github.com\npath=forks/r1\n\n' | "$realgit" credential fill 2>&1)" "told us to quit"; [ ! -e "$dir/push.token" ] && ok || no "push.token was written"
@@ -496,7 +497,7 @@ part_push() {
   raw=$(input "pr-identity push one" "$said" | (jq() { echo fn >> "$tmp/hooked"; command jq "$@"; }; git() { echo fn >> "$tmp/hooked"; }; export tmp; export -f jq git; BASH_ENV="$tmp/startup" PATH=/usr/bin:/bin exec "$here/hooks/author-push.sh")); has "a start-up file and functions" "$raw" "pushed: one in"; [ ! -e "$tmp/hooked" ] && ok || no "they ran: $(sort -u "$tmp/hooked")"
   # What git gets when it asks for the push's token: only for GitHub.
   has "the token for GitHub" "$(printf 'protocol=https\nhost=github.com\n\n' | "$w/credential" get)" "password=ghs_pu_"
-  for x in 'protocol=https\nhost=evil.example' 'protocol=http\nhost=github.com' 'protocol=https\nhost=github.com.evil.example' 'protocol=https\nhost=github.com:8080' ''; do is "no token for '$x'" "$(printf "$x\n\n" | "$w/credential" get)" quit=1; done
+  for x in 'protocol=https\nhost=githubxcom' 'protocol=https\nhost=evil.example' 'protocol=http\nhost=github.com' 'protocol=https\nhost=github.com.evil.example' 'protocol=https\nhost=github.com:8080' ''; do is "no token for '$x'" "$(printf "$x\n\n" | "$w/credential" get)" quit=1; done
   raw=$(input "pr-identity push one" "$said" | (unset PR_WORKFLOW_PUSH; hookrun) 2>&1); is "without a check the hook does nothing (AC8)" "$raw" ""
 
   # AC3: programs in the clone's settings, hooks and attributes. The file is made in the session, so only what runs after it counts.
@@ -592,7 +593,8 @@ part_pushends() {
   cp "$w/note" "$w/n"; sed 's/TAKE_TIME=30/TAKE_TIME=9/' "$w/n" > "$w/note"; give one; hook "pr-identity push one" "$said"; a "one that waits in vain" "not known yet:" "still ending"; mv "$w/n" "$w/note"
   wait $hp; has "the running one isn't disturbed" "$(cat "$tmp/bgout")" "pushed: p2 in forks/r1 is at $b"; is "and isn't counted" "$(cat "$w/refused")" "$n"
   # The session ends during a push: the step is ended first, then the tokens.
-  : > "$ck/do"; commit one a31; : > "$GH/slowpush"; rm -f "$GH/pushing"; : > "$tmp/alive"; bg one; till 10 test -e "$GH/pushing"; stop; wait $hp; rm "$GH/slowpush"; is "no push arrives after the end" "$(fork one)" "$(g rev-parse HEAD~1)"; start
+  # This one would arrive after 8 seconds.
+  stop; PR_IDENTITY_PUSH=12 start; : > "$ck/do"; commit one a31; : > "$GH/latepush"; rm -f "$GH/pushing"; bg one; till 10 test -s "$GH/latepush"; n=$(wc -l < "$GH/revoked"); stop; wait $hp; is "no push arrives after the end" "$(fork one)" "$(g rev-parse HEAD~1)"; is "no token was revoked during the push" "$(sort -u "$GH/latepush" | tr -d ' ')" "$(tr -d ' ' <<< "$n")"; rm "$GH/latepush"; start
   # The session ends during a check: it is ended, then the tokens.
   rm -f "$tmp/hung"; echo "echo \$\$ > '$tmp/hung'; while :; do wc -l < '$GH/revoked' >> '$tmp/order'; sleep 0.05; done" > "$ck/do"; commit one a4; n=$(wc -l < "$GH/revoked"); bg one; till 10 test -s "$tmp/hung"; stop; dead "$(cat "$tmp/hung")" && ok || no "the check outlived the session"; wait $hp; is "no token was revoked while it ran" "$(sort -u "$tmp/order" | tr -d ' ')" "$(tr -d ' ' <<< "$n")"; is "nothing was pushed" "$(fork one)" "$(g rev-parse HEAD~2)"; : > "$ck/do"
   # Too little time for the check: it doesn't start.

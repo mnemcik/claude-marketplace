@@ -491,7 +491,7 @@ push_note() {
   # What git asks for the token when the hook pushes. It reads the file each time, so the token is the current one.
   # shellcheck disable=SC2016
   { printf '#!/bin/sh\n[ "$1" = get ] || exit 0\nq=$(cat)\n'
-    printf '%s\n' 'for l in protocol=https host=github.com; do printf "%s\n" "$q" | grep -qx "$l" || { echo quit=1; exit 0; }; done'
+    printf '%s\n' 'for l in protocol=https host=github.com; do printf "%s\n" "$q" | grep -qxF "$l" || { echo quit=1; exit 0; }; done'
     printf 't=$(sed -n "s/^    oauth_token: //p" %s) && [ -n "$t" ] || exit 0\n' "$(sq "$dir/push/hosts.yml")"
     printf '%s\n' 'echo username=x-access-token; echo "password=$t"'; } > "$wk/credential" && chmod 700 "$wk/credential" && echo 0 > "$wk/refused" || die "can't write to $wk"
   {
