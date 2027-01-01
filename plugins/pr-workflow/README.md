@@ -294,7 +294,7 @@ Any other key refuses the start. The file must be yours, no link, and writable b
 - `CLAUDE_ENV_FILE` is set already: in the `env` of your user settings or the start folder's (for a worktree also the main checkout's local ones), in the shell, or in tmux's environment. The sandbox needs that variable for the author's temporary folder (below). So a setup that relies on it can't start an author in the sandbox: remove it, or leave `author_sandbox` empty;
 - `/tmp` lies in a protected place, or in another folder that commands must not change (the plugin's state, the config folders, the plugins);
 - on a resume, the author's temporary folder is a link, no folder, somebody else's, or writable by others;
-- `push_check` doesn't name a file that can be run, is yours or root's, and nobody else can write to; or a folder that the session may write meets it or a link on the way to it, also one that is writable without being named (`/tmp`, and for a linked worktree the main checkout's `.git`); or `perl` is missing or `git` is older than 2.46, which skips the object checks that pushes rely on;
+- `push_check` doesn't name a file that can be run, is yours or root's, and nobody else can write to; or a folder that the session may write meets it or a link on the way to it, also one that is writable without being named (for example `/tmp`, and for a linked worktree the main checkout's `.git`); or `perl` is missing or `git` is older than 2.46, which skips the object checks that pushes rely on;
 - the `independent-review` plugin is missing, off, listed twice or older than 0.7.0. Its container script is the only command that an author can run outside the sandbox, by the exact path of the installed version. After an update of that plugin, authors that already run keep the old path.
 
 **Each author has a temporary folder of its own**, `/tmp/pr-<window>.<random>` (#156), and `$TMPDIR` in its commands is that folder. A resumed session gets the same one back; the system clears it like the rest of `/tmp`. `pr-session` sets it through Claude Code's `CLAUDE_ENV_FILE`. No other file may be set there (above); what a `SessionStart` hook writes to its own still reaches the commands.
@@ -318,7 +318,7 @@ A `pre-push` hook on your machine that looks for private words can't work in the
 **After 5 refusals** a session can't push any more, so that it can't try out words. A check that ran out of time or was cut off counts too. Look at the commits yourself, push them, or have a new author started.
 
 **Setting it up:**
-1. Put the check, and everything it loads, in a folder that no author can write: not in the workspace authors start in, nor in a checkout. Name the folder of its list in `protect`, so that no author can read it.
+1. Put the check, and everything it loads, in a folder that no author can write: not in the workspace authors start in, nor in a checkout, nor in a temporary folder. Name the folder of its list in `protect`, so that no author can read it.
 2. Let authors that version 0.33.0 or older started end first. Those versions refuse a sandbox file with a key they don't know, so such an author would stop at its next compaction, and it isn't kept out of the folder in which pushes are checked.
 3. Add `"push_check": "~/path/to/the-check"` to the sandbox file. Authors started from then on push this way, and `whoami` tells them so.
 4. If your workspace tells author sessions how to push, change that text: `pr-identity push BRANCH`.

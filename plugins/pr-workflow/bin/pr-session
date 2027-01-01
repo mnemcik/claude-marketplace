@@ -791,7 +791,8 @@ sandbox_check() {
   [ -z "$checkout" ] || checkout=${folders[0]} # the session is told the name that it is granted
   # Claude Code also lets commands write where nobody said so: its own folders, and the repository that a linked worktree
   # belongs to. Authors' temporary folders are writable too. The owner picks where push_check lies, so it could be in there.
-  # A place that this list misses is caught by the settings: no command may write the check itself (sb_settings).
+  # The list can miss a place, such as a CLAUDE_CODE_TMPDIR that only a settings file names. So the settings also deny
+  # writing the check itself (sb_settings), by its real path only: not a link to it, nor the folders above it.
   if [ -n "$SB_CHECK" ]; then
     own=("$tmp_root" "${CLAUDE_CODE_TMPDIR:-/tmp}/claude" "${CLAUDE_CODE_TMPDIR:-/tmp}/claude-$(id -u)" "$HOME/.npm/_logs" "$HOME/.claude/debug" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/debug")
     for f in "$dir" ${folders[@]+"${folders[@]}"}; do
