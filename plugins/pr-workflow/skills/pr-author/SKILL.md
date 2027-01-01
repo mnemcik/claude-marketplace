@@ -216,8 +216,12 @@ This part applies only when `author_login` is filled in (now: `${user_config.aut
   - **A refused command** is reported, never worked round. If the work needs a host or a folder that isn't allowed, ask the owner on the item (part 3) and name it; what they add applies only to authors started after that.
   - **Temporary files go into `$TMPDIR`**, a folder of your own, never directly into `/tmp`, where another author's file can have the same name. Tools other than Bash need its written-out path (`whoami` prints it).
   - **Clones are made before your start.** `pr-identity checkout` can't read the keys here. If a clone is missing, tell the orchestrator, or without one the owner; end early if you can't go on without it.
+  - **When `whoami` prints `push: pr-identity push BRANCH`**, `git push` gets no sign-in, and pushes go through the owner's check. Run `pr-identity push <branch>` in the checkout, alone in its call and not in the background.
+    - **Go by the hook's answer**, not the exit code: `pushed:`, `not pushed:` and why, or `not known yet:`. No answer, also after somebody stopped you, is `not known yet`: push the same commit again before you change anything.
+    - **Refused by the check:** fix the places it names, in the commits themselves. After 5 refusals this session can't push.
+    - **After three tries without a clear answer, or a refusal you can't fix,** give the orchestrator, or without one the owner, the commit and the answer.
   - **`independent-review`'s `container-test.sh`** is the one command that runs outside: call it by its full path, alone in its call, with options and no variables in front. Give it only checkouts of the item, and never use it to reach what the sandbox refuses.
   - **Never ask another session** to do what the sandbox refuses you.
   - **A question for a full start** (part 3) says that it opens the browser to the session, where the owner may be signed in to GitHub.
-- **After the merge**, delete your branch in the fork (`git push fork --delete <branch>`). GitHub's automatic deletion doesn't reach there.
+- **After the merge**, delete your branch in the fork (`git push fork --delete <branch>`; where pushes go through a check, `pr-identity fork -- gh api -X DELETE 'repos/${user_config.fork_owner}/<repo>/git/refs/heads/<branch>'`). GitHub's automatic deletion doesn't reach there.
 - **An item whose branch is in the repo**, from before the switch: push a copy of the branch to the fork, open a new pull request from there that links the old one, then close the old one with a link to the new.

@@ -464,6 +464,8 @@ dead() { ! kill -0 "$1" 2>/dev/null; }
 
 part_push() {
   push_world; local b i n x same cant end
+  is "hooks.json runs it after Bash, with 10 minutes" "$(jq -r '.hooks.PostToolUse[] | "\(.matcher) \(.hooks[].command) \(.hooks[].timeout)"' "$here/hooks/hooks.json")" 'Bash "${CLAUDE_PLUGIN_ROOT}"/hooks/author-push.sh 600'
+  [ -x "$here/hooks/author-push.sh" ] && ok || no "the hook can't be run"
   start
   out=$(. "$OUT.git"; GH_CONFIG_DIR="$dir/gh" TMPDIR="$td" "$BASH" "$pi" whoami --expect 'au-app[bot]' 2>&1); case "$out" in *"push: pr-identity push BRANCH"*|*"isn't in the sandbox"*) ok ;; *) no "whoami: $out" ;; esac
   g checkout -q -b empty; p empty; a "a branch without a commit of its own (AC11)" pushed: "empty in forks/r1 is at"; is "it is in the fork" "$(fork empty)" "$(g rev-parse empty)"

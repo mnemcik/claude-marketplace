@@ -441,6 +441,8 @@ part_whoami() {
   export GIT_EXEC_PATH="$tmp/bin" # else git would run its own keychain helper, not the stub
   held; w; has "nothing reached: it goes on to GitHub" "$out" "$past"
   mkdir "$HOME/.ssh"; ln -s /dev/null "$HOME/.netrc"; w; has "how Linux shows a denied folder and file" "$out" "$past"; rm "$HOME/.netrc"; echo k > "$HOME/.ssh/id"; w; has "a folder" "$out" "reached from here: $HOME/.ssh"; hasnt "only that" "$out" ".ssh;"; chmod 000 "$HOME/.ssh"; w; has "a folder that can't be listed" "$out" "$past"; chmod 700 "$HOME/.ssh"; rm -r "${HOME:?}/.ssh"
+  x="$tmp/state/pr-workflow-push"; mkdir -p "$x/w.aaaaaa"; echo "$x" > "$tmp/list"; export PR_WORKFLOW_SANDBOX_PLACES="$tmp/list"; w; has "the folder for pushes can be read (#155, AC15)" "$out" "reached from here: $x"
+  chmod 000 "$x"; w; has "the same one closed" "$out" "$past"; chmod 700 "$x"; rm -r "$x"; unset PR_WORKFLOW_SANDBOX_PLACES
   for k in gate au pu; do echo MADE-UP > "$tmp/keys/$k.pem"; w; has "the key $k" "$out" "keys/$k.pem"; hasnt "never its text" "$out" MADE-UP; rm "$tmp/keys/$k.pem"; done
   for x in .netrc .git-credentials .config/gh .config/git/credentials .local/share/containers/podman/machine; do mkdir -p "$HOME/$(dirname "$x")"; if [ "$x" = .config/gh ]; then mkdir "$HOME/$x"; echo s3cret > "$HOME/$x/hosts.yml"; else echo s3cret > "$HOME/$x"; fi; w; has "$x" "$out" "reached from here: $HOME/$x"; hasnt "$x: no value" "$out" s3cret; rm -rf "${HOME:?}/$x"; done
   echo '{"protect":["~/notes"]}' > "$sbf"; echo x > "$HOME/notes"; w; has "a place of the sandbox file" "$out" "$HOME/notes"; rm "$HOME/notes"
